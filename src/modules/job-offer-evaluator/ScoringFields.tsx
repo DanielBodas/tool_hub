@@ -61,6 +61,13 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
         ))}
       </div>
     </fieldset>
+    <div className="rounded-lg border border-primary/20 bg-primary/5 px-2.5 py-2" aria-label="Ejemplo de ficha">
+      <p className="text-xs font-bold text-muted-foreground">Así aparecerá en una oferta · ejemplo</p>
+      <div className="mt-1 flex flex-wrap gap-1.5">
+        {mode!=="personal"&&<span className="min-w-0 break-words rounded-md bg-background px-2 py-1 text-xs">{fuel?"Calculado":"Dato"} <strong>{example}</strong></span>}
+        {mode!=="objective"&&<span className="rounded-md bg-background px-2 py-1 text-xs">Mi valoración <strong>8/10</strong></span>}
+      </div>
+    </div>
     {mode!=="personal"&&<div className="grid gap-2 sm:grid-cols-2">
       <label className="block min-w-0 space-y-1"><span>Cómo se obtiene</span>
         <select className={inputStyle} value={fuel?"fuel":"value"} onChange={e=>update({objectiveSource:e.target.value as "fuel"|"value",scoreZero:undefined,scoreTen:undefined})}>
@@ -76,13 +83,6 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
         <input className={inputStyle} value={concept.customUnit??""} maxLength={24} placeholder="Ej. horas/mes" onChange={e=>update({customUnit:e.target.value})}/>
       </label>}
     </div>}
-    <div className="rounded-lg border border-primary/20 bg-primary/5 px-2.5 py-2" aria-label="Ejemplo de ficha">
-      <p className="text-xs font-bold text-muted-foreground">Así aparecerá en una oferta · ejemplo</p>
-      <div className="mt-1 flex flex-wrap gap-1.5">
-        {mode!=="personal"&&<span className="min-w-0 break-words rounded-md bg-background px-2 py-1 text-xs">{fuel?"Calculado":"Dato"} <strong>{example}</strong></span>}
-        {mode!=="objective"&&<span className="rounded-md bg-background px-2 py-1 text-xs">Mi valoración <strong>8/10</strong></span>}
-      </div>
-    </div>
     {mode!=="personal"&&!fuel&&concept.unit!=="EUR_YEAR"&&concept.unit!=="EUR_MONTH"&&<Fold label="Equivalencia en euros" meta="Opcional" nested>
       <p className="mb-2 text-xs text-muted-foreground">Solo afecta al valor anual estimado, no a la puntuación.</p>
       <label className="block space-y-1">Valor económico anual por unidad (€)
