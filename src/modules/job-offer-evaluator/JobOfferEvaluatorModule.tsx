@@ -910,7 +910,7 @@ export function JobOfferEvaluatorModule() {
           {selectedOfferA && selectedOfferB && (
             <>
               <DecisionSummary offers={[selectedOfferA, selectedOfferB]} />
-              <WeightedComparison offers={[selectedOfferA, selectedOfferB]} concepts={concepts} />
+              <WeightedComparison offers={[selectedOfferA, selectedOfferB]} concepts={concepts} groups={groups} />
             </>
           )}
 

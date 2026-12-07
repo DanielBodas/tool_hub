@@ -52,3 +52,19 @@ export function summarizeWeights(rows: WeightedRow[]) {
     : [null, null];
   return { totalWeight, comparedWeight, scores };
 }
+
+type Summary = ReturnType<typeof summarizeWeights>;
+
+export function combineScores(money: Summary, personal: Summary, moneyShare: number) {
+  const cashWeight = Math.min(100, Math.max(0, moneyShare)) / 100;
+  const personalWeight = 1 - cashWeight;
+  const sides: [Summary, number][] = [[money, cashWeight], [personal, personalWeight]];
+  const coverage = Math.round(sides.reduce((sum, [side, weight]) =>
+    sum + (side.totalWeight ? side.comparedWeight / side.totalWeight : 0) * weight * 100, 0));
+  const usable = sides.every(([side, weight]) => weight === 0 || side.comparedWeight > 0);
+  const values: ScorePair = usable
+    ? [0, 1].map((index) => sides.reduce((sum, [side, weight]) =>
+      sum + (side.scores[index] ?? 0) * weight, 0)) as ScorePair
+    : [null, null];
+  return { values, coverage, provisional: sides.some(([side, weight]) => weight > 0 && side.comparedWeight < side.totalWeight) };
+}
