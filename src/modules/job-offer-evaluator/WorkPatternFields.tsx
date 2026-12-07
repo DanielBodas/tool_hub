@@ -4,9 +4,8 @@ import {inputStyle} from "./ScoringFields";
 import {pointsText} from "./PointsBreakdown";
 import type {WorkModality} from "./types";
 
-export function WorkPatternFields({modality,remote,onModality,onRemote,hours,days,onHours,onDays}:{
+export function WorkPatternFields({modality,remote,onModality,onRemote}:{
   modality:WorkModality;remote:number;onModality:(mode:WorkModality)=>void;onRemote:(days:number)=>void;
-  hours:string;days:string;onHours:(value:string)=>void;onDays:(value:string)=>void;
 }){
   return <div className="space-y-3">
     <fieldset>
@@ -36,7 +35,13 @@ export function WorkPatternFields({modality,remote,onModality,onRemote,hours,day
       </div>
       <p className="mt-1.5 text-xs text-muted-foreground">Se usa también para la nota de teletrabajo y el desplazamiento.</p>
     </div>
-    <div className="grid grid-cols-2 gap-2">
+  </div>;
+}
+
+export function WorkCalendarFields({hours,days,onHours,onDays}:{
+  hours:string;days:string;onHours:(value:string)=>void;onDays:(value:string)=>void;
+}){
+  return <div className="grid grid-cols-2 gap-2">
       <label className="min-w-0 space-y-1 text-xs font-bold">Horas al año
         <input aria-label="Horas de trabajo al año" type="number" min={1} max={8760} step="any" placeholder="Opcional" className={inputStyle} value={hours} onChange={e=>onHours(e.target.value)}/>
       </label>
@@ -44,6 +49,5 @@ export function WorkPatternFields({modality,remote,onModality,onRemote,hours,day
         <input aria-label="Días trabajados al año" type="number" min={1} max={366} placeholder="Opcional" className={inputStyle} value={days} onChange={e=>onDays(e.target.value)}/>
       </label>
       <p className="col-span-2 text-xs text-muted-foreground">Según el calendario laboral, sin vacaciones, festivos ni trayectos.</p>
-    </div>
   </div>;
 }

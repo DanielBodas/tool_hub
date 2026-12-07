@@ -161,7 +161,7 @@ export const DEFAULT_CONCEPTS: Concept[] = [
     id: "c_growth",
     groupId: "g_culture",
     name: "Proyección y Plan de Carrera",
-    description: "Oportunidades reales de ascenso y aprendizaje técnico (1 al 10)",
+    description: "Oportunidades reales de ascenso y aprendizaje técnico (0 al 10)",
     unit: "SCORE_10",
     type: "weighted_score",
     weight: 9,
@@ -171,7 +171,7 @@ export const DEFAULT_CONCEPTS: Concept[] = [
     id: "c_environment",
     groupId: "g_culture",
     name: "Ambiente de Trabajo y Estabilidad",
-    description: "Cultura de empresa, relaciones con equipo y solidez (1 al 10)",
+    description: "Cultura de empresa, relaciones con equipo y solidez (0 al 10)",
     unit: "SCORE_10",
     type: "weighted_score",
     weight: 8,
@@ -256,6 +256,14 @@ export const DEFAULT_OFFERS: JobOffer[] = [
     },
   },
 ];
+
+/** Show each shared input once, where its datum is used. */
+export function offerInputOwners(orderedConcepts:Concept[]){
+  const telework=orderedConcepts.find(c=>c.id==="c_telework")?.id;
+  const car=orderedConcepts.find(c=>c.objectiveSource==="fuel"&&c.scoreMode!=="personal")?.id
+    ??orderedConcepts.find(c=>c.id==="c_commute")?.id;
+  return {work:telework??car,car};
+}
 
 export function annualFuelCost(offer: JobOffer,fuel:FuelSettings=DEFAULT_FUEL_SETTINGS): number | undefined {
 
@@ -369,6 +377,7 @@ export function scoreScale(concept: Concept): [number, number] {
 export function objectiveValue(concept: Concept, offer: JobOffer,fuel:FuelSettings=DEFAULT_FUEL_SETTINGS): number | boolean | undefined {
   if(concept.objectiveSource==="fuel")return annualFuelCost(offer,fuel);
   if(concept.id==="c_telework")return remoteDaysPerWeek(offer)??undefined;
+  if(concept.id==="c_commute"&&concept.unit==="MINUTES_DAY"&&remoteDaysPerWeek(offer)===5)return 0;
   return offer.values[concept.id];
 }
 

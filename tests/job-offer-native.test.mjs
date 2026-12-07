@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_OFFERS, DEFAULT_FUEL_SETTINGS, annualFuelCost, isFuelSettings, readFuelSettings, conceptScore, evaluateJobOffers, objectiveValue } from '../src/modules/job-offer-evaluator/initialData.ts';
+import { DEFAULT_OFFERS, DEFAULT_FUEL_SETTINGS, annualFuelCost, offerInputOwners, isFuelSettings, readFuelSettings, conceptScore, evaluateJobOffers, objectiveValue } from '../src/modules/job-offer-evaluator/initialData.ts';
 const group = {id:'wellbeing',name:'Bienestar',description:'',color:'emerald'};
 const c={id:'vac',name:'Vacaciones',groupId:group.id,description:'',type:'weighted_score',unit:'DAYS_YEAR',weight:5,isPositive:true};
 const offer={...DEFAULT_OFFERS[0],values:{vac:25},personalScores:{vac:9}};
@@ -103,4 +103,16 @@ test('one work pattern drives the telework score, fuel and legacy fallback',()=>
  assert.equal(objectiveValue(telework,{...hybrid,workModality:'remoto'}),5);
  assert.equal(annualFuelCost({...hybrid,workModality:'remoto'},fuel),0);
  assert.equal(objectiveValue(telework,{...hybrid,workModality:'presencial',values:{c_telework:5}}),0);
+});
+
+test('integrated inputs use the selected template once and retain a fallback',()=>{
+ const telework={...c,id:'c_telework'}, commute={...c,id:'c_commute',unit:'MINUTES_DAY'};
+ const fuel={...c,id:'gas',objectiveSource:'fuel'};
+ const alternate={...fuel,id:'gas-alt'};
+ assert.deepEqual(offerInputOwners([commute,telework,alternate,fuel]),{work:'c_telework',car:'gas-alt'});
+ assert.deepEqual(offerInputOwners([telework,commute]),{work:'c_telework',car:'c_commute'});
+ assert.deepEqual(offerInputOwners([fuel]),{work:'gas',car:'gas'});
+ assert.deepEqual(offerInputOwners([telework]),{work:'c_telework',car:undefined});
+ assert.deepEqual(offerInputOwners([]),{work:undefined,car:undefined});
+ assert.equal(objectiveValue(commute,{...offer,workModality:'remoto',values:{c_commute:30}}),0);
 });

@@ -3,7 +3,8 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { OfferComparison } from "./OfferComparison";
-import { WorkPatternFields } from "./WorkPatternFields";
+import { RatingScale } from "./RatingScale";
+import { WorkCalendarFields, WorkPatternFields } from "./WorkPatternFields";
 import { BriefcaseBusiness, SlidersHorizontal, ArrowLeftRight, Plus, Pencil, Gauge, Fuel } from "lucide-react";
 import { FuelSettingsEditor } from "./FuelSettingsEditor";
 import { GroupWeightsMixer } from "./GroupWeightsMixer";
@@ -28,6 +29,7 @@ import {
   type FuelSettings,
   evaluateJobOffers,
   annualFuelCost,
+  offerInputOwners,
   scoreScale,
   templateWeights,
 } from "./initialData";
@@ -239,8 +241,9 @@ export function JobOfferEvaluatorModule() {
   const offerValidationError=(message:string,field:string)=>{
     setOfferError(message);
     const input=Array.from(document.querySelectorAll<HTMLInputElement>("dialog[open] input")).find(e=>e.getAttribute("aria-label")===field);
-    const fold=input?.closest("details");
-    if(fold)fold.open=true;
+    const folds:HTMLDetailsElement[]=[];
+    for(let fold=input?.closest("details");fold;fold=fold.parentElement?.closest("details"))folds.unshift(fold);
+    for(const fold of folds)fold.open=true;
     input?.focus();
     input?.scrollIntoView({block:"nearest"});
   };
@@ -258,7 +261,7 @@ export function JobOfferEvaluatorModule() {
     if(offerAnnualDays!==""&&(!annualWorkDays||!Number.isInteger(annualWorkDays))){
       offerValidationError("Introduce entre 1 y 366 días laborables o deja el campo en blanco.","Días trabajados al año");return;
     }
-    if(offerCommuteKm!==""&&(!Number.isFinite(Number(offerCommuteKm))||Number(offerCommuteKm)<0)){
+    if(draftRemote<5&&offerCommuteKm!==""&&(!Number.isFinite(Number(offerCommuteKm))||Number(offerCommuteKm)<0)){
       offerValidationError("Introduce una distancia válida o deja el campo en blanco.","Distancia de ida (km)");return;
     }
     let updatedOffers = [...offers];
@@ -514,6 +517,20 @@ export function JobOfferEvaluatorModule() {
     }
   };
 
+  const intakeOwners=useMemo(()=>offerInputOwners(groups.flatMap(g=>concepts.filter(c=>c.groupId===g.id))),[groups,concepts]);
+  const carCostText=liveCommuteCost===undefined?"pendiente de kilómetros":`${formatCurrency(liveCommuteCost)}/año`;
+  const workPatternFields=<WorkPatternFields modality={offerWorkModality} remote={draftRemote}
+    onModality={handleModalityChange} onRemote={n=>setOfferOfficeDays(5-n)}/>;
+  const carFields=<div className="space-y-1.5 rounded-lg border border-border/70 bg-muted/45 px-2.5 py-2">
+    <p className="text-xs font-bold">Desplazamiento en coche</p>
+    {draftRemote<5?<label className="block space-y-1 text-xs font-bold">Distancia de ida (km)
+      <input aria-label="Distancia de ida (km)" className={inputStyle} type="number" step="any" min={0} value={offerCommuteKm}
+        onChange={event=>{setOfferCommuteKm(event.target.value);setOfferError("");}}/>
+    </label>:<p className="text-xs text-muted-foreground">Sin trayecto en un puesto 100 % remoto.</p>}
+    <p className="text-xs font-bold text-primary">Combustible estimado: {carCostText}</p>
+    {draftRemote<5&&<p className="text-[11px] text-muted-foreground">Referencia común: {fuelSummary(fuel)}.</p>}
+  </div>;
+
   if (isLoading) {
     return (
       <LoadingScreen
@@ -678,19 +695,11 @@ export function JobOfferEvaluatorModule() {
                   <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={offerIsCurrent} onChange={e=>setOfferIsCurrent(e.target.checked)}/> Es mi puesto actual
                 </label>
               </div>
-            </Fold>
-            <Fold label="Modalidad y jornada" name="offer-editor" meta={offerWorkModality==="hibrido"?`${pointsText(draftRemote)} d en remoto`:offerWorkModality==="remoto"?"Remoto":"Presencial"}>
-              <WorkPatternFields modality={offerWorkModality} remote={draftRemote} onModality={handleModalityChange} onRemote={n=>setOfferOfficeDays(5-n)}
-                hours={offerAnnualHours} days={offerAnnualDays} onHours={v=>{setOfferAnnualHours(v);setOfferError("");}} onDays={v=>{setOfferAnnualDays(v);setOfferError("");}}/>
-            </Fold>
-            <Fold label="Desplazamiento en coche" name="offer-editor" meta={offerCommuteKm?offerCommuteKm+" km de ida":undefined}>
-              <div className="space-y-2 rounded-xl border border-border bg-card p-2 sm:p-3">
-                <label className="block space-y-1">Distancia de ida (km)
-                  <input aria-label="Distancia de ida (km)" className={inputStyle} type="number" step="any" min={0} value={offerCommuteKm}
-                    onChange={event=>{setOfferCommuteKm(event.target.value);setOfferError("");}}/>
-                </label>
-                <p className="text-xs text-muted-foreground">Referencia de Configuración: {fuelSummary(fuel)}.</p>
-                <p className="text-sm font-bold text-primary">Combustible estimado: {liveCommuteCost===undefined?"pendiente de kilómetros":`${formatCurrency(liveCommuteCost)}/año`}</p>
+              <div className="mt-2">
+                <Fold label="Calendario laboral" nested meta="Opcional">
+                  <WorkCalendarFields hours={offerAnnualHours} days={offerAnnualDays}
+                    onHours={v=>{setOfferAnnualHours(v);setOfferError("");}} onDays={v=>{setOfferAnnualDays(v);setOfferError("");}}/>
+                </Fold>
               </div>
             </Fold>
             <p className="text-xs font-black text-muted-foreground uppercase tracking-wide pt-1">Evaluación por grupos</p>
@@ -701,39 +710,49 @@ export function JobOfferEvaluatorModule() {
                   const mode=c.scoreMode??"objective";
                   const needsDatum=mode==="objective"||(mode==="both"&&(c.personalWeight??50)<100);
                   const needsOpinion=mode==="personal"||(mode==="both"&&(c.personalWeight??50)>0);
-                  return !c.optional&&((needsDatum&&(c.objectiveSource==="fuel"?liveCommuteCost===undefined:c.id==="c_telework"?false:offerValues[c.id]===undefined))||(needsOpinion&&offerPersonalScores[c.id]===undefined));
+                  const autoDatum=c.id==="c_telework"||(c.id==="c_commute"&&c.unit==="MINUTES_DAY"&&draftRemote===5);
+                  const missingDatum=c.objectiveSource==="fuel"?liveCommuteCost===undefined:!autoDatum&&offerValues[c.id]===undefined;
+                  return !c.optional&&((needsDatum&&missingDatum)||(needsOpinion&&offerPersonalScores[c.id]===undefined));
                 }).length;
                 return <Fold key={group.id} label={group.name} name="offer-editor" meta={pending?`${pending} sin dato`:undefined}>
 
-                  <div className="space-y-2">{criteria.map(c=><div key={c.id} className="space-y-2 rounded-xl border border-border bg-card p-2 sm:p-3">
-                    <div className="flex flex-wrap items-baseline gap-1.5"><strong>{c.name}</strong>{c.optional&&<span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">Extra opcional</span>}</div>
-                    {c.description&&<p className="text-muted-foreground">{c.description}</p>}
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      {c.scoreMode!=="personal"&&(c.objectiveSource==="fuel"?
-                        <p className="rounded-lg bg-muted p-2 text-xs">Calculado en Desplazamiento: {liveCommuteCost===undefined?"pendiente de kilómetros":formatCurrency(liveCommuteCost)+"/año"}</p>:
-                        c.id==="c_telework"?<p className="rounded-lg bg-muted p-2 text-xs"><strong>{pointsText(draftRemote)} días/semana</strong> · de Modalidad y jornada</p>:
-                        <label className="block min-w-0 space-y-1 text-xs font-bold"><span>{c.unit==="BOOLEAN"?"Selecciona una respuesta":`Dato (${c.unit==="CUSTOM"?c.customUnit:unitNames[c.unit]})`}</span>
-                          {c.unit==="BOOLEAN"?<select aria-label={c.name} className={inputStyle} value={offerValues[c.id]===undefined?"":String(!!offerValues[c.id])} onChange={e=>{
-                            const v=e.target.value;setOfferValues(previous=>{const next={...previous};if(v==="")delete next[c.id];else next[c.id]=v==="true";return next});
-                          }}><option value="">Sin dato</option><option value="true">Sí</option><option value="false">No</option></select>:
-                          <input aria-label={c.name} className={inputStyle} type="number" step="any" value={Number.isFinite(offerValues[c.id])?Number(offerValues[c.id]):""} onChange={e=>{
-                            const v=e.target.value;setOfferValues(previous=>{const next={...previous};if(v==="")delete next[c.id];else next[c.id]=Number(v);return next});
-                          }}/>}
-                        </label>)}
-                      {c.scoreMode&&c.scoreMode!=="objective"&&<label className="block min-w-0 space-y-1 text-xs font-bold"><span>Mi valoración (0–10)</span>
-                        <input aria-label={`Mi valoración de ${c.name}`} className={inputStyle} type="number" min={0} max={10} step="any" value={offerPersonalScores[c.id]??""} onChange={e=>{
-                          const v=e.target.value;setOfferPersonalScores(previous=>{const next={...previous};if(v==="")delete next[c.id];else if(Number(v)>=0&&Number(v)<=10)next[c.id]=Number(v);return next});
-                        }}/>
-                      </label>}
-                    </div>
+                  <div className="space-y-2">{criteria.map(c=>{
+                    const drivesWork=c.id===intakeOwners.work,drivesCar=c.id===intakeOwners.car;
+                    const measured=offerValues[c.id];
+                    return <section aria-label={c.name} key={c.id} className="space-y-2 rounded-xl border border-border bg-card p-2 sm:p-3">
+                    <div className="flex flex-wrap items-baseline gap-1.5"><h3 className="font-bold">{c.name}</h3>{c.optional&&<span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">Extra opcional</span>}</div>
+                    {c.description&&<p className="text-xs text-muted-foreground">{c.description}</p>}
+                    {drivesWork&&workPatternFields}
+                    {c.scoreMode!=="personal"&&(c.objectiveSource==="fuel"?
+                      (!drivesCar&&<p className="rounded-lg bg-muted p-2 text-xs">Combustible estimado: {carCostText}. Se usa la misma distancia.</p>):
+                      c.id==="c_telework"?null:
+                      c.id==="c_commute"&&c.unit==="MINUTES_DAY"&&draftRemote===5?<p className="text-xs text-muted-foreground">Tiempo de trayecto: 0 min/día en remoto.</p>:
+                      c.unit==="SCORE_10"?<RatingScale label="Dato · escala de 0 a 10" accessibleLabel={`Dato de ${c.name}`}
+                        value={typeof measured==="number"?measured:undefined}
+                        onChange={value=>setOfferValues(previous=>{const next={...previous};if(value===undefined)delete next[c.id];else next[c.id]=value;return next;})}/>:
+                      <label className="block min-w-0 space-y-1 text-xs font-bold">
+                        <span>{c.unit==="BOOLEAN"?"Selecciona una respuesta":c.id==="c_commute"&&c.unit==="MINUTES_DAY"?"Tiempo total de ida y vuelta (min/día)":`Dato (${c.unit==="CUSTOM"?c.customUnit:unitNames[c.unit]})`}</span>
+                        {c.unit==="BOOLEAN"?<select aria-label={c.name} className={inputStyle} value={measured===undefined?"":String(!!measured)} onChange={e=>{
+                          const v=e.target.value;setOfferValues(previous=>{const next={...previous};if(v==="")delete next[c.id];else next[c.id]=v==="true";return next});
+                        }}><option value="">Sin dato</option><option value="true">Sí</option><option value="false">No</option></select>:
+                        <input aria-label={c.name} className={inputStyle} type="number" step="any" value={typeof measured==="number"?measured:""} onChange={e=>{
+                          const v=e.target.value;setOfferValues(previous=>{const next={...previous};if(v==="")delete next[c.id];else next[c.id]=Number(v);return next});
+                        }}/>}
+                      </label>)}
+                    {drivesCar&&carFields}
+                    {c.scoreMode&&c.scoreMode!=="objective"&&<RatingScale label="Mi valoración" accessibleLabel={`Mi valoración de ${c.name}`}
+                      value={offerPersonalScores[c.id]} onChange={value=>setOfferPersonalScores(previous=>{const next={...previous};if(value===undefined)delete next[c.id];else next[c.id]=value;return next;})}/>}
                     <Fold label="Comentario" meta={offerConceptNotes[c.id]?"Añadido":undefined} nested>
                       <label className="block space-y-1"><span className="sr-only">Comentario</span>
                       <input className={inputStyle} value={offerConceptNotes[c.id]??""} onChange={e=>setOfferConceptNotes(old=>({...old,[c.id]:e.target.value}))}/>
                       </label>
                     </Fold>
-                  </div>)}</div>
+                  </section>;})}</div>
                 </Fold>;
               })}
+            {(!intakeOwners.work||!intakeOwners.car)&&<Fold label={!intakeOwners.work?"Modalidad y desplazamiento":"Desplazamiento en coche"} name="offer-editor" meta="Datos de la oferta">
+              <div className="space-y-2">{!intakeOwners.work&&workPatternFields}{!intakeOwners.car&&carFields}</div>
+            </Fold>}
             <Fold label="Notas de la oferta" name="offer-editor">
                 <textarea aria-label="Notas de la oferta" className={inputStyle} rows={3} value={offerNotes} onChange={e=>setOfferNotes(e.target.value)} />
               </Fold>
