@@ -1,3 +1,5 @@
+import { createHmac } from "node:crypto";
+import { OfferWorkbench } from "@/modules/job-offer-evaluator/OfferWorkbench";
 import { ToolBaseLayout } from "@/components/ToolBaseLayout";
 import { JobOfferEvaluatorModule } from "@/modules/job-offer-evaluator/JobOfferEvaluatorModule";
 import { ToolSecurityGate } from "@/components/ToolSecurityGate";
@@ -9,7 +11,7 @@ import { isUserAllowedForTool } from "@/lib/toolAccess";
 
 loadAllToolEnvs();
 
-export default async function JobOfferEvaluatorPage() {
+export default async function JobOfferEvaluatorPage({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
   const session = await getServerSession(authOptions);
   const cookieStore = await cookies();
   const isUnlocked =
@@ -31,9 +33,14 @@ export default async function JobOfferEvaluatorPage() {
     );
   }
 
+  const { view } = await searchParams;
+  const scope = session?.user?.email && authOptions.secret
+    ? createHmac("sha256", authOptions.secret).update(session.user.email.toLowerCase()).digest("hex")
+    : "pin";
+
   return (
     <ToolBaseLayout toolName="Evaluador de Ofertas de Empleo">
-      <JobOfferEvaluatorModule />
+      {view === "legacy" ? <JobOfferEvaluatorModule /> : <OfferWorkbench scope={scope} />}
     </ToolBaseLayout>
   );
 }
