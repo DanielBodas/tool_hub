@@ -262,8 +262,8 @@ export function calculateCommuteAnnualExpense(offer: JobOffer): number {
   const presencialDaysPerYear = presencialDaysPerWeek * workingWeeksPerYear;
 
   const kmPerYear = presencialDaysPerYear * (kmOneWay * 2);
-  const fuelL100 = offer.commuteFuelL100 || 6.5;
-  const fuelPriceEurL = offer.fuelPriceEurL || 1.55;
+  const fuelL100 = offer.commuteFuelL100 ?? 6.5;
+  const fuelPriceEurL = offer.fuelPriceEurL ?? 1.55;
 
   const totalLitres = (kmPerYear / 100) * fuelL100;
   const annualCost = totalLitres * fuelPriceEurL;
@@ -278,7 +278,7 @@ export function calculateConceptMonetaryValue(
   if (rawValue === undefined || rawValue === null) return 0;
 
   if (concept.type === "monetary_direct") {
-    return typeof rawValue === "number" ? rawValue : 0;
+    return typeof rawValue === "number" ? rawValue * (concept.unit === "EUR_MONTH" ? 12 : 1) : 0;
   }
 
   if (concept.type === "monetary_calculated") {
@@ -344,123 +344,81 @@ export function calculateConceptNormalizedScore(
   return score;
 }
 
-export function evaluateJobOffers(
-  offers: JobOffer[],
-  concepts: Concept[],
-  groups: ConceptGroup[]
-): EvaluationResult[] {
-  const currentOffer = offers.find((o) => o.isCurrent) || offers[0];
+export function scoreScale(concept: Concept): [number, number] {
+  const scale: [number, number] = concept.objectiveSource === "fuel"
+    ? [3000, 0]
+    : concept.id === "c_salary_base" ? [40000, 85000]
+    : concept.unit === "EUR_MONTH" ? [0, 300]
+    : concept.unit === "EUR_YEAR" ? [0, 10000]
+    : concept.unit === "DAYS_YEAR" ? [20, 30]
+    : concept.unit === "DAYS_WEEK" ? [0, 5]
+    : concept.unit === "MINUTES_DAY" ? [0, 90]
+    : concept.unit === "BOOLEAN" ? [0, 1]
+    : [0, 10];
+  if (concept.objectiveSource !== "fuel" && !concept.isPositive) scale.reverse();
+  return [concept.scoreZero ?? scale[0], concept.scoreTen ?? scale[1]];
+}
 
-  // Pre-calculate baseline values for current position if available
-  let currentTotalMonetary = 0;
-  let currentCompositeScore = 0;
+export function objectiveValue(concept: Concept, offer: JobOffer): number | boolean | undefined {
+  if (concept.objectiveSource !== "fuel") return offer.values[concept.id];
+  if (offer.workModality === "remoto" || offer.officeDaysPerWeek === 0) return 0;
+  if (typeof offer.commuteKmOneWay !== "number" || !Number.isFinite(offer.commuteKmOneWay) || offer.commuteKmOneWay < 0) return undefined;
+  return calculateCommuteAnnualExpense(offer);
+}
 
-  const rawResults = offers.map((offer) => {
-    let totalMonetary = 0;
-    let weightedScoreSum = 0;
-    let totalWeights = 0;
+export function conceptScore(concept: Concept, offer: JobOffer): number | null {
+  const mode = concept.scoreMode ?? "objective";
+  const personal = offer.personalScores?.[concept.id];
+  const opinion = typeof personal === "number" && Number.isFinite(personal) && personal >= 0 && personal <= 10 ? personal : null;
+  if (mode === "personal") return opinion;
+  const raw = objectiveValue(concept, offer);
+  const x = typeof raw === "boolean" ? Number(raw) : raw;
+  const [zero, ten] = scoreScale(concept);
+  const objective = typeof x === "number" && Number.isFinite(x) && zero !== ten
+    ? Math.max(0, Math.min(10, (x-zero)/(ten-zero)*10)) : null;
+  if (mode === "objective") return objective;
+  const weight = Math.max(0, Math.min(100, concept.personalWeight ?? 50)) / 100;
+  if ((weight < 1 && objective === null) || (weight > 0 && opinion === null)) return null;
+  return (objective ?? 0)*(1-weight)+(opinion ?? 0)*weight;
+}
 
-    const groupResultsMap: Record<
-      string,
-      { totalMonetary: number; weightedScoreSum: number; weightSum: number }
-    > = {};
-
-    groups.forEach((g) => {
-      groupResultsMap[g.id] = { totalMonetary: 0, weightedScoreSum: 0, weightSum: 0 };
-    });
-
-    concepts.forEach((concept) => {
-      const rawVal = offer.values[concept.id];
-      const monVal = calculateConceptMonetaryValue(concept, rawVal);
-      const score10 = calculateConceptNormalizedScore(concept, rawVal);
-
-      totalMonetary += monVal;
-
-      const weight = concept.weight || 1;
-      weightedScoreSum += score10 * weight;
-      totalWeights += weight;
-
-      if (groupResultsMap[concept.groupId]) {
-        groupResultsMap[concept.groupId].totalMonetary += monVal;
-        groupResultsMap[concept.groupId].weightedScoreSum += score10 * weight;
-        groupResultsMap[concept.groupId].weightSum += weight;
+export function evaluateJobOffers(offers: JobOffer[], concepts: Concept[], groups: ConceptGroup[]): EvaluationResult[] {
+  const currentOffer = offers.find(o => o.isCurrent) ?? offers[0];
+  const raw = offers.map((offer) => {
+    let money = 0, missingRequired = 0, missingOptional = 0, weighted = 0, weights = 0;
+    const cost = calculateCommuteAnnualExpense(offer);
+    const groupResults: ConceptGroupResult[] = groups.map(group => {
+      let groupMoney = 0, ws = 0, w = 0;
+      const weight = group.weight ?? 1;
+      for (const c of concepts.filter(c => c.groupId === group.id)) {
+        if (c.objectiveSource !== "fuel" && c.scoreMode !== "personal") groupMoney += calculateConceptMonetaryValue(c, offer.values[c.id]);
+        if (c.weight <= 0 || weight <= 0) continue;
+        const score = conceptScore(c, offer);
+        if (score === null) { if (c.optional) missingOptional++; else missingRequired++; continue; }
+        ws += score*c.weight;
+        w += c.weight;
       }
+      if (group.id === "g_flexibility") groupMoney -= cost;
+      money += groupMoney;
+      const score100 = w ? ws/w*10 : null;
+      if (score100 !== null) { weights += weight; weighted += score100*weight; }
+      return {groupId:group.id,groupName:group.name,color:group.color,totalMonetaryValue:groupMoney,score100:score100===null?null:Math.round(score100*10)/10};
     });
-
-    // Subtract car commute fuel expenses
-    const commuteExpense = calculateCommuteAnnualExpense(offer);
-    totalMonetary -= commuteExpense;
-    if (groupResultsMap["g_flexibility"]) {
-      groupResultsMap["g_flexibility"].totalMonetary -= commuteExpense;
-    }
-
-    const compositeScore =
-      totalWeights > 0 ? Math.round((weightedScoreSum / (totalWeights * 10)) * 100) : 0;
-
-    if (offer.id === currentOffer?.id) {
-      currentTotalMonetary = totalMonetary;
-      currentCompositeScore = compositeScore;
-    }
-
-    const groupResults: ConceptGroupResult[] = groups.map((g) => {
-      const gData = groupResultsMap[g.id];
-      const gScore100 =
-        gData && gData.weightSum > 0
-          ? Math.round((gData.weightedScoreSum / (gData.weightSum * 10)) * 100)
-          : 0;
-
-      return {
-        groupId: g.id,
-        groupName: g.name,
-        color: g.color,
-        totalMonetaryValue: gData ? gData.totalMonetary : 0,
-        score100: gScore100,
-      };
-    });
-
+    if (!groups.some(g => g.id === "g_flexibility")) money -= cost;
     return {
-      offerId: offer.id,
-      offerTitle: offer.title,
-      company: offer.company,
-      isCurrent: !!offer.isCurrent,
-      status: offer.status,
-      totalMonetaryValue: totalMonetary,
-      compositeScore,
-      deltaMonetaryVsCurrent: 0,
-      deltaPercentVsCurrent: 0,
-      deltaScoreVsCurrent: 0,
-      groupResults,
-      rank: 1,
+      offerId:offer.id,offerTitle:offer.title,company:offer.company,isCurrent:offer.isCurrent,status:offer.status,
+      totalMonetaryValue:money,compositeScore:weights ? Math.round(weighted/weights*10)/10 : null,
+      missingOptional,missingRequired,groupResults,
     };
   });
-
-  // Calculate deltas and ranking
-  const resultsWithDeltas = rawResults.map((res) => {
-    const deltaMonetary = res.totalMonetaryValue - currentTotalMonetary;
-    const deltaPct =
-      currentTotalMonetary > 0
-        ? Math.round((deltaMonetary / currentTotalMonetary) * 100)
-        : 0;
-    const deltaScore = res.compositeScore - currentCompositeScore;
-
-    return {
-      ...res,
-      deltaMonetaryVsCurrent: deltaMonetary,
-      deltaPercentVsCurrent: deltaPct,
-      deltaScoreVsCurrent: deltaScore,
-    };
+  const base = raw.find(o => o.offerId === currentOffer?.id);
+  const sorted = [...raw].sort((a,b) => Number(a.compositeScore===null||a.missingRequired>0)-Number(b.compositeScore===null||b.missingRequired>0) || (b.compositeScore??-1)-(a.compositeScore??-1));
+  let last: number|null=null, rank=0;
+  return sorted.map((o, i) => {
+    const eligible = o.compositeScore!==null&&!o.missingRequired;
+    if (eligible && (rank===0 || o.compositeScore!==last)) {last=o.compositeScore;rank=i+1;}
+    const dm = o.totalMonetaryValue - (base?.totalMonetaryValue ?? 0);
+    return {...o,rank:eligible?rank:null,deltaMonetaryVsCurrent:dm,deltaPercentVsCurrent:base && base.totalMonetaryValue>0?Math.round(dm/base.totalMonetaryValue*100):0,
+      deltaScoreVsCurrent:eligible&&base&&!base.missingRequired&&base.compositeScore!==null&&o.compositeScore!==null?Math.round((o.compositeScore-base.compositeScore)*10)/10:null};
   });
-
-  // Sort by composite score (or monetary if equal) to determine ranking
-  const sorted = [...resultsWithDeltas].sort((a, b) => {
-    if (b.compositeScore !== a.compositeScore) {
-      return b.compositeScore - a.compositeScore;
-    }
-    return b.totalMonetaryValue - a.totalMonetaryValue;
-  });
-
-  return sorted.map((res, index) => ({
-    ...res,
-    rank: index + 1,
-  }));
 }

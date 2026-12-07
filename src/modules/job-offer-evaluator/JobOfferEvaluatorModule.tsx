@@ -1,16 +1,14 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { DecisionSummary } from "./DecisionSummary";
-import { WeightedComparison } from "./WeightedComparison";
+import { ScoringFields, inputStyle, scoreModeNames, unitNames } from "./ScoringFields";
 import { readAmount } from "./decisionMetrics";
 import {
   ConceptGroup,
   Concept,
   JobOffer,
-  UnitType,
-  CalculationType,
   OfferStatus,
   WorkModality,
 } from "./types";
@@ -21,6 +19,9 @@ import {
   evaluateJobOffers,
   calculateConceptMonetaryValue,
   calculateCommuteAnnualExpense,
+  objectiveValue,
+  conceptScore,
+  scoreScale,
 } from "./initialData";
 
 type ActiveTab = "comparison" | "all_offers" | "offers_crud" | "settings";
@@ -31,7 +32,7 @@ export function JobOfferEvaluatorModule() {
   const [concepts, setConcepts] = useState<Concept[]>(DEFAULT_CONCEPTS);
   const [offers, setOffers] = useState<JobOffer[]>(DEFAULT_OFFERS);
 
-  const [activeTab, setActiveTab] = useState<ActiveTab>("all_offers");
+  const [activeTab, setActiveTab] = useState<ActiveTab>("offers_crud");
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [statusMessage, setStatusMessage] = useState<string>("");
 
@@ -85,7 +86,7 @@ export function JobOfferEvaluatorModule() {
   const [offerConceptNotes, setOfferConceptNotes] = useState<Record<string, string>>({});
 
   // Commute Car Inputs
-  const [offerCommuteKm, setOfferCommuteKm] = useState<number>(0);
+  const [offerCommuteKm, setOfferCommuteKm] = useState("");
   const [offerCommuteFuelL100, setOfferCommuteFuelL100] = useState<number>(6.5);
   const [offerFuelPriceEurL, setOfferFuelPriceEurL] = useState<number>(1.55);
 
@@ -95,10 +96,10 @@ export function JobOfferEvaluatorModule() {
   const [conceptName, setConceptName] = useState<string>("");
   const [conceptGroupId, setConceptGroupId] = useState<string>("g_direct");
   const [conceptDescription, setConceptDescription] = useState<string>("");
-  const [conceptUnit, setConceptUnit] = useState<UnitType>("EUR_YEAR");
-  const [conceptType, setConceptType] = useState<CalculationType>("monetary_direct");
-  const [conceptWeight, setConceptWeight] = useState<number>(7);
-  const [conceptMonetaryEquivalence, setConceptMonetaryEquivalence] = useState<number>(0);
+  const [scoring, setScoring] = useState<Partial<Concept>>({});
+  const [offerPersonalScores, setOfferPersonalScores] = useState<Record<string, number>>({});
+  const [offerNotes, setOfferNotes] = useState("");
+  const [groupWeight, setGroupWeight] = useState(1);
 
   // Group Modal State
   const [showGroupModal, setShowGroupModal] = useState<boolean>(false);
@@ -107,106 +108,73 @@ export function JobOfferEvaluatorModule() {
   const [groupDescription, setGroupDescription] = useState<string>("");
   const [groupColor, setGroupColor] = useState<string>("emerald");
 
-  // Load initial data
+  const revision = useRef<string|null>(null);
+  const pendingWrite = useRef(Promise.resolve());
+  const localKey = "toolhub_job_offer_draft";
+  const [canRetry, setCanRetry] = useState(false);
+  const [conflict, setConflict] = useState(false);
   useEffect(() => {
+    let disposed = false;
     async function loadData() {
-      setIsLoading(true);
-      const hasLocalData = loadFromLocalStorage();
+      let draft: {offers:JobOffer[];concepts:Concept[];groups:ConceptGroup[];revision:string|null} | null = null;
+      try {draft=JSON.parse(localStorage.getItem(localKey)??"null");} catch {}
       try {
-        const res = await fetch("/api/job-offer-evaluator");
-        if (res.ok) {
-          const data = await res.json();
-          if (!data.isFallback && data.offers && data.offers.length > 0) {
-            setOffers(data.offers);
-            if (data.concepts) setConcepts(data.concepts);
-            if (data.groups) setGroups(data.groups);
-          } else if (!hasLocalData) {
-            if (data.offers) setOffers(data.offers);
-            if (data.concepts) setConcepts(data.concepts);
-            if (data.groups) setGroups(data.groups);
-          }
+        const res=await fetch("/api/job-offer-evaluator",{cache:"no-store"});
+        if(!res.ok) throw Error("Workspace unavailable");
+        const data=await res.json();
+        if(disposed)return;
+        if(!data.isFallback)revision.current=data.revision;
+        if(draft && (data.isFallback||draft.revision===data.revision)){
+          setOffers(draft.offers);setConcepts(draft.concepts);setGroups(draft.groups);revision.current=draft.revision;setCanRetry(true);setStatusMessage("Cambios pendientes de sincronizar");
+        }else{
+          setOffers(data.offers);setConcepts(data.concepts);setGroups(data.groups);
+          if(draft){setConflict(true);setStatusMessage("Hay un borrador local y una versión más reciente en la nube");}
+          else if(data.isFallback)setStatusMessage("Nube no disponible");
         }
       } catch {
-        // Fallback to local storage
-      } finally {
-        setIsLoading(false);
-      }
+        if(disposed)return;
+        if(draft){setOffers(draft.offers);setConcepts(draft.concepts);setGroups(draft.groups);revision.current=draft.revision;setCanRetry(true);}
+        setStatusMessage("Nube no disponible");
+      } finally {if(!disposed)setIsLoading(false);}
     }
-    loadData();
+    void loadData();
+    return ()=>{disposed=true;};
   }, []);
 
-  function loadFromLocalStorage(): boolean {
-    try {
-      const stored = localStorage.getItem("job_offers_data");
-      if (stored) {
-        const parsed = JSON.parse(stored);
-        if (parsed.offers && parsed.offers.length > 0) {
-          setOffers(parsed.offers);
-          if (parsed.concepts) setConcepts(parsed.concepts);
-          if (parsed.groups) setGroups(parsed.groups);
-          return true;
-        }
-      }
-    } catch {
-      // ignore
-    }
-    return false;
+  useEffect(() => {
+    if (!offers.length) return;
+    const current=offers.find(o=>o.isCurrent)??offers[0];
+    const other=offers.find(o=>o.id!==current.id)??current;
+    if(!offers.some(o=>o.id===offerIdA))setOfferIdA(current.id);
+    if(!offers.some(o=>o.id===offerIdB))setOfferIdB(other.id);
+  },[offers,offerIdA,offerIdB]);
+
+  function saveData(nextOffers:JobOffer[],nextConcepts:Concept[],nextGroups:ConceptGroup[]) {
+    if(conflict){alert("Descarga el borrador y vuelve a cargar la versión de la nube antes de editar.");return;}
+    setOffers(nextOffers);setConcepts(nextConcepts);setGroups(nextGroups);
+    setStatusMessage("Guardando...");
+    const snapshot={offers:nextOffers,concepts:nextConcepts,groups:nextGroups};
+    const saveDraft=()=>{try{localStorage.setItem(localKey,JSON.stringify({...snapshot,revision:revision.current}));return true;}catch{return false;}};
+    saveDraft();
+    pendingWrite.current=pendingWrite.current.then(async ()=>{
+      saveDraft();
+      try{
+        const res=await fetch("/api/job-offer-evaluator",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:"full_sync",...snapshot,revision:revision.current})});
+        if(res.status===409){setConflict(true);setCanRetry(false);setStatusMessage("Conflicto de versiones · borrador guardado en este navegador");return;}
+        if(!res.ok)throw Error("Cloud save failed");
+        const data=await res.json();revision.current=data.revision;
+        setCanRetry(false);setConflict(false);setStatusMessage("Guardado");
+        try {localStorage.removeItem(localKey);} catch {}
+      }catch{setCanRetry(true);setStatusMessage(saveDraft()?"Guardado local · pendiente de sincronizar":"No se pudo guardar");}
+    });
   }
 
-  // Set default 2-column comparison selections when offers load
-  useEffect(() => {
-    if (offers.length > 0) {
-      const current = offers.find((o) => o.isCurrent) || offers[0];
-      const nonCurrent = offers.find((o) => o.id !== current.id) || offers[1] || offers[0];
-
-      if (!offerIdA) setOfferIdA(current.id);
-      if (!offerIdB) setOfferIdB(nonCurrent.id);
-    }
-  }, [offers, offerIdA, offerIdB]);
-
-  const saveData = async (
-    updatedOffers: JobOffer[],
-    updatedConcepts: Concept[],
-    updatedGroups: ConceptGroup[]
-  ) => {
-    setStatusMessage("Guardando...");
-    setOffers(updatedOffers);
-    setConcepts(updatedConcepts);
-    setGroups(updatedGroups);
-
-    try {
-      localStorage.setItem(
-        "job_offers_data",
-        JSON.stringify({
-          offers: updatedOffers,
-          concepts: updatedConcepts,
-          groups: updatedGroups,
-        })
-      );
-    } catch {
-      // ignore
-    }
-
-    try {
-      const res = await fetch("/api/job-offer-evaluator", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          type: "full_sync",
-          offers: updatedOffers,
-          concepts: updatedConcepts,
-          groups: updatedGroups,
-        }),
-      });
-
-      if (res.ok) setStatusMessage("Guardado");
-      else setStatusMessage("Guardado local");
-    } catch {
-      setStatusMessage("Guardado local");
-    } finally {
-      setTimeout(() => setStatusMessage(""), 2000);
-    }
-  };
+  function downloadDraft(){
+    const raw=localStorage.getItem(localKey);
+    if(!raw)return;
+    const url=URL.createObjectURL(new Blob([raw],{type:"application/json"}));
+    const a=document.createElement("a");a.href=url;a.download="borrador-ofertas.json";a.click();URL.revokeObjectURL(url);
+  }
 
   const evaluationResults = useMemo(() => {
     return evaluateJobOffers(offers, concepts, groups);
@@ -301,7 +269,9 @@ export function JobOfferEvaluatorModule() {
       setOfferStatus(offerToEdit.status);
       setOfferValues(offerToEdit.values || {});
       setOfferConceptNotes(offerToEdit.conceptNotes || {});
-      setOfferCommuteKm(offerToEdit.commuteKmOneWay || 0);
+      setOfferCommuteKm(offerToEdit.commuteKmOneWay?.toString() ?? "");
+      setOfferPersonalScores(offerToEdit.personalScores ?? {});
+      setOfferNotes(offerToEdit.notes ?? "");
       setOfferCommuteFuelL100(offerToEdit.commuteFuelL100 || 6.5);
       setOfferFuelPriceEurL(offerToEdit.fuelPriceEurL || 1.55);
     } else {
@@ -315,19 +285,11 @@ export function JobOfferEvaluatorModule() {
       setOfferAnnualDays("");
       setOfferIsCurrent(offers.length === 0);
       setOfferStatus("received");
-      const initialVals: Record<string, number | boolean> = {
-        c_telework: 2,
-      };
-      concepts.forEach((c) => {
-        if (initialVals[c.id] === undefined) {
-          if (c.unit === "BOOLEAN") initialVals[c.id] = false;
-          else if (c.unit === "SCORE_10") initialVals[c.id] = 5;
-          else if (!["c_salary_base", "c_bonus_annual", "c_vacation", "c_commute"].includes(c.id)) initialVals[c.id] = 0;
-        }
-      });
-      setOfferValues(initialVals);
+      setOfferValues({c_telework:2});
+      setOfferPersonalScores({});
+      setOfferNotes("");
       setOfferConceptNotes({});
-      setOfferCommuteKm(0);
+      setOfferCommuteKm("");
       setOfferCommuteFuelL100(6.5);
       setOfferFuelPriceEurL(1.55);
     }
@@ -372,6 +334,9 @@ export function JobOfferEvaluatorModule() {
       alert("Introduce unas horas anuales válidas y entre 1 y 366 días laborables, o déjalos en blanco.");
       return;
     }
+    if (offerCommuteKm !== "" && (!Number.isFinite(Number(offerCommuteKm)) || Number(offerCommuteKm)<0)) {
+      alert("Introduce una distancia válida o deja el campo en blanco."); return;
+    }
     let updatedOffers = [...offers];
 
     if (offerIsCurrent) {
@@ -411,9 +376,12 @@ export function JobOfferEvaluatorModule() {
       status: offerIsCurrent ? "current" : offerStatus,
       values: finalValues,
       conceptNotes: offerConceptNotes,
+      personalScores: offerPersonalScores,
+      notes: offerNotes,
+      createdAt: editingOffer?.createdAt ?? new Date().toISOString(),
       annualWorkHours: annualWorkHours ?? undefined,
       annualWorkDays: annualWorkDays ?? undefined,
-      commuteKmOneWay: Number(offerCommuteKm),
+      commuteKmOneWay: offerCommuteKm === "" ? undefined : Number(offerCommuteKm),
       commuteFuelL100: Number(offerCommuteFuelL100),
       fuelPriceEurL: Number(offerFuelPriceEurL),
       updatedAt: new Date().toISOString(),
@@ -454,7 +422,7 @@ export function JobOfferEvaluatorModule() {
       status: "received",
       values: offerValues,
       annualWorkDays: readAmount(Number(offerAnnualDays), 366) ?? undefined,
-      commuteKmOneWay: Number(offerCommuteKm),
+      commuteKmOneWay: offerCommuteKm === "" ? undefined : Number(offerCommuteKm),
       commuteFuelL100: Number(offerCommuteFuelL100),
       fuelPriceEurL: Number(offerFuelPriceEurL),
     };
@@ -471,56 +439,36 @@ export function JobOfferEvaluatorModule() {
   ]);
 
   // Concept Modal Handlers
-  const handleOpenConceptModal = (conceptToEdit?: Concept) => {
-    if (conceptToEdit) {
-      setEditingConcept(conceptToEdit);
-      setConceptName(conceptToEdit.name);
-      setConceptGroupId(conceptToEdit.groupId);
-      setConceptDescription(conceptToEdit.description);
-      setConceptUnit(conceptToEdit.unit);
-      setConceptType(conceptToEdit.type);
-      setConceptWeight(conceptToEdit.weight);
-      setConceptMonetaryEquivalence(conceptToEdit.monetaryEquivalencePerUnit || 0);
-    } else {
-      setEditingConcept(null);
-      setConceptName("");
-      setConceptGroupId(groups[0]?.id || "g_direct");
-      setConceptDescription("");
-      setConceptUnit("EUR_YEAR");
-      setConceptType("monetary_direct");
-      setConceptWeight(7);
-      setConceptMonetaryEquivalence(0);
-    }
+  const handleOpenConceptModal = (c?: Concept, groupId?: string) => {
+    setEditingConcept(c ?? null);
+    setConceptName(c?.name ?? "");
+    setConceptGroupId(c?.groupId ?? groupId ?? groups[0]?.id ?? "");
+    setConceptDescription(c?.description ?? "");
+    setScoring(c ?? {unit:"SCORE_10",weight:5,isPositive:true,scoreMode:"personal"});
     setShowConceptModal(true);
   };
 
+  const makeConcept = (): Concept => ({
+    ...editingConcept, ...scoring,
+    id: editingConcept?.id ?? "new",
+    name: conceptName.trim(), description: conceptDescription, groupId: conceptGroupId,
+    unit: scoring.unit ?? "SCORE_10", weight: scoring.weight ?? 5, isPositive: scoring.isPositive ?? true,
+    type: !scoring.scoreMode && editingConcept ? editingConcept.type
+      : scoring.scoreMode === "personal" || scoring.objectiveSource === "fuel" ? "weighted_score"
+      : scoring.unit === "EUR_YEAR" || scoring.unit === "EUR_MONTH" ? "monetary_direct"
+      : scoring.monetaryEquivalencePerUnit ? "monetary_calculated" : "weighted_score",
+  });
+
   const handleSaveConcept = () => {
-    if (!conceptName.trim()) {
-      alert("Introduce un nombre para el concepto.");
-      return;
-    }
-
-    const conceptId = editingConcept ? editingConcept.id : `c_${Date.now()}`;
-    const newConcept: Concept = {
-      id: conceptId,
-      groupId: conceptGroupId,
-      name: conceptName,
-      description: conceptDescription,
-      unit: conceptUnit,
-      type: conceptType,
-      weight: Number(conceptWeight),
-      isPositive: true,
-      monetaryEquivalencePerUnit: Number(conceptMonetaryEquivalence),
-    };
-
-    let updatedConcepts = [...concepts];
-    if (editingConcept) {
-      updatedConcepts = updatedConcepts.map((c) => (c.id === conceptId ? newConcept : c));
-    } else {
-      updatedConcepts.push(newConcept);
-    }
-
-    saveData(offers, updatedConcepts, groups);
+    const next = makeConcept();
+    if (!next.name || !groups.some(g=>g.id===next.groupId)) return alert("Introduce un nombre y elige un grupo.");
+    const [zero,ten] = scoreScale(next);
+    if (next.scoreMode !== "personal" && (!Number.isFinite(zero)||!Number.isFinite(ten)||zero===ten)) return alert("La escala debe tener dos valores distintos.");
+    if (!Number.isFinite(next.weight)||next.weight<0||next.weight>10||(next.personalWeight!==undefined&&(next.personalWeight<0||next.personalWeight>100))) return alert("Revisa los pesos.");
+    if (next.scoreMode!=="personal" && next.objectiveSource!=="fuel" && next.unit==="CUSTOM" && !next.customUnit?.trim()) return alert("Indica el nombre de la unidad.");
+    next.id = editingConcept?.id ?? `c_${crypto.randomUUID()}`;
+    saveData(offers, editingConcept ? concepts.map(c=>c.id===next.id?next:c) : [...concepts,next], groups);
+    setCollapsedSettingsGroups(old=>({...old,[next.groupId]:false}));
     setShowConceptModal(false);
   };
 
@@ -531,22 +479,9 @@ export function JobOfferEvaluatorModule() {
     }
   };
 
-  const handleConceptWeightChange = (conceptId: string, newWeight: number) => {
-    const updatedConcepts = concepts.map((c) =>
-      c.id === conceptId ? { ...c, weight: newWeight } : c
-    );
-    saveData(offers, updatedConcepts, groups);
-  };
-
-  const handleMoveConceptToGroup = (conceptId: string, newGroupId: string) => {
-    const updatedConcepts = concepts.map((c) =>
-      c.id === conceptId ? { ...c, groupId: newGroupId } : c
-    );
-    saveData(offers, updatedConcepts, groups);
-  };
-
   // Group Management Handlers
   const handleOpenGroupModal = (groupToEdit?: ConceptGroup) => {
+    setGroupWeight(groupToEdit?.weight ?? 1);
     if (groupToEdit) {
       setEditingGroup(groupToEdit);
       setGroupName(groupToEdit.name);
@@ -573,6 +508,7 @@ export function JobOfferEvaluatorModule() {
       name: groupName,
       description: groupDescription,
       color: groupColor,
+      weight: Math.max(0, Math.min(10, groupWeight)),
     };
 
     let updatedGroups = [...groups];
@@ -613,13 +549,6 @@ export function JobOfferEvaluatorModule() {
     saveData(offers, updatedConcepts, updatedGroups);
   };
 
-  const handleConceptEquivalenceChange = (conceptId: string, newEq: number) => {
-    const updatedConcepts = concepts.map((c) =>
-      c.id === conceptId ? { ...c, monetaryEquivalencePerUnit: newEq } : c
-    );
-    saveData(offers, updatedConcepts, groups);
-  };
-
   const formatCurrency = (val: number) => {
     return new Intl.NumberFormat("es-ES", {
       style: "currency",
@@ -653,6 +582,8 @@ export function JobOfferEvaluatorModule() {
         return `${num} min/día`;
       case "SCORE_10":
         return `${num}/10`;
+      case "CUSTOM":
+        return `${num} ${concept.customUnit ?? ""}`;
       default:
         return `${num}`;
     }
@@ -682,6 +613,11 @@ export function JobOfferEvaluatorModule() {
         </div>
 
         <div className="flex items-center gap-2">
+          {canRetry&&<button type="button" className="text-xs text-primary font-bold" onClick={()=>saveData(offers,concepts,groups)}>Reintentar guardado</button>}
+          {conflict&&<div className="flex flex-wrap gap-2">
+            <button type="button" className="text-xs text-primary font-bold" onClick={downloadDraft}>Descargar borrador</button>
+            <button type="button" className="text-xs text-primary font-bold" onClick={()=>{if(confirm("¿Abrir la versión de la nube y quitar el borrador local?")){localStorage.removeItem(localKey);window.location.reload();}}}>Recargar desde la nube</button>
+          </div>}
           {statusMessage && (
             <span className={`text-[10px] font-bold px-2 py-1 rounded-md border ${statusMessage === "Guardando..." ? "text-primary bg-primary/10 border-primary/20" : statusMessage === "Guardado" ? "text-emerald-500 bg-emerald-500/10 border-emerald-500/20" : "text-amber-600 bg-amber-500/10 border-amber-500/20"}`}>
               {statusMessage}
@@ -731,7 +667,7 @@ export function JobOfferEvaluatorModule() {
           }`}
         >
           <span className="sm:hidden">3. Ofertas</span>
-          <span className="hidden sm:inline">3. Gestionar Ofertas</span>
+          <span className="hidden sm:inline">3. Mis ofertas</span>
         </button>
 
         <button
@@ -742,8 +678,8 @@ export function JobOfferEvaluatorModule() {
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
-          <span className="sm:hidden">4. Conceptos ({concepts.length})</span>
-          <span className="hidden sm:inline">4. Conceptos y Pesos ({concepts.length})</span>
+          <span className="sm:hidden">4. Ajustes ({concepts.length})</span>
+          <span className="hidden sm:inline">4. Configuración ({concepts.length})</span>
         </button>
       </div>
 
@@ -910,7 +846,6 @@ export function JobOfferEvaluatorModule() {
           {selectedOfferA && selectedOfferB && (
             <>
               <DecisionSummary offers={[selectedOfferA, selectedOfferB]} />
-              <WeightedComparison offers={[selectedOfferA, selectedOfferB]} concepts={concepts} groups={groups} />
             </>
           )}
 
@@ -924,8 +859,9 @@ export function JobOfferEvaluatorModule() {
                     {selectedOfferA?.isCurrent ? "[ACTUAL]" : "[PUESTO #1]"}
                   </span>
                   <span className="text-[10px] sm:text-xs font-black text-primary shrink-0">
-                    {evalResultA?.compositeScore || 0} / 100 PTS
+                    {evalResultA?.compositeScore ?? "—"} / 100 {evalResultA?.missingRequired ? "(provisional)" : ""}
                   </span>
+                  {!!evalResultA?.missingOptional && <span className="text-[10px] text-muted-foreground"> · {evalResultA.missingOptional} opcionales omitidos</span>}
                 </div>
                 <div>
                   <h2 className="text-xs sm:text-base font-black text-foreground break-words">{selectedOfferA?.title}</h2>
@@ -953,8 +889,9 @@ export function JobOfferEvaluatorModule() {
                     {selectedOfferB?.isCurrent ? "[ACTUAL]" : "[PUESTO #2]"}
                   </span>
                   <span className="text-[10px] sm:text-xs font-black text-primary shrink-0">
-                    {evalResultB?.compositeScore || 0} / 100 PTS
+                    {evalResultB?.compositeScore ?? "—"} / 100 {evalResultB?.missingRequired ? "(provisional)" : ""}
                   </span>
+                  {!!evalResultB?.missingOptional && <span className="text-[10px] text-muted-foreground"> · {evalResultB.missingOptional} opcionales omitidos</span>}
                 </div>
                 <div>
                   <h2 className="text-xs sm:text-base font-black text-foreground break-words">{selectedOfferB?.title}</h2>
@@ -1020,7 +957,7 @@ export function JobOfferEvaluatorModule() {
                     onClick={() => toggleGroupCollapse(group.id)}
                     className="shrink-0 whitespace-nowrap px-2 py-1 rounded-md bg-card hover:bg-muted text-foreground text-[10px] font-black uppercase border border-border cursor-pointer transition"
                   >
-                    {isCollapsed ? "[+ VER CONCEPTOS]" : "[- OCULTAR]"}
+                    {isCollapsed ? "Ver conceptos" : "Ocultar conceptos"}
                   </button>
                 </div>
 
@@ -1028,11 +965,11 @@ export function JobOfferEvaluatorModule() {
                 {!isCollapsed && (
                 <div className="divide-y divide-border/60">
                   {groupConcepts.map((concept) => {
-                    const valA = selectedOfferA?.values[concept.id];
+                    const valA = selectedOfferA ? objectiveValue(concept, selectedOfferA) : undefined;
                     const noteA = selectedOfferA?.conceptNotes?.[concept.id];
                     const monA = calculateConceptMonetaryValue(concept, valA);
 
-                    const valB = selectedOfferB?.values[concept.id];
+                    const valB = selectedOfferB ? objectiveValue(concept, selectedOfferB) : undefined;
                     const noteB = selectedOfferB?.conceptNotes?.[concept.id];
                     const monB = calculateConceptMonetaryValue(concept, valB);
 
@@ -1047,7 +984,7 @@ export function JobOfferEvaluatorModule() {
                               {concept.name}
                             </span>
                             <span className="text-[9px] font-extrabold uppercase px-2 py-0.5 bg-muted text-muted-foreground rounded-md border border-border">
-                              Peso: {concept.weight}/10
+                              {scoreModeNames[concept.scoreMode ?? "objective"]} · Peso {concept.weight}/10 {concept.optional ? "· Opcional" : ""}
                             </span>
                           </div>
 
@@ -1082,10 +1019,12 @@ export function JobOfferEvaluatorModule() {
                                     : "text-muted-foreground/80 italic font-medium"
                                 }
                               >
-                                {formatValue(concept, valA)}
+                                {concept.scoreMode === "personal" ? "—" : concept.objectiveSource==="fuel" && typeof valA==="number" ? formatCurrency(valA) + "/año" : formatValue(concept, valA)}
                               </span>
                             </div>
 
+                            {concept.scoreMode && concept.scoreMode!=="objective" && <div>Opinión: {selectedOfferA?.personalScores?.[concept.id] ?? "—"} / 10</div>}
+                            {selectedOfferA && <div className="text-muted-foreground">Nota: {conceptScore(concept,selectedOfferA)?.toFixed(1) ?? (concept.optional?"No puntúa":"Pendiente")}</div>}
                             {monA > 0 && concept.unit !== "EUR_YEAR" && (
                               <div className="flex justify-between items-center font-bold text-emerald-600 dark:text-emerald-400 text-[11px]">
                                 <span>Aporte Percibido:</span>
@@ -1126,10 +1065,12 @@ export function JobOfferEvaluatorModule() {
                                     : "text-muted-foreground/80 italic font-medium"
                                 }
                               >
-                                {formatValue(concept, valB)}
+                                {concept.scoreMode === "personal" ? "—" : concept.objectiveSource==="fuel" && typeof valB==="number" ? formatCurrency(valB) + "/año" : formatValue(concept, valB)}
                               </span>
                             </div>
 
+                            {concept.scoreMode && concept.scoreMode!=="objective" && <div>Opinión: {selectedOfferB?.personalScores?.[concept.id] ?? "—"} / 10</div>}
+                            {selectedOfferB && <div className="text-muted-foreground">Nota: {conceptScore(concept,selectedOfferB)?.toFixed(1) ?? (concept.optional?"No puntúa":"Pendiente")}</div>}
                             {monB > 0 && concept.unit !== "EUR_YEAR" && (
                               <div className="flex justify-between items-center font-bold text-emerald-600 dark:text-emerald-400 text-[11px]">
                                 <span>Aporte Percibido:</span>
@@ -1223,7 +1164,7 @@ export function JobOfferEvaluatorModule() {
           {evaluationResults.map((result) => {
             const offerObj = offers.find((o) => o.id === result.offerId);
             const isCurrent = result.isCurrent;
-            const isWinner = result.rank === 1 && !isCurrent;
+            const isWinner = result.rank === 1 && !isCurrent && evaluationResults.filter(r=>r.rank===1).length===1 && evaluationResults.filter(r=>r.rank!==null).length>1;
             const commuteCost = offerObj ? calculateCommuteAnnualExpense(offerObj) : 0;
 
             return (
@@ -1252,11 +1193,11 @@ export function JobOfferEvaluatorModule() {
                         ? "[PUESTO ACTUAL - BASE]"
                         : isWinner
                         ? "[RECOMENDADO #1]"
-                        : `[OFERTA #${result.rank}]`}
+                        : result.rank!==null ? `[OFERTA #${result.rank}]` : "[SIN CLASIFICAR]"}
                     </span>
 
                     <span className="text-xs font-black text-primary">
-                      {result.compositeScore} / 100 PTS
+                      {result.compositeScore ?? "—"} / 100 {result.missingRequired ? "(provisional)" : ""}
                     </span>
                   </div>
 
@@ -1292,12 +1233,12 @@ export function JobOfferEvaluatorModule() {
                   </div>
 
                   <div className="space-y-1 text-xs">
-                    {concepts.slice(0, 5).map((concept) => {
-                      const val = offerObj?.values[concept.id];
+                    {(result.missingRequired>0||result.missingOptional>0)&&<p className="text-muted-foreground">{result.missingRequired} obligatorios pendientes · {result.missingOptional} opcionales sin puntuar</p>}
+                    {result.groupResults.map((group) => {
                       return (
-                        <div key={concept.id} className="flex justify-between py-0.5 border-b border-border/40">
-                          <span className="text-muted-foreground font-semibold truncate pr-2">{concept.name}</span>
-                          <span className="font-bold text-foreground">{formatValue(concept, val)}</span>
+                        <div key={group.groupId} className="flex justify-between py-0.5 border-b border-border/40">
+                          <span className="text-muted-foreground font-semibold truncate pr-2">{group.groupName}</span>
+                          <span className="font-bold text-foreground">{group.score100 ?? "—"}</span>
                         </div>
                       );
                     })}
@@ -1399,10 +1340,10 @@ export function JobOfferEvaluatorModule() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
             <div>
               <h2 className="text-sm font-black uppercase text-foreground">
-                Configuración de Grupos y Conceptos de Medición
+                Plantilla de evaluación
               </h2>
               <p className="text-xs text-muted-foreground font-semibold">
-                Organiza tus criterios en grupos de análisis, muévelos fácilmente y ajusta sus pesos
+                Crea tu plantilla una vez. Los pesos y las escalas se aplican a todas las ofertas.
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -1437,7 +1378,7 @@ export function JobOfferEvaluatorModule() {
                           {group.name}
                         </h3>
                         <span className="text-[10px] font-extrabold text-muted-foreground uppercase whitespace-nowrap bg-muted px-1.5 py-0.5 rounded border border-border">
-                          {groupConcepts.length} {groupConcepts.length === 1 ? "concepto" : "conceptos"}
+                          {groupConcepts.length} {groupConcepts.length === 1 ? "concepto" : "conceptos"} · Peso {group.weight ?? 1}
                         </span>
                       </div>
                       {group.description && (
@@ -1448,11 +1389,12 @@ export function JobOfferEvaluatorModule() {
                     </div>
 
                     <div className="flex items-center gap-1.5 flex-wrap sm:shrink-0 pt-1 sm:pt-0 border-t sm:border-t-0 border-border/40">
+                      <button onClick={()=>handleOpenConceptModal(undefined,group.id)} className="px-2 py-1 rounded-md bg-primary/10 text-primary text-xs font-bold cursor-pointer">+ Concepto</button>
                       <button
                         onClick={() => toggleSettingsGroupCollapse(group.id)}
                         className="px-2 py-1 rounded-md bg-card hover:bg-muted text-foreground text-[10px] font-black uppercase border border-border cursor-pointer transition"
                       >
-                        {isCollapsed ? "[+ VER CONCEPTOS]" : "[- OCULTAR]"}
+                        {isCollapsed ? "Ver conceptos" : "Ocultar conceptos"}
                       </button>
                       <button
                         onClick={() => handleOpenGroupModal(group)}
@@ -1482,7 +1424,7 @@ export function JobOfferEvaluatorModule() {
                             <div className="flex items-center gap-2 flex-wrap">
                               <h4 className="font-black text-foreground">{concept.name}</h4>
                               <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 bg-muted text-muted-foreground rounded border border-border">
-                                {concept.unit}
+                                {scoreModeNames[concept.scoreMode ?? "objective"]} · Peso {concept.weight}{concept.optional ? " · Opcional" : ""}
                               </span>
                             </div>
                             {concept.description && (
@@ -1493,56 +1435,6 @@ export function JobOfferEvaluatorModule() {
                           </div>
 
                           <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
-                            {/* Group Reassignment Dropdown */}
-                            <div>
-                              <label className="block text-[9px] font-extrabold uppercase text-muted-foreground mb-0.5">
-                                Grupo
-                              </label>
-                              <select
-                                value={concept.groupId}
-                                onChange={(e) => handleMoveConceptToGroup(concept.id, e.target.value)}
-                                className="px-2 py-1 rounded-lg border border-border bg-background font-bold text-foreground text-xs cursor-pointer max-w-[140px]"
-                              >
-                                {groups.map((g) => (
-                                  <option key={g.id} value={g.id}>
-                                    {g.name}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-
-                            {concept.unit !== "EUR_YEAR" && (
-                              <div>
-                                <label className="block text-[9px] font-extrabold uppercase text-muted-foreground mb-0.5">
-                                  Valor Anual (€/unidad)
-                                </label>
-                                <input
-                                  type="number"
-                                  value={concept.monetaryEquivalencePerUnit || 0}
-                                  onChange={(e) =>
-                                    handleConceptEquivalenceChange(concept.id, Number(e.target.value))
-                                  }
-                                  className="w-24 px-2 py-1 rounded-lg border border-border bg-background font-bold text-foreground text-xs"
-                                />
-                              </div>
-                            )}
-
-                            <div>
-                              <label className="block text-[9px] font-extrabold uppercase text-muted-foreground mb-0.5">
-                                Peso (1-10)
-                              </label>
-                              <input
-                                type="number"
-                                min={1}
-                                max={10}
-                                value={concept.weight}
-                                onChange={(e) =>
-                                  handleConceptWeightChange(concept.id, Number(e.target.value))
-                                }
-                                className="w-14 px-2 py-1 rounded-lg border border-border bg-background font-bold text-foreground text-xs"
-                              />
-                            </div>
-
                             <div className="pt-3 md:pt-0 flex gap-1">
                               <button
                                 onClick={() => handleOpenConceptModal(concept)}
@@ -1846,7 +1738,7 @@ export function JobOfferEvaluatorModule() {
                     type="number"
                     min={0}
                     value={offerCommuteKm}
-                    onChange={(e) => setOfferCommuteKm(Number(e.target.value))}
+                    onChange={(e) => setOfferCommuteKm(e.target.value)}
                     className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background font-bold text-foreground text-xs"
                   />
                 </div>
@@ -1884,76 +1776,43 @@ export function JobOfferEvaluatorModule() {
             {/* Concept Values & Per-Concept Justification Notes */}
             <div className="pt-2 border-t border-border space-y-3">
               <h4 className="font-black uppercase text-foreground">
-                Valores y Justificación por Concepto:
+                Evaluación por grupos
               </h4>
 
-              <div className="space-y-2">
-                {concepts.map((concept) => (
-                  <div
-                    key={concept.id}
-                    className="bg-muted/30 p-3 rounded-xl border border-border space-y-1.5"
-                  >
-                    <div className="flex justify-between items-center">
-                      <label className="font-bold text-foreground">
-                        {concept.name}{" "}
-                        <span className="text-[10px] text-muted-foreground">
-                          ({concept.unit})
-                        </span>
-                      </label>
-
-                      {concept.unit === "BOOLEAN" ? (
-                        <select
-                          value={offerValues[concept.id] ? "true" : "false"}
-                          onChange={(e) =>
-                            setOfferValues({
-                              ...offerValues,
-                              [concept.id]: e.target.value === "true",
-                            })
-                          }
-                          className="px-2 py-1 rounded-lg border border-border bg-background font-bold"
-                        >
-                          <option value="false">NO (No incluido)</option>
-                          <option value="true">SÍ (Incluido)</option>
-                        </select>
-                      ) : (
-                        <input
-                          type="number"
-                          value={
-                            offerValues[concept.id] !== undefined
-                              ? Number(offerValues[concept.id])
-                              : ""
-                          }
-                          onChange={(e) => {
-                            const value = e.target.value;
-                            setOfferValues((previous) => {
-                              const next = { ...previous };
-                              if (value === "") delete next[concept.id];
-                              else next[concept.id] = Number(value);
-                              return next;
-                            });
-                          }}
-                          className="w-36 px-2.5 py-1 rounded-lg border border-border bg-background font-bold text-foreground text-right"
-                        />
-                      )}
+              <label className="block space-y-1"><span>Notas de la oferta</span>
+                <textarea className={inputStyle} rows={2} value={offerNotes} onChange={e=>setOfferNotes(e.target.value)} />
+              </label>
+              {groups.map((group, index) => {
+                const criteria = concepts.filter(c=>c.groupId===group.id);
+                if (!criteria.length) return null;
+                return <details key={group.id} open={index===0 || undefined} className="rounded-xl border border-border bg-muted/30 p-3">
+                  <summary className="font-black cursor-pointer">{group.name} · {criteria.length}</summary>
+                  <div className="space-y-2 pt-2">{criteria.map(c=><div key={c.id} className="bg-card rounded-xl border border-border p-3 space-y-2">
+                    <div><strong>{c.name}</strong>{c.optional&&<span className="ml-2 text-muted-foreground">Opcional</span>}</div>
+                    {c.description&&<p className="text-muted-foreground">{c.description}</p>}
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {c.scoreMode!=="personal"&&(c.objectiveSource==="fuel"?
+                        <p className="rounded-lg bg-muted p-2">Combustible: {offerWorkModality==="remoto"||offerOfficeDays===0? "0 €/año":offerCommuteKm===""?"Pendiente de kilómetros":formatCurrency(liveCommuteCost)+" /año"}</p>:
+                        <label className="block space-y-1"><span>{c.name} ({c.unit==="CUSTOM"?c.customUnit:unitNames[c.unit]})</span>
+                          {c.unit==="BOOLEAN"?<select className={inputStyle} value={offerValues[c.id]===undefined?"":String(!!offerValues[c.id])} onChange={e=>{
+                            const v=e.target.value;setOfferValues(previous=>{const next={...previous};if(v==="")delete next[c.id];else next[c.id]=v==="true";return next});
+                          }}><option value="">Sin dato</option><option value="true">Sí</option><option value="false">No</option></select>:
+                          <input className={inputStyle} type="number" step="any" value={Number.isFinite(offerValues[c.id])?Number(offerValues[c.id]):""} onChange={e=>{
+                            const v=e.target.value;setOfferValues(previous=>{const next={...previous};if(v==="")delete next[c.id];else next[c.id]=Number(v);return next});
+                          }}/>}
+                        </label>)}
+                      {c.scoreMode&&c.scoreMode!=="objective"&&<label className="block space-y-1"><span>{c.name}: mi valoración (0–10)</span>
+                        <input className={inputStyle} type="number" min={0} max={10} step="any" value={offerPersonalScores[c.id]??""} onChange={e=>{
+                          const v=e.target.value;setOfferPersonalScores(previous=>{const next={...previous};if(v==="")delete next[c.id];else if(Number(v)>=0&&Number(v)<=10)next[c.id]=Number(v);return next});
+                        }}/>
+                      </label>}
                     </div>
-
-                    <div>
-                      <input
-                        type="text"
-                        placeholder="Añade una justificación o detalle sobre este valor..."
-                        value={offerConceptNotes[concept.id] || ""}
-                        onChange={(e) =>
-                          setOfferConceptNotes({
-                            ...offerConceptNotes,
-                            [concept.id]: e.target.value,
-                          })
-                        }
-                        className="w-full px-2.5 py-1 rounded-lg border border-border/60 bg-background/80 font-normal text-[11px] text-foreground"
-                      />
-                    </div>
-                  </div>
-                ))}
-              </div>
+                    <label className="block space-y-1"><span className="text-muted-foreground">Comentario (opcional)</span>
+                      <input className={inputStyle} value={offerConceptNotes[c.id]??""} onChange={e=>setOfferConceptNotes(old=>({...old,[c.id]:e.target.value}))}/>
+                    </label>
+                  </div>)}</div>
+                </details>;
+              })}
             </div>
 
             <div className="pt-3 border-t border-border flex justify-end gap-2">
@@ -2020,6 +1879,11 @@ export function JobOfferEvaluatorModule() {
               </div>
             </div>
 
+            <label className="block space-y-1">
+              <span className="font-bold">Peso del grupo (0–10)</span>
+              <input className={inputStyle} type="number" min={0} max={10} value={groupWeight} onChange={e=>setGroupWeight(Number(e.target.value))}/>
+              <span className="text-muted-foreground">1 = peso normal; 0 = no puntúa.</span>
+            </label>
             <div className="pt-3 border-t border-border flex justify-end gap-2">
               <button
                 onClick={() => setShowGroupModal(false)}
@@ -2059,9 +1923,10 @@ export function JobOfferEvaluatorModule() {
             <div className="space-y-3">
               <div>
                 <label className="block font-black text-foreground uppercase mb-1">
-                  Grupo Pertenece *
+                  Grupo *
                 </label>
                 <select
+                  aria-label="Grupo del concepto"
                   value={conceptGroupId}
                   onChange={(e) => setConceptGroupId(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-border bg-background font-bold text-foreground cursor-pointer"
@@ -2081,6 +1946,7 @@ export function JobOfferEvaluatorModule() {
                 <input
                   type="text"
                   placeholder="Ej. Cheque Guardería / Tarjeta Transportes"
+                  aria-label="Nombre del concepto"
                   value={conceptName}
                   onChange={(e) => setConceptName(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl border border-border bg-background font-bold text-foreground"
@@ -2100,55 +1966,7 @@ export function JobOfferEvaluatorModule() {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block font-black text-foreground uppercase mb-1">
-                    Unidad de Medida
-                  </label>
-                  <select
-                    value={conceptUnit}
-                    onChange={(e) => setConceptUnit(e.target.value as UnitType)}
-                    className="w-full px-3 py-2 rounded-xl border border-border bg-background font-bold text-foreground cursor-pointer"
-                  >
-                    <option value="EUR_YEAR">€/año</option>
-                    <option value="EUR_MONTH">€/mes</option>
-                    <option value="DAYS_YEAR">días/año</option>
-                    <option value="DAYS_WEEK">días/semana</option>
-                    <option value="MINUTES_DAY">minutos/día</option>
-                    <option value="SCORE_10">Puntuación 1-10</option>
-                    <option value="BOOLEAN">Sí / No</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block font-black text-foreground uppercase mb-1">
-                    Peso (Importancia 1-10)
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={10}
-                    value={conceptWeight}
-                    onChange={(e) => setConceptWeight(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl border border-border bg-background font-bold text-foreground"
-                  />
-                </div>
-              </div>
-
-              {conceptUnit !== "EUR_YEAR" && (
-                <div>
-                  <label className="block font-black text-foreground uppercase mb-1">
-                    Valoración Anual Equivalente (€)
-                  </label>
-                  <input
-                    type="number"
-                    placeholder="Ej. 1200 por seguro médico o 900€ por día de teletrabajo"
-                    value={conceptMonetaryEquivalence}
-                    onChange={(e) => setConceptMonetaryEquivalence(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl border border-border bg-background font-bold text-foreground"
-                  />
-                </div>
-              )}
+              <ScoringFields concept={makeConcept()} update={patch=>setScoring(current=>({...current,...patch}))} />
             </div>
 
             <div className="pt-3 border-t border-border flex justify-end gap-2">

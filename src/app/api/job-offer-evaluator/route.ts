@@ -1,204 +1,93 @@
 import { NextResponse } from "next/server";
+import { randomUUID } from "node:crypto";
 import clientPromise from "@/lib/mongodb";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { cookies } from "next/headers";
 import { loadAllToolEnvs } from "@/lib/env";
 import { isUserAllowedForTool } from "@/lib/toolAccess";
-import {
-  DEFAULT_OFFERS,
-  DEFAULT_CONCEPTS,
-  DEFAULT_GROUPS,
-} from "@/modules/job-offer-evaluator/initialData";
+import { DEFAULT_OFFERS, DEFAULT_CONCEPTS, DEFAULT_GROUPS } from "@/modules/job-offer-evaluator/initialData";
+import type { Concept, ConceptGroup, JobOffer } from "@/modules/job-offer-evaluator/types";
 
 loadAllToolEnvs();
-
-const TOOL_ID = "job-offer-evaluator";
-
-async function replaceCollectionData(db: any, collectionName: string, items: any[]) {
-  try {
-    const col = db.collection(collectionName);
-    if (typeof col.deleteMany === "function") {
-      await col.deleteMany({});
-    } else if (typeof col.deleteOne === "function") {
-      const existing = await col.find({}).toArray();
-      for (const doc of existing) {
-        if (doc._id) await col.deleteOne({ _id: doc._id });
-        else if (doc.id) await col.deleteOne({ id: doc.id });
-      }
-    }
-
-    if (items && items.length > 0) {
-      if (typeof col.insertMany === "function") {
-        await col.insertMany(items);
-      } else if (typeof col.updateOne === "function") {
-        for (const item of items) {
-          const idKey = item._id || item.id || crypto.randomUUID();
-          await col.updateOne({ id: idKey }, { $set: item }, { upsert: true });
-        }
-      }
-    }
-  } catch (err) {
-    console.warn(`replaceCollectionData warning for ${collectionName}:`, err);
+const TOOL = "job-offer-evaluator";
+const ID = "comparison-workspace";
+type Workspace = {offers:JobOffer[]; concepts:Concept[]; groups:ConceptGroup[]};
+const defaults: Workspace = {offers:DEFAULT_OFFERS, concepts:DEFAULT_CONCEPTS, groups:DEFAULT_GROUPS};
+type Snapshot = Workspace & {_id:string; revision:string};
+async function canAccess() {
+  const session=await getServerSession(authOptions);
+  if (session && isUserAllowedForTool(TOOL,session.user?.email,session.user?.role)) return true;
+  return (await cookies()).get(`auth_tool_${TOOL}`)?.value==="true";
+}
+async function database(){
+  if(process.env.VERCEL && !process.env.MONGODB_URI) throw Error("Missing database configuration");
+  return (await clientPromise).db(process.env.JOB_OFFER_EVALUATOR_DB_NAME || TOOL);
+}
+function collection(db:Awaited<ReturnType<typeof database>>) {
+  return db.collection("workspace_v2");
+}
+function reply(body:object, status=200) {return NextResponse.json(body,{status,headers:{"Cache-Control":"no-store"}});}
+function validItems(value:unknown,limit:number):value is Record<string,unknown>[] {
+  if(!Array.isArray(value)||value.length>limit)return false;
+  const ids=new Set();
+  return value.every(item=>{
+    if(!item||typeof item!=="object"||typeof item.id!=="string"||!item.id||item.id.length>120||ids.has(item.id))return false;
+    ids.add(item.id);return true;
+  });
+}
+function object(v:unknown){return !!v&&typeof v==="object"&&!Array.isArray(v);}
+function validWorkspace(data:Record<string,unknown>){
+  if(!validItems(data.groups,150)||!validItems(data.concepts,500)||!validItems(data.offers,500))return false;
+  const groups=new Set(data.groups.map(g=>g.id));
+  return data.groups.every(g=>typeof g.name==="string"&&typeof g.color==="string")&&
+    data.concepts.every(c=>groups.has(c.groupId)&&typeof c.name==="string"&&Number.isFinite(c.weight))&&
+    data.offers.every(o=>typeof o.title==="string"&&typeof o.company==="string"&&object(o.values));
+}
+export async function GET(){
+  if(!await canAccess())return reply({error:"Unauthorized"},401);
+  try{
+    const db=await database();
+    const saved:Snapshot|null=await collection(db).findOne({_id:ID});
+    if(saved) return reply({offers:saved.offers,concepts:saved.concepts,groups:saved.groups,revision:saved.revision});
+    // Read existing records without modifying the original collections.
+    const [offers,concepts,groups]=await Promise.all(
+      ["offers","concepts","groups"].map(name=>db.collection(name).find({}).toArray())
+    );
+    const clean=(rows:Array<Record<string,unknown>>)=>rows.map(row=>Object.fromEntries(Object.entries(row).filter(([k])=>k!=="_id")));
+    const legacyExists=offers.length>0||concepts.length>0||groups.length>0;
+    return legacyExists
+      ? reply({offers:clean(offers),concepts:clean(concepts),groups:groups.length?clean(groups):defaults.groups,revision:null})
+      : reply({...defaults,revision:null});
+  }catch(error){
+    console.error("GET job-offer workspace:",error);
+    return reply({...defaults,isFallback:true,revision:null});
   }
 }
-
-async function isAuthorized(): Promise<boolean> {
-  const session = await getServerSession(authOptions);
-  if (session) {
-    const isAllowed = isUserAllowedForTool(
-      TOOL_ID,
-      session.user?.email,
-      session.user?.role
-    );
-    if (isAllowed) return true;
-  }
-
-  const cookieStore = await cookies();
-  const isUnlocked =
-    cookieStore.get(`auth_tool_${TOOL_ID}`)?.value === "true" ||
-    cookieStore.get("auth_dashboard")?.value === "true";
-
-  return isUnlocked;
-}
-
-export async function GET() {
-  try {
-    const authorized = await isAuthorized();
-    if (!authorized) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+export async function POST(request:Request){
+  if(!await canAccess())return reply({error:"Unauthorized"},401);
+  try{
+    const json=await request.text();
+    if(json.length>1_500_000)return reply({error:"Ficha demasiado grande"},413);
+    const data=JSON.parse(json) as Record<string,unknown>;
+    if(!data||data.type!=="full_sync"||!validWorkspace(data)||(data.revision!==null&&typeof data.revision!=="string"))return reply({error:"Datos no válidos"},400);
+    const store=collection(await database());
+    const revision=randomUUID();
+    const snapshot={offers:data.offers,concepts:data.concepts,groups:data.groups,revision};
+    if(data.revision===null){
+      const existing=await store.findOne({_id:ID});
+      if(existing)return reply({error:"Conflicto de versión"},409);
+      const inserted=await store.updateOne({_id:ID,revision:null},{$set:snapshot},{upsert:true});
+      if(inserted.upsertedCount!==1)return reply({error:"Conflicto de versión"},409);
+    }else{
+      const changed=await store.updateOne({_id:ID,revision:data.revision},{$set:snapshot});
+      if(changed.modifiedCount!==1)return reply({error:"Conflicto de versión"},409);
     }
-
-    const client = await clientPromise;
-    const db = client.db(
-      process.env.JOB_OFFER_EVALUATOR_DB_NAME || "job-offer-evaluator"
-    );
-
-    let offers = await db.collection("offers").find({}).toArray();
-    let concepts = await db.collection("concepts").find({}).toArray();
-    let groups = await db.collection("groups").find({}).toArray();
-
-    // Auto-seed defaults if database collections are empty
-    if (offers.length === 0) {
-      await replaceCollectionData(db, "offers", DEFAULT_OFFERS);
-      offers = DEFAULT_OFFERS as any[];
-    }
-
-    if (concepts.length === 0) {
-      await replaceCollectionData(db, "concepts", DEFAULT_CONCEPTS);
-      concepts = DEFAULT_CONCEPTS as any[];
-    }
-
-    if (groups.length === 0) {
-      await replaceCollectionData(db, "groups", DEFAULT_GROUPS);
-      groups = DEFAULT_GROUPS as any[];
-    }
-
-    // Sanitize MongoDB `_id` objects for JSON serialization
-    const cleanOffers = offers.map((doc: any) => {
-      const { _id, ...rest } = doc;
-      return rest;
-    });
-    const cleanConcepts = concepts.map((doc: any) => {
-      const { _id, ...rest } = doc;
-      return rest;
-    });
-    const cleanGroups = groups.map((doc: any) => {
-      const { _id, ...rest } = doc;
-      return rest;
-    });
-
-    return NextResponse.json({
-      offers: cleanOffers,
-      concepts: cleanConcepts,
-      groups: cleanGroups,
-    });
-  } catch (e) {
-    console.error("GET job-offer-evaluator error:", e);
-    // Return fallback defaults on database error
-    return NextResponse.json({
-      offers: DEFAULT_OFFERS,
-      concepts: DEFAULT_CONCEPTS,
-      groups: DEFAULT_GROUPS,
-      isFallback: true,
-    });
-  }
-}
-
-export async function POST(request: Request) {
-  try {
-    const authorized = await isAuthorized();
-    if (!authorized) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const body = await request.json();
-    const client = await clientPromise;
-    const db = client.db(
-      process.env.JOB_OFFER_EVALUATOR_DB_NAME || "job-offer-evaluator"
-    );
-
-    const { type, payload } = body;
-
-    if (type === "offers" && Array.isArray(payload)) {
-      await replaceCollectionData(db, "offers", payload);
-      return NextResponse.json({ success: true });
-    }
-
-    if (type === "concepts" && Array.isArray(payload)) {
-      await replaceCollectionData(db, "concepts", payload);
-      return NextResponse.json({ success: true });
-    }
-
-    if (type === "groups" && Array.isArray(payload)) {
-      await replaceCollectionData(db, "groups", payload);
-      return NextResponse.json({ success: true });
-    }
-
-    if (type === "full_sync") {
-      if (Array.isArray(body.offers)) {
-        await replaceCollectionData(db, "offers", body.offers);
-      }
-      if (Array.isArray(body.concepts)) {
-        await replaceCollectionData(db, "concepts", body.concepts);
-      }
-      if (Array.isArray(body.groups)) {
-        await replaceCollectionData(db, "groups", body.groups);
-      }
-      return NextResponse.json({ success: true });
-    }
-
-    return NextResponse.json({ error: "Invalid action type" }, { status: 400 });
-  } catch (e) {
-    console.error("POST job-offer-evaluator error:", e);
-    return NextResponse.json({ error: "Failed to save data" }, { status: 500 });
-  }
-}
-
-export async function DELETE(request: Request) {
-  try {
-    const authorized = await isAuthorized();
-    if (!authorized) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const { searchParams } = new URL(request.url);
-    const offerId = searchParams.get("id");
-
-    if (!offerId) {
-      return NextResponse.json({ error: "Missing offer ID" }, { status: 400 });
-    }
-
-    const client = await clientPromise;
-    const db = client.db(
-      process.env.JOB_OFFER_EVALUATOR_DB_NAME || "job-offer-evaluator"
-    );
-
-    await db.collection("offers").deleteOne({ id: offerId });
-
-    return NextResponse.json({ success: true });
-  } catch (e) {
-    console.error("DELETE job-offer-evaluator error:", e);
-    return NextResponse.json({ error: "Failed to delete offer" }, { status: 500 });
+    return reply({success:true,revision});
+  }catch(error){
+    if(error && typeof error==="object" && "code" in error && error.code===11000)return reply({error:"Conflicto de versión"},409);
+    if(error instanceof SyntaxError)return reply({error:"Datos no válidos"},400);
+    console.error("POST job-offer workspace:",error);
+    return reply({error:"No se pudo guardar en la nube"},503);
   }
 }

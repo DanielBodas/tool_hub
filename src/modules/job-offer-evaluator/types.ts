@@ -7,6 +7,7 @@ export type UnitType =
   | "DAYS_WEEK"      // días/semana
   | "SCORE_10"       // Puntuación 1-10
   | "BOOLEAN"        // Sí / No
+  | "CUSTOM"
   | "MINUTES_DAY";   // minutos/día (desplazamiento)
 
 export interface ConceptGroup {
@@ -14,7 +15,10 @@ export interface ConceptGroup {
   name: string;
   description: string;
   color: string;
+  weight?: number;
 }
+
+export type ScoreMode = "objective" | "personal" | "both";
 
 export interface Concept {
   id: string;
@@ -25,6 +29,13 @@ export interface Concept {
   type: CalculationType;
   weight: number; // 1 to 10 (Importance weight)
   isPositive: boolean; // true if higher is better, false if lower is better
+  optional?: boolean;
+  scoreMode?: ScoreMode;
+  objectiveSource?: "value" | "fuel";
+  customUnit?: string;
+  scoreZero?: number;
+  scoreTen?: number;
+  personalWeight?: number;
   monetaryEquivalencePerUnit?: number; // annual monetary equivalency multiplier
 }
 
@@ -49,6 +60,7 @@ export interface JobOffer {
   status: OfferStatus;
   notes?: string;
   values: Record<string, number | boolean>;
+  personalScores?: Record<string, number>;
   conceptNotes?: Record<string, string>; // Justification / notes per concept value
   annualWorkHours?: number;              // Contractual working time, not including travel
   annualWorkDays?: number;               // Actual working days excluding leave and holidays
@@ -64,7 +76,7 @@ export interface ConceptGroupResult {
   groupName: string;
   color: string;
   totalMonetaryValue: number;
-  score100: number;
+  score100: number | null;
 }
 
 export interface EvaluationResult {
@@ -74,10 +86,12 @@ export interface EvaluationResult {
   isCurrent: boolean;
   status: OfferStatus;
   totalMonetaryValue: number;
-  compositeScore: number;
+  compositeScore: number | null;
+  missingRequired: number;
+  missingOptional: number;
   deltaMonetaryVsCurrent: number;
   deltaPercentVsCurrent: number;
-  deltaScoreVsCurrent: number;
+  deltaScoreVsCurrent: number | null;
   groupResults: ConceptGroupResult[];
-  rank: number;
+  rank: number | null;
 }
