@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { DecisionSummary } from "./DecisionSummary";
+import { BriefcaseBusiness, SlidersHorizontal, ArrowLeftRight, Plus } from "lucide-react";
+import { Editor, Fold, compactButton, primaryButton } from "./OfferLayout";
 import { ScoringFields, inputStyle, scoreModeNames, unitNames } from "./ScoringFields";
 import { readAmount } from "./decisionMetrics";
 import {
@@ -24,7 +26,7 @@ import {
   scoreScale,
 } from "./initialData";
 
-type ActiveTab = "comparison" | "all_offers" | "offers_crud" | "settings";
+type ActiveTab = "comparison" | "offers_crud" | "settings";
 type FilterScope = "all" | "group" | "concept";
 
 export function JobOfferEvaluatorModule() {
@@ -39,8 +41,6 @@ export function JobOfferEvaluatorModule() {
   // 2-Column Side-by-Side Selection State
   const [offerIdA, setOfferIdA] = useState<string>("");
   const [offerIdB, setOfferIdB] = useState<string>("");
-  const [showPickerA, setShowPickerA] = useState<boolean>(false);
-  const [showPickerB, setShowPickerB] = useState<boolean>(false);
 
   // Granular Filter State
   const [filterScope, setFilterScope] = useState<FilterScope>("all");
@@ -49,25 +49,9 @@ export function JobOfferEvaluatorModule() {
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [collapsedSettingsGroups, setCollapsedSettingsGroups] = useState<Record<string, boolean>>({});
 
-  const toggleGroupCollapse = (groupId: string) => {
-    setCollapsedGroups((prev) => {
-      const isCurrentlyCollapsed = prev[groupId] !== false;
-      return {
-        ...prev,
-        [groupId]: !isCurrentlyCollapsed,
-      };
-    });
-  };
+  const toggleGroupCollapse = (id: string) => setCollapsedGroups(previous => previous[id]===false ? {} : {[id]:false});
 
-  const toggleSettingsGroupCollapse = (groupId: string) => {
-    setCollapsedSettingsGroups((prev) => {
-      const isCurrentlyCollapsed = prev[groupId] !== false;
-      return {
-        ...prev,
-        [groupId]: !isCurrentlyCollapsed,
-      };
-    });
-  };
+  const toggleSettingsGroupCollapse = (id: string) => setCollapsedSettingsGroups(previous => previous[id]===false ? {} : {[id]:false});
 
   // Offer Modal State
   const [showOfferModal, setShowOfferModal] = useState<boolean>(false);
@@ -107,6 +91,17 @@ export function JobOfferEvaluatorModule() {
   const [groupName, setGroupName] = useState<string>("");
   const [groupDescription, setGroupDescription] = useState<string>("");
   const [groupColor, setGroupColor] = useState<string>("emerald");
+
+  const go = (next: ActiveTab) => {
+    setActiveTab(next);
+    window.scrollTo({top:0,behavior:"instant"});
+  };
+  useEffect(()=>{
+    if(!showOfferModal&&!showConceptModal&&!showGroupModal)return;
+    const before=document.body.style.overflow;
+    document.body.style.overflow="hidden";
+    return ()=>{document.body.style.overflow=before;};
+  },[showOfferModal,showConceptModal,showGroupModal]);
 
   const revision = useRef<string|null>(null);
   const pendingWrite = useRef(Promise.resolve());
@@ -324,6 +319,7 @@ export function JobOfferEvaluatorModule() {
 
   const handleSaveOffer = () => {
     if (!offerTitle.trim() || !offerCompany.trim()) {
+      (document.querySelector("dialog[open] details") as HTMLDetailsElement | null)?.setAttribute("open", "");
       alert("Introduce el título del puesto y el nombre de la empresa.");
       return;
     }
@@ -468,7 +464,7 @@ export function JobOfferEvaluatorModule() {
     if (next.scoreMode!=="personal" && next.objectiveSource!=="fuel" && next.unit==="CUSTOM" && !next.customUnit?.trim()) return alert("Indica el nombre de la unidad.");
     next.id = editingConcept?.id ?? `c_${crypto.randomUUID()}`;
     saveData(offers, editingConcept ? concepts.map(c=>c.id===next.id?next:c) : [...concepts,next], groups);
-    setCollapsedSettingsGroups(old=>({...old,[next.groupId]:false}));
+    setCollapsedSettingsGroups({[next.groupId]:false});
     setShowConceptModal(false);
   };
 
@@ -600,366 +596,94 @@ export function JobOfferEvaluatorModule() {
   }
 
   return (
-    <div className="max-w-6xl mx-auto space-y-4 pb-12">
-      {/* -------------------- SIMPLE CLEAN HEADER -------------------- */}
-      <div className="bg-card rounded-2xl border border-border p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <span className="text-[10px] font-black uppercase tracking-widest text-primary block">
-            EVALUADOR DE PUESTOS Y OFERTAS DE EMPLEO
-          </span>
-          <h1 className="text-lg font-black text-foreground tracking-tight">
-            Análisis y Comparativa de Empleo
-          </h1>
+    <div className="w-full max-w-6xl mx-auto space-y-3 pb-5">
+      <div className={`rounded-xl border border-border bg-card p-2.5 shadow-2xs items-center justify-between gap-2 flex-wrap sm:flex ${conflict||canRetry||(statusMessage&&statusMessage!=="Guardado"&&statusMessage!=="Guardando...")?"flex":"hidden"}`}>
+        <div className="hidden sm:block">
+          <span className="text-[10px] font-black uppercase tracking-widest text-primary">Evaluador de ofertas de empleo</span>
+          <h1 className="text-lg font-black tracking-tight">Análisis y Comparativa de Empleo</h1>
         </div>
+        <div className="flex items-center flex-wrap gap-2">
+          {canRetry&&<button type="button" className={compactButton} onClick={()=>saveData(offers,concepts,groups)}>Reintentar guardado</button>}
+          {conflict&&<>
+            <button type="button" className={compactButton} onClick={downloadDraft}>Descargar borrador</button>
+            <button type="button" className={compactButton} onClick={()=>{if(confirm("¿Abrir la versión de la nube y quitar el borrador local?")){localStorage.removeItem(localKey);window.location.reload();}}}>Recargar desde la nube</button>
+          </>}
+          {statusMessage&&<span role="status" className="text-[11px] font-bold text-muted-foreground">{statusMessage}</span>}
+          <button type="button" onClick={()=>handleOpenOfferModal()} className={primaryButton+" hidden sm:inline-flex"}><Plus size={14} className="mr-1" aria-hidden="true"/> Oferta</button>
+        </div>
+      </div>
 
-        <div className="flex items-center gap-2">
-          {canRetry&&<button type="button" className="text-xs text-primary font-bold" onClick={()=>saveData(offers,concepts,groups)}>Reintentar guardado</button>}
-          {conflict&&<div className="flex flex-wrap gap-2">
-            <button type="button" className="text-xs text-primary font-bold" onClick={downloadDraft}>Descargar borrador</button>
-            <button type="button" className="text-xs text-primary font-bold" onClick={()=>{if(confirm("¿Abrir la versión de la nube y quitar el borrador local?")){localStorage.removeItem(localKey);window.location.reload();}}}>Recargar desde la nube</button>
-          </div>}
-          {statusMessage && (
-            <span className={`text-[10px] font-bold px-2 py-1 rounded-md border ${statusMessage === "Guardando..." ? "text-primary bg-primary/10 border-primary/20" : statusMessage === "Guardado" ? "text-emerald-500 bg-emerald-500/10 border-emerald-500/20" : "text-amber-600 bg-amber-500/10 border-amber-500/20"}`}>
-              {statusMessage}
-            </span>
-          )}
-          <button
-            onClick={() => handleOpenOfferModal()}
-            className="px-3 py-1.5 bg-primary text-primary-foreground font-black text-xs rounded-xl hover:bg-primary-hover transition cursor-pointer uppercase tracking-wider"
-          >
-            + Nueva Oferta
+      <nav aria-label="Comparador" className="sticky top-9 z-30 grid grid-cols-3 gap-1 rounded-xl border border-border bg-card p-1 shadow-2xs">
+        {([{id:"offers_crud",label:"Mis ofertas",Icon:BriefcaseBusiness},{id:"comparison",label:"Comparar",Icon:ArrowLeftRight},{id:"settings",label:"Configuración",Icon:SlidersHorizontal}] as const).map(({id,label,Icon})=>(
+          <button type="button" key={id} onClick={()=>go(id)} aria-current={activeTab===id?"page":undefined} className={`min-h-11 rounded-lg px-1 py-1 text-[11px] sm:text-sm font-bold flex flex-col sm:flex-row gap-0.5 sm:gap-2 items-center justify-center ${activeTab===id?"bg-primary/10 text-primary":"text-muted-foreground hover:bg-muted"}`}>
+            <Icon size={15} aria-hidden="true"/>{label}
           </button>
-        </div>
-      </div>
-
-      {/* -------------------- MAIN NAVIGATION TABS -------------------- */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 bg-muted/60 p-1 rounded-2xl border border-border">
-        <button
-          onClick={() => setActiveTab("all_offers")}
-          className={`py-2 px-1.5 sm:px-3 rounded-xl font-black text-[10px] sm:text-xs uppercase tracking-wider transition cursor-pointer text-center ${
-            activeTab === "all_offers"
-              ? "bg-card text-foreground shadow-2xs border border-border"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <span className="sm:hidden">1. General ({offers.length})</span>
-          <span className="hidden sm:inline">1. Visión General ({offers.length})</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab("comparison")}
-          className={`py-2 px-1.5 sm:px-3 rounded-xl font-black text-[10px] sm:text-xs uppercase tracking-wider transition cursor-pointer text-center ${
-            activeTab === "comparison"
-              ? "bg-card text-foreground shadow-2xs border border-border"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <span className="sm:hidden">2. Comparativa</span>
-          <span className="hidden sm:inline">2. Comparativa Frente a Frente</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab("offers_crud")}
-          className={`py-2 px-1.5 sm:px-3 rounded-xl font-black text-[10px] sm:text-xs uppercase tracking-wider transition cursor-pointer text-center ${
-            activeTab === "offers_crud"
-              ? "bg-card text-foreground shadow-2xs border border-border"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <span className="sm:hidden">3. Ofertas</span>
-          <span className="hidden sm:inline">3. Mis ofertas</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab("settings")}
-          className={`py-2 px-1.5 sm:px-3 rounded-xl font-black text-[10px] sm:text-xs uppercase tracking-wider transition cursor-pointer text-center ${
-            activeTab === "settings"
-              ? "bg-card text-foreground shadow-2xs border border-border"
-              : "text-muted-foreground hover:text-foreground"
-          }`}
-        >
-          <span className="sm:hidden">4. Ajustes ({concepts.length})</span>
-          <span className="hidden sm:inline">4. Configuración ({concepts.length})</span>
-        </button>
-      </div>
+        ))}
+      </nav>
 
       {/* ========================================================================= */}
       {/* TAB 1: PARALLEL 2-COLUMN SIDE-BY-SIDE COMPARISON VIEW                      */}
       {/* ========================================================================= */}
       {activeTab === "comparison" && (
-        <div className="space-y-4">
-          {/* VISUAL EXECUTIVE SELECTOR TOGGLE CARDS */}
-          <div className="bg-card rounded-2xl border border-border p-4 space-y-4">
-            <h2 className="text-xs font-black uppercase tracking-wider text-foreground">
-              Selecciona los 2 Puestos a Comparar Frente a Frente:
-            </h2>
-
-            <div className="grid grid-cols-2 gap-2 sm:gap-3">
-              {/* Position 1 (Base / Left) Compact Card */}
-              <div className="bg-muted/40 p-2.5 sm:p-3 rounded-xl border border-border flex flex-col justify-between gap-2">
-                <div className="min-w-0 space-y-1">
-                  <span className="text-[8px] sm:text-[9px] font-black uppercase text-muted-foreground block break-words">
-                    PUESTO #1 (BASE)
-                  </span>
-                  <div className="flex flex-wrap items-center gap-1">
-                    <span className="text-xs font-black text-foreground break-words">
-                      {selectedOfferA?.title || "Seleccionar Puesto"}
-                    </span>
-                    {selectedOfferA?.isCurrent && (
-                      <span className="text-[8px] sm:text-[9px] font-black uppercase px-1 py-0.5 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 rounded shrink-0">
-                        [ACTUAL]
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[9px] sm:text-[10px] font-semibold text-muted-foreground break-words">
-                    {selectedOfferA?.company}
-                  </p>
+        <div className="space-y-2.5">
+          <section aria-label="Resultado de la comparativa" className="bg-card rounded-xl border border-border p-2.5 sm:p-4">
+            <div className="grid grid-cols-2 gap-2">
+              {[{o:selectedOfferA,r:evalResultA,id:offerIdA,set:setOfferIdA,label:"Puesto de referencia"},{o:selectedOfferB,r:evalResultB,id:offerIdB,set:setOfferIdB,label:"Puesto a comparar"}].map(({o,r,id,set,label},i)=>(
+                <div key={label} className={`min-w-0 rounded-xl border bg-muted/30 p-2.5 ${i===1?"border-primary/35":"border-border"}`}>
+                  <label className="block min-w-0 text-[11px] font-bold text-muted-foreground">{label}
+                    <select className="mt-1 mb-2 min-h-11 w-full rounded-lg border border-border bg-background px-2 text-sm font-bold text-foreground" value={id} onChange={e=>set(e.target.value)}>
+                      {offers.map(offer=><option key={offer.id} value={offer.id}>{offer.isCurrent?"Actual · ":""}{offer.title} · {offer.company}</option>)}
+                    </select>
+                  </label>
+                  <div className="leading-none"><strong className="text-2xl tabular-nums text-primary">{r?.compositeScore??"—"}</strong><span className="text-xs text-muted-foreground"> / 100</span></div>
+                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true"><div className="h-full bg-primary/75" style={{width:`${r?.compositeScore??0}%`}}/></div>
+                  <p className="mt-1.5 text-xs font-bold text-foreground">{r?formatCurrency(r.totalMonetaryValue):"—"}<span className="font-normal text-muted-foreground"> / año estimado</span></p>
+                  <p className="text-[11px] text-muted-foreground">{r?.missingRequired?`Provisional · ${r.missingRequired} pendientes`:r?.missingOptional?`${r.missingOptional} opcionales sin puntuar`:o?.company}</p>
                 </div>
-
-                <button
-                  onClick={() => setShowPickerA(true)}
-                  className="w-full px-2 py-1 sm:px-2.5 sm:py-1.5 bg-card hover:bg-muted text-foreground font-black text-[9px] sm:text-[10px] uppercase border border-border rounded-lg cursor-pointer shrink-0 transition text-center"
-                >
-                  [CAMBIAR]
-                </button>
-              </div>
-
-              {/* Position 2 (Comparison / Right) Compact Card */}
-              <div className="bg-primary/5 p-2.5 sm:p-3 rounded-xl border border-primary/30 flex flex-col justify-between gap-2">
-                <div className="min-w-0 space-y-1">
-                  <span className="text-[8px] sm:text-[9px] font-black uppercase text-primary block break-words">
-                    PUESTO #2 (COMPARAR)
-                  </span>
-                  <div className="flex flex-wrap items-center gap-1">
-                    <span className="text-xs font-black text-foreground break-words">
-                      {selectedOfferB?.title || "Seleccionar Puesto"}
-                    </span>
-                    {selectedOfferB?.isCurrent && (
-                      <span className="text-[8px] sm:text-[9px] font-black uppercase px-1 py-0.5 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 rounded shrink-0">
-                        [ACTUAL]
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-[9px] sm:text-[10px] font-semibold text-muted-foreground break-words">
-                    {selectedOfferB?.company}
-                  </p>
-                </div>
-
-                <button
-                  onClick={() => setShowPickerB(true)}
-                  className="w-full px-2 py-1 sm:px-2.5 sm:py-1.5 bg-primary text-primary-foreground font-black text-[9px] sm:text-[10px] uppercase rounded-lg cursor-pointer shrink-0 transition hover:bg-primary-hover text-center"
-                >
-                  [CAMBIAR]
-                </button>
-              </div>
+              ))}
             </div>
-
-            {/* Granular Filtering Control Row */}
-            <div className="pt-3 border-t border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
-              <div className="flex items-center gap-2">
-                <span className="font-extrabold text-muted-foreground uppercase text-[10px]">
-                  Filtrar Conceptos:
-                </span>
-                <div className="flex bg-muted p-0.5 rounded-xl border border-border">
-                  <button
-                    onClick={() => {
-                      setFilterScope("all");
-                      setSelectedGroupId("all");
-                      setSelectedConceptId("all");
-                    }}
-                    className={`px-2.5 py-1 rounded-lg font-black uppercase text-[10px] transition cursor-pointer ${
-                      filterScope === "all"
-                        ? "bg-card text-foreground shadow-2xs"
-                        : "text-muted-foreground"
-                    }`}
-                  >
-                    Todos
-                  </button>
-
-                  <button
-                    onClick={() => {
-                      setFilterScope("group");
-                      if (selectedGroupId === "all") setSelectedGroupId(groups[0]?.id || "all");
-                    }}
-                    className={`px-2.5 py-1 rounded-lg font-black uppercase text-[10px] transition cursor-pointer ${
-                      filterScope === "group"
-                        ? "bg-card text-foreground shadow-2xs"
-                        : "text-muted-foreground"
-                    }`}
-                  >
-                    Por Grupo
-                  </button>
-
-                  <button
-                    onClick={() => {
-                      setFilterScope("concept");
-                      if (selectedConceptId === "all") setSelectedConceptId(concepts[0]?.id || "all");
-                    }}
-                    className={`px-2.5 py-1 rounded-lg font-black uppercase text-[10px] transition cursor-pointer ${
-                      filterScope === "concept"
-                        ? "bg-card text-foreground shadow-2xs"
-                        : "text-muted-foreground"
-                    }`}
-                  >
-                    Por Concepto
-                  </button>
-                </div>
-              </div>
-
-              {/* Dynamic Filter Dropdown */}
-              {filterScope === "group" && (
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-muted-foreground text-[10px] uppercase">Grupo:</span>
-                  <select
-                    value={selectedGroupId}
-                    onChange={(e) => setSelectedGroupId(e.target.value)}
-                    className="px-2.5 py-1 rounded-xl border border-border bg-background font-bold text-xs"
-                  >
-                    {groups.map((g) => (
-                      <option key={g.id} value={g.id}>
-                        {g.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {filterScope === "concept" && (
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-muted-foreground text-[10px] uppercase">Concepto:</span>
-                  <select
-                    value={selectedConceptId}
-                    onChange={(e) => setSelectedConceptId(e.target.value)}
-                    className="px-2.5 py-1 rounded-xl border border-border bg-background font-bold text-xs"
-                  >
-                    {concepts.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-            </div>
+            {evalResultA&&evalResultB&&offerIdA!==offerIdB&&<p className="pt-2 px-1 text-xs text-muted-foreground">Diferencia en valor estimado: <strong className="text-foreground">{evalResultB.totalMonetaryValue-evalResultA.totalMonetaryValue>=0?"+":""}{formatCurrency(evalResultB.totalMonetaryValue-evalResultA.totalMonetaryValue)}/año</strong></p>}
+          </section>
+          {selectedOfferA&&selectedOfferB&&<Fold label="Salario, jornada y desplazamiento">
+            <DecisionSummary offers={[selectedOfferA,selectedOfferB]} />
+          </Fold>}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <h2 className="font-black text-sm text-foreground">Desglose por grupos</h2>
           </div>
-
-          {selectedOfferA && selectedOfferB && (
-            <>
-              <DecisionSummary offers={[selectedOfferA, selectedOfferB]} />
-            </>
-          )}
-
-          {/* TOP COMPARISON SUMMARY HEADER CARDS (2 COLUMNS) */}
-          <div className="grid grid-cols-2 gap-2 sm:gap-4">
-            {/* Position 1 Summary */}
-            <div className="bg-card rounded-2xl border border-border p-2.5 sm:p-4 space-y-2 flex flex-col justify-between">
-              <div className="space-y-1.5">
-                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-1">
-                  <span className="text-[8px] sm:text-[10px] font-black uppercase px-1.5 py-0.5 bg-muted text-muted-foreground rounded border border-border inline-block break-words">
-                    {selectedOfferA?.isCurrent ? "[ACTUAL]" : "[PUESTO #1]"}
-                  </span>
-                  <span className="text-[10px] sm:text-xs font-black text-primary shrink-0">
-                    {evalResultA?.compositeScore ?? "—"} / 100 {evalResultA?.missingRequired ? "(provisional)" : ""}
-                  </span>
-                  {!!evalResultA?.missingOptional && <span className="text-[10px] text-muted-foreground"> · {evalResultA.missingOptional} opcionales omitidos</span>}
-                </div>
-                <div>
-                  <h2 className="text-xs sm:text-base font-black text-foreground break-words">{selectedOfferA?.title}</h2>
-                  <p className="text-[10px] sm:text-xs font-bold text-muted-foreground break-words">
-                    {selectedOfferA?.company} • {formatModalityText(selectedOfferA)}
-                  </p>
-                </div>
-              </div>
-
-              <div className="bg-muted/40 p-2 sm:p-2.5 rounded-xl border border-border text-center">
-                <span className="text-[8px] sm:text-[9px] font-extrabold uppercase text-muted-foreground block break-words">
-                  Valor personal estimado
-                </span>
-                <span className="text-sm sm:text-xl font-black text-foreground block break-words">
-                  {formatCurrency(evalResultA?.totalMonetaryValue || 0)}/año
-                </span>
-              </div>
+          <Fold label="Filtrar el desglose" meta={filterScope==="all"?"Todos":"Filtro activo"}>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className="text-xs font-bold">Mostrar
+                <select className={inputStyle} value={filterScope} onChange={e=>setFilterScope(e.target.value as FilterScope)}>
+                  <option value="all">Todos los grupos</option><option value="group">Un grupo</option><option value="concept">Un concepto</option>
+                </select>
+              </label>
+              {filterScope==="group"&&<label className="text-xs font-bold">Grupo
+                <select className={inputStyle} value={selectedGroupId} onChange={e=>setSelectedGroupId(e.target.value)}>
+                  <option value="all">Elige un grupo</option>{groups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}
+                </select>
+              </label>}
+              {filterScope==="concept"&&<label className="text-xs font-bold">Concepto
+                <select className={inputStyle} value={selectedConceptId} onChange={e=>setSelectedConceptId(e.target.value)}>
+                  <option value="all">Elige un concepto</option>{concepts.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </label>}
             </div>
-
-            {/* Position 2 Summary */}
-            <div className="bg-card rounded-2xl border border-primary/50 ring-1 ring-primary/20 p-2.5 sm:p-4 space-y-2 flex flex-col justify-between">
-              <div className="space-y-1.5">
-                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-1">
-                  <span className="text-[8px] sm:text-[10px] font-black uppercase px-1.5 py-0.5 bg-primary text-primary-foreground rounded inline-block break-words">
-                    {selectedOfferB?.isCurrent ? "[ACTUAL]" : "[PUESTO #2]"}
-                  </span>
-                  <span className="text-[10px] sm:text-xs font-black text-primary shrink-0">
-                    {evalResultB?.compositeScore ?? "—"} / 100 {evalResultB?.missingRequired ? "(provisional)" : ""}
-                  </span>
-                  {!!evalResultB?.missingOptional && <span className="text-[10px] text-muted-foreground"> · {evalResultB.missingOptional} opcionales omitidos</span>}
-                </div>
-                <div>
-                  <h2 className="text-xs sm:text-base font-black text-foreground break-words">{selectedOfferB?.title}</h2>
-                  <p className="text-[10px] sm:text-xs font-bold text-muted-foreground break-words">
-                    {selectedOfferB?.company} • {formatModalityText(selectedOfferB)}
-                  </p>
-                </div>
-              </div>
-
-              <div className="bg-muted/40 p-2 sm:p-2.5 rounded-xl border border-border text-center">
-                <span className="text-[8px] sm:text-[9px] font-extrabold uppercase text-muted-foreground block break-words">
-                  Valor personal estimado
-                </span>
-                <span className="text-sm sm:text-xl font-black text-foreground block break-words">
-                  {formatCurrency(evalResultB?.totalMonetaryValue || 0)}/año
-                </span>
-
-                {/* Net Delta position B vs position A */}
-                {evalResultA && evalResultB && (
-                  <div className="mt-1">
-                    {(() => {
-                      const delta = evalResultB.totalMonetaryValue - evalResultA.totalMonetaryValue;
-                      const pct = evalResultA.totalMonetaryValue > 0
-                        ? Math.round((delta / evalResultA.totalMonetaryValue) * 100)
-                        : 0;
-                      return (
-                        <span
-                          className={`text-[9px] sm:text-xs font-black px-1.5 py-0.5 rounded inline-block break-words ${
-                            delta >= 0
-                              ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                              : "bg-rose-500/15 text-rose-600 dark:text-rose-400"
-                          }`}
-                        >
-                          Dif: {delta >= 0 ? "+" : ""}{formatCurrency(delta)}/año ({pct >= 0 ? "+" : ""}{pct}%)
-                        </span>
-                      );
-                    })()}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
+          </Fold>
 
           {/* PARALLEL CONCEPT-BY-CONCEPT COMPARISON MATRIX */}
-          <div className="space-y-4">
+          <div className="space-y-2">
             {groupedConcepts.map(({ group, concepts: groupConcepts }) => {
               // Collapsed by default unless explicitly opened (false)
               const isCollapsed = collapsedGroups[group.id] !== false;
               return (
               <div key={group.id} className="bg-card rounded-2xl border border-border overflow-hidden">
-                {/* Group Section Header */}
-                <div className="bg-muted/60 px-3 py-2 sm:px-4 sm:py-2.5 border-b border-border flex items-center justify-between gap-2">
-                  <div className="min-w-0 pr-1">
-                    <h3 className="text-xs font-black uppercase tracking-wider text-foreground break-words leading-tight">
-                      {group.name}{" "}
-                      <span className="text-[10px] font-extrabold text-muted-foreground uppercase whitespace-nowrap">
-                        ({groupConcepts.length})
-                      </span>
-                    </h3>
-                  </div>
-
-                  <button
-                    onClick={() => toggleGroupCollapse(group.id)}
-                    className="shrink-0 whitespace-nowrap px-2 py-1 rounded-md bg-card hover:bg-muted text-foreground text-[10px] font-black uppercase border border-border cursor-pointer transition"
-                  >
-                    {isCollapsed ? "Ver conceptos" : "Ocultar conceptos"}
-                  </button>
-                </div>
+                <button type="button" aria-expanded={!isCollapsed} onClick={()=>toggleGroupCollapse(group.id)} className="w-full min-h-12 flex items-center justify-between gap-2 px-3 py-2 text-left hover:bg-muted/60">
+                  <span className="min-w-0 font-bold text-sm break-words">{group.name}</span>
+                  <span className="shrink-0 text-xs tabular-nums font-bold text-primary">
+                    {evalResultA?.groupResults.find(g=>g.groupId===group.id)?.score100??"—"} · {evalResultB?.groupResults.find(g=>g.groupId===group.id)?.score100??"—"}
+                    <span className="ml-1 text-muted-foreground" aria-hidden="true">{isCollapsed?"▾":"▴"}</span>
+                  </span>
+                </button>
 
                 {/* Concept Rows - Strict Parallel Alignment */}
                 {!isCollapsed && (
@@ -1115,16 +839,7 @@ export function JobOfferEvaluatorModule() {
 
             {/* Commute Car Expense Comparison Item */}
             {(commuteCostA > 0 || commuteCostB > 0) && (
-              <div className="bg-card rounded-2xl border border-rose-500/30 p-4 space-y-3">
-                <div className="flex justify-between items-center border-b border-border pb-2">
-                  <h3 className="text-xs font-black uppercase text-rose-600 dark:text-rose-400">
-                    Desplazamiento en Coche (Gasto Anual de Combustible)
-                  </h3>
-                  <span className="text-[10px] font-extrabold uppercase text-muted-foreground">
-                    Gasto Deducido
-                  </span>
-                </div>
-
+              <Fold label="Coste de combustible" meta="Desglose">
                 <div className="grid grid-cols-2 gap-2 sm:gap-3 text-xs">
                   <div className="bg-rose-500/10 p-2 sm:p-3 rounded-xl border border-rose-500/20 space-y-1">
                     <div className="font-extrabold uppercase text-[9px] text-muted-foreground">
@@ -1150,461 +865,104 @@ export function JobOfferEvaluatorModule() {
                     </span>
                   </div>
                 </div>
-              </div>
+              </Fold>
             )}
           </div>
         </div>
       )}
 
       {/* ========================================================================= */}
-      {/* TAB 2: OVERVIEW CARDS FOR ALL OFFERS                                      */}
-      {/* ========================================================================= */}
-      {activeTab === "all_offers" && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {evaluationResults.map((result) => {
-            const offerObj = offers.find((o) => o.id === result.offerId);
-            const isCurrent = result.isCurrent;
-            const isWinner = result.rank === 1 && !isCurrent && evaluationResults.filter(r=>r.rank===1).length===1 && evaluationResults.filter(r=>r.rank!==null).length>1;
-            const commuteCost = offerObj ? calculateCommuteAnnualExpense(offerObj) : 0;
-
-            return (
-              <div
-                key={result.offerId}
-                className={`bg-card rounded-2xl border p-4 shadow-2xs flex flex-col justify-between transition-all ${
-                  isWinner
-                    ? "border-primary/60 ring-2 ring-primary/20"
-                    : isCurrent
-                    ? "border-emerald-500/50"
-                    : "border-border"
-                }`}
-              >
-                <div>
-                  <div className="flex justify-between items-center mb-2">
-                    <span
-                      className={`text-[9px] font-black uppercase px-2 py-0.5 rounded-md ${
-                        isCurrent
-                          ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30"
-                          : isWinner
-                          ? "bg-primary text-primary-foreground"
-                          : "bg-muted text-muted-foreground border border-border"
-                      }`}
-                    >
-                      {isCurrent
-                        ? "[PUESTO ACTUAL - BASE]"
-                        : isWinner
-                        ? "[RECOMENDADO #1]"
-                        : result.rank!==null ? `[OFERTA #${result.rank}]` : "[SIN CLASIFICAR]"}
-                    </span>
-
-                    <span className="text-xs font-black text-primary">
-                      {result.compositeScore ?? "—"} / 100 {result.missingRequired ? "(provisional)" : ""}
-                    </span>
-                  </div>
-
-                  <h3 className="text-base font-black text-foreground truncate">
-                    {result.offerTitle}
-                  </h3>
-                  <p className="text-xs font-bold text-muted-foreground truncate mb-3">
-                    {result.company} • {formatModalityText(offerObj)}
-                  </p>
-
-                  <div className="bg-muted/40 rounded-xl p-3 border border-border/60 mb-3 text-center">
-                    <span className="text-[9px] font-extrabold text-muted-foreground uppercase block">
-                      Valor personal estimado
-                    </span>
-                    <div className="text-xl font-black text-foreground mt-0.5">
-                      {formatCurrency(result.totalMonetaryValue)}
-                      <span className="text-xs font-bold text-muted-foreground">/año</span>
-                    </div>
-
-                    {!isCurrent && (
-                      <div
-                        className={`mt-1.5 text-xs font-black px-2 py-0.5 rounded-md inline-block ${
-                          result.deltaMonetaryVsCurrent >= 0
-                            ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                            : "bg-rose-500/15 text-rose-600 dark:text-rose-400"
-                        }`}
-                      >
-                        {result.deltaMonetaryVsCurrent >= 0 ? "+" : ""}
-                        {formatCurrency(result.deltaMonetaryVsCurrent)}/año ({result.deltaPercentVsCurrent > 0 ? "+" : ""}
-                        {result.deltaPercentVsCurrent}%)
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="space-y-1 text-xs">
-                    {(result.missingRequired>0||result.missingOptional>0)&&<p className="text-muted-foreground">{result.missingRequired} obligatorios pendientes · {result.missingOptional} opcionales sin puntuar</p>}
-                    {result.groupResults.map((group) => {
-                      return (
-                        <div key={group.groupId} className="flex justify-between py-0.5 border-b border-border/40">
-                          <span className="text-muted-foreground font-semibold truncate pr-2">{group.groupName}</span>
-                          <span className="font-bold text-foreground">{group.score100 ?? "—"}</span>
-                        </div>
-                      );
-                    })}
-                  </div>
+      {/* OFFERS: compact cards with the score and details on demand */}
+      {activeTab==="offers_crud"&&<section aria-label="Mis ofertas" className="space-y-2">
+        <div className="flex items-center justify-between px-1">
+          <h2 className="text-sm font-black text-foreground">Mis ofertas</h2>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted-foreground">{offers.length} {offers.length===1?"puesto":"puestos"}</span>
+            <button type="button" onClick={()=>handleOpenOfferModal()} className={primaryButton+" sm:hidden"}><Plus size={14} className="mr-1" aria-hidden="true"/> Oferta</button>
+          </div>
+        </div>
+        {!offers.length&&<p className="rounded-xl border border-border bg-card p-3 text-sm text-muted-foreground">Todavía no hay ofertas. Pulsa + Oferta para empezar.</p>}
+        <div className="grid items-start grid-cols-1 gap-2 md:grid-cols-2">
+          {evaluationResults.map(result=>{
+            const offer=offers.find(o=>o.id===result.offerId);
+            if(!offer)return null;
+            return <article key={offer.id} className="min-w-0 rounded-xl border border-border bg-card">
+              <div className="flex gap-2 px-3 pt-3 pb-2 items-start">
+                <div className="min-w-0 flex-1">
+                  <h3 className="font-black leading-tight break-words">{offer.title}</h3>
+                  <p className="mt-0.5 text-xs text-muted-foreground break-words">{offer.company} · {formatModalityText(offer)}</p>
+                  {offer.isCurrent&&<span className="inline-block mt-1 rounded bg-emerald-500/10 px-1.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">Puesto actual</span>}
                 </div>
-
-                <div className="pt-3 mt-3 border-t border-border flex justify-between items-center">
-                  <button
-                    onClick={() => {
-                      setOfferIdB(result.offerId);
-                      setActiveTab("comparison");
-                    }}
-                    className="text-xs font-bold text-primary hover:underline cursor-pointer uppercase"
-                  >
-                    Comparar en 2 Columnas
-                  </button>
-                  <button
-                    onClick={() => handleOpenOfferModal(offerObj)}
-                    className="text-xs font-bold text-muted-foreground hover:text-foreground cursor-pointer uppercase"
-                  >
-                    Editar
-                  </button>
+                <div className="shrink-0 text-right">
+                  <strong className="text-xl tabular-nums text-primary">{result.compositeScore??"—"}</strong><span className="text-xs text-muted-foreground"> / 100</span>
+                  {!!result.missingRequired&&<p className="text-[11px] text-muted-foreground">Provisional</p>}
                 </div>
               </div>
-            );
+              <div className="flex items-center gap-2 px-3 pb-2">
+                <button type="button" onClick={()=>handleOpenOfferModal(offer)} className={compactButton}>Editar</button>
+                <button type="button" onClick={()=>{setOfferIdB(offer.id);go("comparison");}} className={compactButton}>Comparar</button>
+              </div>
+              <details name="offer-cards" className="group/card border-t border-border/60 px-3">
+                <summary className="flex items-center justify-between min-h-10 cursor-pointer list-none text-xs font-bold text-muted-foreground marker:hidden">Detalles de la oferta<span aria-hidden="true" className="group-open/card:rotate-180">▾</span></summary>
+                <div className="space-y-1.5 pb-3 text-xs">
+                  <p>Valor estimado: <strong>{formatCurrency(result.totalMonetaryValue)}/año</strong></p>
+                  {result.missingRequired>0&&<p>Pendientes: {result.missingRequired}</p>}
+                  {result.missingOptional>0&&<p>Opcionales sin puntuar: {result.missingOptional}</p>}
+                  {result.groupResults.map(g=><div key={g.groupId} className="flex justify-between gap-2"><span className="text-muted-foreground">{g.groupName}</span><strong>{g.score100??"—"}</strong></div>)}
+                  {offer.notes&&<p className="break-words text-muted-foreground">{offer.notes}</p>}
+                  {!offer.isCurrent&&<button type="button" className="min-h-10 text-rose-600 dark:text-rose-400 font-bold" onClick={()=>handleDeleteOffer(offer.id)}>Eliminar oferta</button>}
+                </div>
+              </details>
+            </article>;
           })}
         </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* TAB 3: OFFERS MANAGEMENT                                                 */}
-      {/* ========================================================================= */}
-      {activeTab === "offers_crud" && (
-        <div className="bg-card rounded-2xl border border-border p-4 space-y-4">
-          <div className="flex justify-between items-center border-b border-border pb-3">
-            <div>
-              <h2 className="text-sm font-black uppercase text-foreground">
-                Gestión de Puestos y Ofertas
-              </h2>
-              <p className="text-xs text-muted-foreground font-semibold">
-                Añade o edita los parámetros, desplazamiento en coche y justificaciones
-              </p>
-            </div>
-            <button
-              onClick={() => handleOpenOfferModal()}
-              className="px-3.5 py-1.5 bg-primary text-primary-foreground font-black text-xs rounded-xl hover:bg-primary-hover transition cursor-pointer uppercase"
-            >
-              + Nueva Oferta
-            </button>
-          </div>
-
-          <div className="divide-y divide-border/60">
-            {offers.map((offer) => (
-              <div
-                key={offer.id}
-                className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-              >
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-black text-foreground">{offer.title}</h3>
-                    {offer.isCurrent && (
-                      <span className="text-[9px] font-black uppercase px-2 py-0.5 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 rounded-md border border-emerald-500/30">
-                        [PUESTO ACTUAL BASE]
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs font-semibold text-muted-foreground">
-                    {offer.company} • {formatModalityText(offer)}
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => handleOpenOfferModal(offer)}
-                    className="px-3 py-1.5 rounded-lg bg-muted text-foreground text-xs font-black hover:bg-muted/80 border border-border cursor-pointer uppercase"
-                  >
-                    Editar
-                  </button>
-                  {!offer.isCurrent && (
-                    <button
-                      onClick={() => handleDeleteOffer(offer.id)}
-                      className="px-3 py-1.5 rounded-lg bg-rose-500/10 text-rose-500 text-xs font-black hover:bg-rose-500/20 border border-rose-500/20 cursor-pointer uppercase"
-                    >
-                      Borrar
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      </section>}
 
       {/* ========================================================================= */}
       {/* TAB 4: WEIGHTS & CONCEPT SETTINGS (GROUPED BY SECTION)                    */}
       {/* ========================================================================= */}
-      {activeTab === "settings" && (
-        <div className="bg-card rounded-2xl border border-border p-4 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-3">
-            <div>
-              <h2 className="text-sm font-black uppercase text-foreground">
-                Plantilla de evaluación
-              </h2>
-              <p className="text-xs text-muted-foreground font-semibold">
-                Crea tu plantilla una vez. Los pesos y las escalas se aplican a todas las ofertas.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={() => handleOpenGroupModal()}
-                className="px-3 py-1.5 bg-muted text-foreground font-black text-xs rounded-xl hover:bg-muted/80 border border-border transition cursor-pointer uppercase shrink-0"
-              >
-                + Nuevo Grupo
-              </button>
-              <button
-                onClick={() => handleOpenConceptModal()}
-                className="px-3 py-1.5 bg-primary text-primary-foreground font-black text-xs rounded-xl hover:bg-primary-hover transition cursor-pointer uppercase shrink-0"
-              >
-                + Nuevo Concepto
-              </button>
-            </div>
-          </div>
-
-          {/* Render Groups and their corresponding Concepts */}
-          <div className="space-y-4">
-            {groups.map((group) => {
-              const groupConcepts = concepts.filter((c) => c.groupId === group.id);
-              const isCollapsed = collapsedSettingsGroups[group.id] !== false;
-
-              return (
-                <div key={group.id} className="bg-card rounded-2xl border border-border overflow-hidden">
-                  {/* Group Header */}
-                  <div className="bg-muted/60 p-3 sm:p-4 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="text-xs sm:text-sm font-black uppercase tracking-wider text-foreground">
-                          {group.name}
-                        </h3>
-                        <span className="text-[10px] font-extrabold text-muted-foreground uppercase whitespace-nowrap bg-muted px-1.5 py-0.5 rounded border border-border">
-                          {groupConcepts.length} {groupConcepts.length === 1 ? "concepto" : "conceptos"} · Peso {group.weight ?? 1}
-                        </span>
-                      </div>
-                      {group.description && (
-                        <p className="text-[10px] sm:text-xs text-muted-foreground font-semibold mt-0.5">
-                          {group.description}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-1.5 flex-wrap sm:shrink-0 pt-1 sm:pt-0 border-t sm:border-t-0 border-border/40">
-                      <button onClick={()=>handleOpenConceptModal(undefined,group.id)} className="px-2 py-1 rounded-md bg-primary/10 text-primary text-xs font-bold cursor-pointer">+ Concepto</button>
-                      <button
-                        onClick={() => toggleSettingsGroupCollapse(group.id)}
-                        className="px-2 py-1 rounded-md bg-card hover:bg-muted text-foreground text-[10px] font-black uppercase border border-border cursor-pointer transition"
-                      >
-                        {isCollapsed ? "Ver conceptos" : "Ocultar conceptos"}
-                      </button>
-                      <button
-                        onClick={() => handleOpenGroupModal(group)}
-                        className="px-2 py-1 rounded-md bg-card hover:bg-muted text-foreground text-[10px] font-black uppercase border border-border cursor-pointer transition"
-                      >
-                        Editar Grupo
-                      </button>
-                      <button
-                        onClick={() => handleDeleteGroup(group.id)}
-                        className="px-2 py-1 rounded-md bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 text-[10px] font-black uppercase border border-rose-500/20 cursor-pointer transition"
-                      >
-                        Borrar
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Group Concepts List */}
-                  {!isCollapsed && (
-                    groupConcepts.length > 0 ? (
-                      <div className="divide-y divide-border/60 p-2 sm:p-3 space-y-2">
-                      {groupConcepts.map((concept) => (
-                        <div
-                          key={concept.id}
-                          className="bg-muted/20 rounded-xl p-3 border border-border/60 flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs"
-                        >
-                          <div className="space-y-1 min-w-0">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <h4 className="font-black text-foreground">{concept.name}</h4>
-                              <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 bg-muted text-muted-foreground rounded border border-border">
-                                {scoreModeNames[concept.scoreMode ?? "objective"]} · Peso {concept.weight}{concept.optional ? " · Opcional" : ""}
-                              </span>
-                            </div>
-                            {concept.description && (
-                              <p className="text-[11px] text-muted-foreground font-semibold">
-                                {concept.description}
-                              </p>
-                            )}
-                          </div>
-
-                          <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
-                            <div className="pt-3 md:pt-0 flex gap-1">
-                              <button
-                                onClick={() => handleOpenConceptModal(concept)}
-                                className="px-2 py-1 bg-card hover:bg-muted text-foreground font-extrabold rounded-lg border border-border text-[10px] uppercase cursor-pointer"
-                              >
-                                Editar
-                              </button>
-                              <button
-                                onClick={() => handleDeleteConcept(concept.id)}
-                                className="px-2 py-1 bg-rose-500/10 hover:bg-rose-500/20 text-rose-500 font-extrabold rounded-lg border border-rose-500/20 text-[10px] uppercase cursor-pointer"
-                              >
-                                Borrar
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <div className="p-4 text-center text-xs text-muted-foreground italic font-medium">
-                      No hay conceptos en este grupo. Asigna o crea un nuevo concepto para este grupo.
-                    </div>
-                  ))}
-                </div>
-              );
-            })}
-          </div>
+      {activeTab==="settings"&&<section aria-label="Configuración de la plantilla" className="space-y-2">
+        <div className="flex items-center justify-between gap-2 px-1">
+          <div><h2 className="text-sm font-black">Tu plantilla</h2><p className="text-xs text-muted-foreground">Abre un grupo para añadir o editar conceptos.</p></div>
+          <button type="button" onClick={()=>handleOpenGroupModal()} className={primaryButton+" shrink-0"}>+ Grupo</button>
         </div>
-      )}
-
-      {/* ========================================================================= */}
-      {/* MODAL: POSITION PICKER A                                                 */}
-      {/* ========================================================================= */}
-      {showPickerA && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 overflow-y-auto">
-          <div className="bg-card rounded-2xl border border-border p-4 max-w-md w-full space-y-3 shadow-xl text-xs">
-            <div className="flex justify-between items-center border-b border-border pb-2">
-              <h3 className="text-xs font-black uppercase text-foreground">
-                Seleccionar Puesto #1 (Base / Izquierda)
-              </h3>
-              <button
-                onClick={() => setShowPickerA(false)}
-                className="px-2 py-0.5 rounded-md bg-muted text-muted-foreground font-black cursor-pointer uppercase text-[10px]"
-              >
-                Cerrar
-              </button>
-            </div>
-
-            <div className="space-y-1.5 max-h-[60dvh] overflow-y-auto pr-1">
-              {offers.map((offer) => {
-                const isSelected = offer.id === offerIdA;
-                return (
-                  <button
-                    key={`pick_a_${offer.id}`}
-                    onClick={() => {
-                      setOfferIdA(offer.id);
-                      setShowPickerA(false);
-                    }}
-                    className={`w-full p-2.5 rounded-xl border text-left transition cursor-pointer flex justify-between items-center ${
-                      isSelected
-                        ? "bg-muted text-foreground border-primary font-black shadow-2xs"
-                        : "bg-background/60 text-muted-foreground border-border hover:border-muted-foreground/40"
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-black text-foreground">{offer.title}</span>
-                        {offer.isCurrent && (
-                          <span className="text-[9px] font-black uppercase px-1.5 py-0.5 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 rounded-md">
-                            [ACTUAL]
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[10px] font-semibold text-muted-foreground">
-                        {offer.company} • {formatModalityText(offer)}
-                      </p>
-                    </div>
-
-                    {isSelected && (
-                      <span className="text-[9px] font-black uppercase text-primary px-2 py-0.5 bg-primary/10 rounded-md shrink-0">
-                        ACTIVO
-                      </span>
-                    )}
+        {groups.map(group=>{
+          const open=collapsedSettingsGroups[group.id]===false;
+          const list=concepts.filter(c=>c.groupId===group.id);
+          return <div key={group.id} className="overflow-hidden rounded-xl border border-border bg-card">
+            <button type="button" aria-expanded={open} onClick={()=>toggleSettingsGroupCollapse(group.id)} className="min-h-12 w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-muted/60">
+              <span className="min-w-0 flex-1 break-words text-sm font-bold">{group.name}</span>
+              <span className="shrink-0 text-[11px] text-muted-foreground">{list.length} {list.length===1?"concepto":"conceptos"}</span>
+              <span className="text-muted-foreground" aria-hidden="true">{open?"▴":"▾"}</span>
+            </button>
+            {open&&<div className="border-t border-border px-3 pb-2">
+              {group.description&&<p className="pt-2 text-xs text-muted-foreground">{group.description}</p>}
+              <ul className="divide-y divide-border/60">
+                {list.map(c=><li key={c.id} className="flex items-center gap-2 py-1">
+                  <button type="button" aria-label={`Editar ${c.name}`} onClick={()=>handleOpenConceptModal(c)} className="min-h-12 flex-1 min-w-0 text-left hover:text-primary">
+                    <span className="block font-bold text-sm break-words">{c.name}</span>
+                    <span className="block text-xs text-muted-foreground">{scoreModeNames[c.scoreMode??"objective"]} · Peso {c.weight}{c.optional?" · Opcional":""}</span>
                   </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
+                  <span className="text-muted-foreground pr-1" aria-hidden="true">›</span>
+                </li>)}
+              </ul>
+              {!list.length&&<p className="py-2 text-xs text-muted-foreground">Este grupo aún no tiene conceptos.</p>}
+              <div className="flex flex-wrap gap-2 pt-2">
+                <button type="button" className={primaryButton} onClick={()=>handleOpenConceptModal(undefined,group.id)}>+ Concepto</button>
+                <button type="button" className={compactButton} onClick={()=>handleOpenGroupModal(group)}>Editar grupo</button>
+              </div>
+            </div>}
+          </div>;
+        })}
+      </section>}
 
       {/* ========================================================================= */}
-      {/* MODAL: POSITION PICKER B                                                 */}
-      {/* ========================================================================= */}
-      {showPickerB && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 overflow-y-auto">
-          <div className="bg-card rounded-2xl border border-border p-4 max-w-md w-full space-y-3 shadow-xl text-xs">
-            <div className="flex justify-between items-center border-b border-border pb-2">
-              <h3 className="text-xs font-black uppercase text-primary">
-                Seleccionar Puesto #2 (Comparar / Derecha)
-              </h3>
-              <button
-                onClick={() => setShowPickerB(false)}
-                className="px-2 py-0.5 rounded-md bg-muted text-muted-foreground font-black cursor-pointer uppercase text-[10px]"
-              >
-                Cerrar
-              </button>
-            </div>
-
-            <div className="space-y-1.5 max-h-[60dvh] overflow-y-auto pr-1">
-              {offers.map((offer) => {
-                const isSelected = offer.id === offerIdB;
-                return (
-                  <button
-                    key={`pick_b_${offer.id}`}
-                    onClick={() => {
-                      setOfferIdB(offer.id);
-                      setShowPickerB(false);
-                    }}
-                    className={`w-full p-2.5 rounded-xl border text-left transition cursor-pointer flex justify-between items-center ${
-                      isSelected
-                        ? "bg-primary/10 text-foreground border-primary font-black shadow-2xs"
-                        : "bg-background/60 text-muted-foreground border-border hover:border-muted-foreground/40"
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-black text-foreground">{offer.title}</span>
-                        {offer.isCurrent && (
-                          <span className="text-[9px] font-black uppercase px-1.5 py-0.5 bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 rounded-md">
-                            [ACTUAL]
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[10px] font-semibold text-muted-foreground">
-                        {offer.company} • {formatModalityText(offer)}
-                      </p>
-                    </div>
-
-                    {isSelected && (
-                      <span className="text-[9px] font-black uppercase text-primary px-2 py-0.5 bg-primary/15 rounded-md shrink-0">
-                        ACTIVO
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* ========================================================================= */}
       {/* MODAL: EDIT / ADD OFFER WITH CAR COMMUTE CALCULATOR                       */}
       {/* ========================================================================= */}
-      {showOfferModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 overflow-y-auto">
-          <div className="bg-card rounded-2xl border border-border p-5 max-w-2xl w-full max-h-[90dvh] overflow-y-auto space-y-4 shadow-xl text-xs">
-            <div className="flex justify-between items-center border-b border-border pb-3">
-              <h3 className="text-base font-black text-foreground">
-                {editingOffer ? "Editar Datos del Puesto" : "Nueva Oferta de Empleo"}
-              </h3>
-              <button
-                onClick={() => setShowOfferModal(false)}
-                className="px-2.5 py-1 rounded-lg bg-muted text-muted-foreground font-black cursor-pointer uppercase"
-              >
-                Cerrar
-              </button>
-            </div>
-
+      {showOfferModal&&<Editor title={editingOffer?"Editar oferta":"Nueva oferta"} onClose={()=>setShowOfferModal(false)} footer={<><button type="button" onClick={()=>setShowOfferModal(false)} className={compactButton+" flex-1 sm:flex-none"}>Cancelar</button>
+          <button type="button" onClick={handleSaveOffer} className={primaryButton+" flex-1 sm:flex-none"}>Guardar oferta</button></>}>
+            <Fold label="Datos básicos" name="offer-editor" defaultOpen>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block font-black text-foreground uppercase mb-1">
@@ -1612,6 +970,7 @@ export function JobOfferEvaluatorModule() {
                 </label>
                 <input
                   type="text"
+                  aria-label="Título del puesto"
                   placeholder="Ej. Software Engineer"
                   value={offerTitle}
                   onChange={(e) => setOfferTitle(e.target.value)}
@@ -1625,6 +984,7 @@ export function JobOfferEvaluatorModule() {
                 </label>
                 <input
                   type="text"
+                  aria-label="Empresa"
                   placeholder="Ej. Tech Company"
                   value={offerCompany}
                   onChange={(e) => setOfferCompany(e.target.value)}
@@ -1645,6 +1005,10 @@ export function JobOfferEvaluatorModule() {
                 />
               </div>
 
+            </div>
+            </Fold>
+            <Fold label="Jornada y modalidad" name="offer-editor" meta={offerWorkModality==="hibrido"?offerOfficeDays+" días en oficina":offerWorkModality==="remoto"?"Remoto":"Presencial"}>
+            <div className="grid gap-3 sm:grid-cols-2 mb-3">
               <div>
                 <label className="block font-black text-foreground uppercase mb-1">
                   Modalidad de Trabajo *
@@ -1716,12 +1080,11 @@ export function JobOfferEvaluatorModule() {
               </p>
             </div>
 
+            </Fold>
+            <Fold label="Desplazamiento en coche" name="offer-editor" meta={offerCommuteKm?offerCommuteKm+" km de ida":undefined}>
             {/* DEDICATED CAR COMMUTE CALCULATOR SECTION */}
             <div className="bg-muted/40 p-3 rounded-xl border border-border space-y-2">
               <div className="flex justify-between items-center">
-                <h4 className="font-black uppercase text-foreground text-xs">
-                  Cálculo de Desplazamiento en Coche (Gasolina / Diésel):
-                </h4>
                 {liveCommuteCost > 0 && (
                   <span className="text-xs font-black text-rose-500 bg-rose-500/10 px-2 py-0.5 rounded-md border border-rose-500/20">
                     Gasto Combustible: -{formatCurrency(liveCommuteCost)}/año
@@ -1773,20 +1136,13 @@ export function JobOfferEvaluatorModule() {
               </div>
             </div>
 
-            {/* Concept Values & Per-Concept Justification Notes */}
-            <div className="pt-2 border-t border-border space-y-3">
-              <h4 className="font-black uppercase text-foreground">
-                Evaluación por grupos
-              </h4>
-
-              <label className="block space-y-1"><span>Notas de la oferta</span>
-                <textarea className={inputStyle} rows={2} value={offerNotes} onChange={e=>setOfferNotes(e.target.value)} />
-              </label>
-              {groups.map((group, index) => {
+            </Fold>
+            <p className="text-xs font-black text-muted-foreground uppercase tracking-wide pt-1">Evaluación por grupos</p>
+              {groups.map((group) => {
                 const criteria = concepts.filter(c=>c.groupId===group.id);
                 if (!criteria.length) return null;
-                return <details key={group.id} open={index===0 || undefined} className="rounded-xl border border-border bg-muted/30 p-3">
-                  <summary className="font-black cursor-pointer">{group.name} · {criteria.length}</summary>
+                return <Fold key={group.id} label={group.name} name="offer-editor" meta={criteria.length}>
+
                   <div className="space-y-2 pt-2">{criteria.map(c=><div key={c.id} className="bg-card rounded-xl border border-border p-3 space-y-2">
                     <div><strong>{c.name}</strong>{c.optional&&<span className="ml-2 text-muted-foreground">Opcional</span>}</div>
                     {c.description&&<p className="text-muted-foreground">{c.description}</p>}
@@ -1807,50 +1163,25 @@ export function JobOfferEvaluatorModule() {
                         }}/>
                       </label>}
                     </div>
-                    <label className="block space-y-1"><span className="text-muted-foreground">Comentario (opcional)</span>
+                    <details>
+                      <summary className="text-xs text-muted-foreground cursor-pointer">{offerConceptNotes[c.id]?"Ver comentario":"+ Comentario"}</summary>
+                      <label className="block space-y-1"><span className="sr-only">Comentario</span>
                       <input className={inputStyle} value={offerConceptNotes[c.id]??""} onChange={e=>setOfferConceptNotes(old=>({...old,[c.id]:e.target.value}))}/>
-                    </label>
+                      </label>
+                    </details>
                   </div>)}</div>
-                </details>;
+                </Fold>;
               })}
-            </div>
-
-            <div className="pt-3 border-t border-border flex justify-end gap-2">
-              <button
-                onClick={() => setShowOfferModal(false)}
-                className="px-4 py-2 rounded-xl bg-muted text-foreground font-bold cursor-pointer uppercase"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={handleSaveOffer}
-                className="px-5 py-2 rounded-xl bg-primary text-primary-foreground font-black cursor-pointer uppercase"
-              >
-                Guardar Puesto
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+            <Fold label="Notas de la oferta" name="offer-editor">
+                <textarea aria-label="Notas de la oferta" className={inputStyle} rows={3} value={offerNotes} onChange={e=>setOfferNotes(e.target.value)} />
+              </Fold>
+      </Editor>}
 
       {/* ========================================================================= */}
       {/* MODAL: ADD / EDIT GROUP                                                  */}
       {/* ========================================================================= */}
-      {showGroupModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 overflow-y-auto">
-          <div className="bg-card rounded-2xl border border-border p-5 max-w-md w-full max-h-[90dvh] overflow-y-auto space-y-4 shadow-xl text-xs">
-            <div className="flex justify-between items-center border-b border-border pb-3">
-              <h3 className="text-base font-black text-foreground">
-                {editingGroup ? "Editar Grupo" : "Nuevo Grupo de Conceptos"}
-              </h3>
-              <button
-                onClick={() => setShowGroupModal(false)}
-                className="px-2.5 py-1 rounded-lg bg-muted text-muted-foreground font-black cursor-pointer uppercase"
-              >
-                Cerrar
-              </button>
-            </div>
-
+      {showGroupModal&&<Editor title={editingGroup?"Editar grupo":"Nuevo grupo"} onClose={()=>setShowGroupModal(false)} footer={<><button type="button" onClick={()=>setShowGroupModal(false)} className={compactButton+" flex-1 sm:flex-none"}>Cancelar</button>
+          <button type="button" onClick={handleSaveGroup} className={primaryButton+" flex-1 sm:flex-none"}>Guardar grupo</button></>}>
             <div className="space-y-3">
               <div>
                 <label className="block font-black text-foreground uppercase mb-1">
@@ -1865,61 +1196,29 @@ export function JobOfferEvaluatorModule() {
                 />
               </div>
 
-              <div>
-                <label className="block font-black text-foreground uppercase mb-1">
-                  Descripción
+            </div>
+            <Fold label="Detalles del grupo" meta={`Peso ${groupWeight}/10`}>
+              <div className="space-y-3">
+                <label className="block space-y-1">Descripción (opcional)
+                  <input value={groupDescription} className={inputStyle} onChange={e=>setGroupDescription(e.target.value)}/>
                 </label>
-                <input
-                  type="text"
-                  placeholder="Descripción o propósito del grupo"
-                  value={groupDescription}
-                  onChange={(e) => setGroupDescription(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-border bg-background font-semibold text-foreground"
-                />
+                <label className="block space-y-1">Peso del grupo (0–10)
+                  <input className={inputStyle} type="number" min={0} max={10} value={groupWeight} onChange={e=>setGroupWeight(Number(e.target.value))}/>
+                </label>
+                <p className="text-xs text-muted-foreground">1 = peso normal; 0 = no puntúa.</p>
               </div>
-            </div>
-
-            <label className="block space-y-1">
-              <span className="font-bold">Peso del grupo (0–10)</span>
-              <input className={inputStyle} type="number" min={0} max={10} value={groupWeight} onChange={e=>setGroupWeight(Number(e.target.value))}/>
-              <span className="text-muted-foreground">1 = peso normal; 0 = no puntúa.</span>
-            </label>
-            <div className="pt-3 border-t border-border flex justify-end gap-2">
-              <button
-                onClick={() => setShowGroupModal(false)}
-                className="px-4 py-2 rounded-xl bg-muted text-foreground font-bold cursor-pointer uppercase"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={handleSaveGroup}
-                className="px-5 py-2 rounded-xl bg-primary text-primary-foreground font-black cursor-pointer uppercase"
-              >
-                Guardar Grupo
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+            </Fold>
+            {editingGroup&&<details className="border-t border-border pt-2 text-xs">
+              <summary className="cursor-pointer text-muted-foreground">Más opciones</summary>
+              <button type="button" className="mt-2 min-h-10 font-bold text-rose-600 dark:text-rose-400" onClick={()=>{handleDeleteGroup(editingGroup.id);setShowGroupModal(false);}}>Eliminar grupo</button>
+            </details>}
+      </Editor>}
 
       {/* ========================================================================= */}
       {/* MODAL: ADD / EDIT CONCEPT                                                */}
       {/* ========================================================================= */}
-      {showConceptModal && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-3 overflow-y-auto">
-          <div className="bg-card rounded-2xl border border-border p-5 max-w-lg w-full max-h-[90dvh] overflow-y-auto space-y-4 shadow-xl text-xs">
-            <div className="flex justify-between items-center border-b border-border pb-3">
-              <h3 className="text-base font-black text-foreground">
-                {editingConcept ? "Editar Concepto" : "Nuevo Concepto de Evaluación"}
-              </h3>
-              <button
-                onClick={() => setShowConceptModal(false)}
-                className="px-2.5 py-1 rounded-lg bg-muted text-muted-foreground font-black cursor-pointer uppercase"
-              >
-                Cerrar
-              </button>
-            </div>
-
+      {showConceptModal&&<Editor title={editingConcept?"Editar concepto":"Nuevo concepto"} onClose={()=>setShowConceptModal(false)} footer={<><button type="button" onClick={()=>setShowConceptModal(false)} className={compactButton+" flex-1 sm:flex-none"}>Cancelar</button>
+          <button type="button" onClick={handleSaveConcept} className={primaryButton+" flex-1 sm:flex-none"}>Guardar concepto</button></>}>
             <div className="space-y-3">
               <div>
                 <label className="block font-black text-foreground uppercase mb-1">
@@ -1953,39 +1252,17 @@ export function JobOfferEvaluatorModule() {
                 />
               </div>
 
-              <div>
-                <label className="block font-black text-foreground uppercase mb-1">
-                  Descripción
-                </label>
-                <input
-                  type="text"
-                  placeholder="Explicación del concepto"
-                  value={conceptDescription}
-                  onChange={(e) => setConceptDescription(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-border bg-background font-semibold text-foreground"
-                />
-              </div>
+              <Fold label="Descripción (opcional)">
+                <input aria-label="Descripción del concepto" className={inputStyle} value={conceptDescription} onChange={e=>setConceptDescription(e.target.value)} />
+              </Fold>
 
               <ScoringFields concept={makeConcept()} update={patch=>setScoring(current=>({...current,...patch}))} />
             </div>
-
-            <div className="pt-3 border-t border-border flex justify-end gap-2">
-              <button
-                onClick={() => setShowConceptModal(false)}
-                className="px-4 py-2 rounded-xl bg-muted text-foreground font-bold cursor-pointer uppercase"
-              >
-                Cancelar
-              </button>
-              <button
-                onClick={handleSaveConcept}
-                className="px-5 py-2 rounded-xl bg-primary text-primary-foreground font-black cursor-pointer uppercase"
-              >
-                Guardar Concepto
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+            {editingConcept&&<details className="border-t border-border pt-2 text-xs">
+              <summary className="cursor-pointer text-muted-foreground">Más opciones</summary>
+              <button type="button" className="mt-2 min-h-10 font-bold text-rose-600 dark:text-rose-400" onClick={()=>{handleDeleteConcept(editingConcept.id);setShowConceptModal(false);}}>Eliminar concepto</button>
+            </details>}
+      </Editor>}
     </div>
   );
 }
