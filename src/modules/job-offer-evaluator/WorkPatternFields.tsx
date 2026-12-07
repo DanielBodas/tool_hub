@@ -1,0 +1,49 @@
+"use client";
+import {Building2,House,CalendarDays} from "lucide-react";
+import {inputStyle} from "./ScoringFields";
+import {pointsText} from "./PointsBreakdown";
+import type {WorkModality} from "./types";
+
+export function WorkPatternFields({modality,remote,onModality,onRemote,hours,days,onHours,onDays}:{
+  modality:WorkModality;remote:number;onModality:(mode:WorkModality)=>void;onRemote:(days:number)=>void;
+  hours:string;days:string;onHours:(value:string)=>void;onDays:(value:string)=>void;
+}){
+  return <div className="space-y-3">
+    <fieldset>
+      <legend className="mb-2 text-sm font-bold">Modalidad de trabajo</legend>
+      <div className="grid grid-cols-3 gap-1.5">
+        {([{key:"presencial",title:"Presencial",Icon:Building2},{key:"hibrido",title:"Híbrido",Icon:CalendarDays},{key:"remoto",title:"Remoto",Icon:House}] as const).map(({key,title,Icon})=><label key={key}
+          className="flex min-h-14 min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-border bg-background px-1 py-1.5 text-center text-xs font-bold has-checked:border-primary/40 has-checked:bg-primary/10 has-checked:text-primary has-focus-visible:ring-2 has-focus-visible:ring-primary">
+          <input type="radio" name="work-pattern" className="sr-only" checked={modality===key} onChange={()=>onModality(key)}/>
+          <Icon aria-hidden="true" size={16}/>{title}
+        </label>)}
+      </div>
+    </fieldset>
+    {modality==="hibrido"&&<fieldset>
+      <legend className="mb-1.5 text-sm font-bold">Días de teletrabajo por semana</legend>
+      <div className="grid grid-cols-4 gap-1.5">
+        {[1,2,3,4].map(n=><label key={n} className="flex min-h-11 cursor-pointer items-center justify-center rounded-lg border border-border bg-background font-bold has-checked:border-primary/40 has-checked:bg-primary/10 has-checked:text-primary has-focus-visible:ring-2 has-focus-visible:ring-primary">
+          <input className="sr-only" type="radio" name="remote-days" aria-label={`${n} ${n===1?"día":"días"} de teletrabajo`} checked={remote===n} onChange={()=>onRemote(n)}/>{n}
+        </label>)}
+      </div>
+    </fieldset>}
+    <div className="rounded-xl border border-primary/20 bg-primary/5 px-2.5 py-2">
+      <div className="mb-1.5 flex flex-wrap justify-between gap-1 text-xs font-bold">
+        <span className="text-primary">{pointsText(remote)} en remoto</span><span>{pointsText(5-remote)} en oficina</span>
+      </div>
+      <div className="relative h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+        <div className="h-full bg-primary" style={{width:`${(remote/5)*100}%`}} />
+      </div>
+      <p className="mt-1.5 text-xs text-muted-foreground">Se usa también para la nota de teletrabajo y el desplazamiento.</p>
+    </div>
+    <div className="grid grid-cols-2 gap-2">
+      <label className="min-w-0 space-y-1 text-xs font-bold">Horas al año
+        <input aria-label="Horas de trabajo al año" type="number" min={1} max={8760} step="any" placeholder="Opcional" className={inputStyle} value={hours} onChange={e=>onHours(e.target.value)}/>
+      </label>
+      <label className="min-w-0 space-y-1 text-xs font-bold">Días al año
+        <input aria-label="Días trabajados al año" type="number" min={1} max={366} placeholder="Opcional" className={inputStyle} value={days} onChange={e=>onDays(e.target.value)}/>
+      </label>
+      <p className="col-span-2 text-xs text-muted-foreground">Según el calendario laboral, sin vacaciones, festivos ni trayectos.</p>
+    </div>
+  </div>;
+}

@@ -91,3 +91,16 @@ test('fuel settings accept finite numeric values and load old snapshots with sha
  assert.equal(isFuelSettings({consumptionL100:6,priceEurL:NaN}),false);
  assert.equal(isFuelSettings({consumptionL100:0,priceEurL:0}),true);
 });
+
+test('one work pattern drives the telework score, fuel and legacy fallback',()=>{
+ const telework={...c,id:'c_telework',unit:'DAYS_WEEK',scoreZero:0,scoreTen:5};
+ const hybrid={...offer,workModality:'hibrido',officeDaysPerWeek:1,commuteKmOneWay:10,annualWorkDays:200,values:{c_telework:0}};
+ const fuel={consumptionL100:5,priceEurL:2};
+ assert.equal(objectiveValue(telework,hybrid),4);
+ assert.equal(conceptScore(telework,hybrid),8);
+ assert.equal(annualFuelCost(hybrid,fuel),80);
+ assert.equal(objectiveValue(telework,{...hybrid,officeDaysPerWeek:undefined,values:{c_telework:3}}),3);
+ assert.equal(objectiveValue(telework,{...hybrid,workModality:'remoto'}),5);
+ assert.equal(annualFuelCost({...hybrid,workModality:'remoto'},fuel),0);
+ assert.equal(objectiveValue(telework,{...hybrid,workModality:'presencial',values:{c_telework:5}}),0);
+});

@@ -9,7 +9,7 @@ export function ScoreLabel({result}:{result?:EvaluationResult}){
     return <><strong className="text-xl tabular-nums text-primary">—</strong><span className="text-xs text-muted-foreground"> / 100</span>{!!result?.extraPoints&&<p className="text-xs text-emerald-700 dark:text-emerald-400">+{pointsText(result.extraPoints)} extra · base pendiente</p>}</>;
   return <>
     <strong className="text-xl tabular-nums text-primary">{pointsText(result.compositeScore)}</strong><span className="text-xs text-muted-foreground"> / 100</span>
-    {result.extraPoints>0&&<p className="whitespace-nowrap text-xs font-bold text-emerald-700 dark:text-emerald-400">+{pointsText(result.extraPoints)} extra <span className="font-normal text-muted-foreground">· {pointsText(result.finalScore)} total</span></p>}
+    {result.extraPoints>0&&<p className="text-xs font-bold text-emerald-700 dark:text-emerald-400">+{pointsText(result.extraPoints)} extra <span className="font-normal text-muted-foreground">· {pointsText(result.finalScore)} total</span></p>}
   </>;
 }
 
@@ -23,7 +23,7 @@ export function PointsBreakdown({result,offer,concepts,fuel,formatValue,formatCu
         {g.criteria.map(item=>{
           const c=concepts.find(x=>x.id===item.conceptId);if(!c)return null;
           const v=objectiveValue(c,offer,fuel);
-          const entered=offer.values[c.id],personal=offer.personalScores?.[c.id];
+          const personal=offer.personalScores?.[c.id];
           return <li key={c.id} className="py-2 space-y-1">
             <div className="flex items-start justify-between gap-2">
               <strong className="min-w-0 break-words">{c.name}</strong>
@@ -34,7 +34,7 @@ export function PointsBreakdown({result,offer,concepts,fuel,formatValue,formatCu
             <p className="text-muted-foreground">
               {c.scoreMode!=="personal"&&(c.objectiveSource==="fuel"
                 ?`${offer.workModality==="remoto"||offer.officeDaysPerWeek===0?"Sin desplazamiento":offer.commuteKmOneWay===undefined?"Sin distancia":offer.commuteKmOneWay+" km de ida"} · ${typeof v==="number"?formatCurrency(v)+"/año":"coste pendiente"}`
-                :formatValue(c,entered))}
+                :formatValue(c,v))}
               {c.scoreMode==="both"?" · ":""}
               {c.scoreMode && c.scoreMode!=="objective"?`Opinión: ${pointsText(personal??null)}/10`:""}
             </p>

@@ -2,14 +2,15 @@
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { LoadingScreen } from "@/components/LoadingScreen";
-import { DecisionSummary } from "./DecisionSummary";
+import { OfferComparison } from "./OfferComparison";
+import { WorkPatternFields } from "./WorkPatternFields";
 import { BriefcaseBusiness, SlidersHorizontal, ArrowLeftRight, Plus, Pencil, Gauge, Fuel } from "lucide-react";
 import { FuelSettingsEditor } from "./FuelSettingsEditor";
 import { GroupWeightsMixer } from "./GroupWeightsMixer";
 import { Editor, Fold, compactButton, primaryButton } from "./OfferLayout";
 import { PointsBreakdown, ScoreLabel, pointsText } from "./PointsBreakdown";
 import { ScoringFields, inputStyle, scoreModeNames, unitNames } from "./ScoringFields";
-import { readAmount } from "./decisionMetrics";
+import { readAmount,remoteDaysPerWeek } from "./decisionMetrics";
 import {
   ConceptGroup,
   Concept,
@@ -26,16 +27,12 @@ import {
   fuelSummary,
   type FuelSettings,
   evaluateJobOffers,
-  calculateConceptMonetaryValue,
   annualFuelCost,
-  objectiveValue,
-  conceptScore,
   scoreScale,
   templateWeights,
 } from "./initialData";
 
 type ActiveTab = "comparison" | "offers_crud" | "settings";
-type FilterScope = "all" | "group" | "concept";
 
 export function JobOfferEvaluatorModule() {
   const [groups, setGroups] = useState<ConceptGroup[]>(DEFAULT_GROUPS);
@@ -52,16 +49,13 @@ export function JobOfferEvaluatorModule() {
   const [offerIdA, setOfferIdA] = useState<string>("");
   const [offerIdB, setOfferIdB] = useState<string>("");
 
-  // Granular Filter State
-  const [filterScope, setFilterScope] = useState<FilterScope>("all");
-  const [selectedGroupId, setSelectedGroupId] = useState<string>("all");
-  const [selectedConceptId, setSelectedConceptId] = useState<string>("all");
   const [collapsedSettingsGroups, setCollapsedSettingsGroups] = useState<Record<string, boolean>>({});
 
   const toggleSettingsGroupCollapse = (id: string) => setCollapsedSettingsGroups(previous => previous[id]===false ? {} : {[id]:false});
 
   // Offer Modal State
   const [showOfferModal, setShowOfferModal] = useState<boolean>(false);
+  const [offerError,setOfferError]=useState("");
   const [editingOffer, setEditingOffer] = useState<JobOffer | null>(null);
 
   const [offerTitle, setOfferTitle] = useState<string>("");
@@ -145,9 +139,10 @@ export function JobOfferEvaluatorModule() {
   useEffect(() => {
     if (!offers.length) return;
     const current=offers.find(o=>o.isCurrent)??offers[0];
-    const other=offers.find(o=>o.id!==current.id)??current;
-    if(!offers.some(o=>o.id===offerIdA))setOfferIdA(current.id);
-    if(!offers.some(o=>o.id===offerIdB))setOfferIdB(other.id);
+    const a=offers.find(o=>o.id===offerIdA)??current;
+    const b=offers.find(o=>o.id===offerIdB&&o.id!==a.id)??offers.find(o=>o.id!==a.id);
+    if(offerIdA!==a.id)setOfferIdA(a.id);
+    if(offerIdB!==(b?.id??""))setOfferIdB(b?.id??"");
   },[offers,offerIdA,offerIdB]);
 
   function saveData(nextOffers:JobOffer[],nextConcepts:Concept[],nextGroups:ConceptGroup[],nextFuel:FuelSettings=fuel) {
@@ -182,58 +177,6 @@ export function JobOfferEvaluatorModule() {
     return evaluateJobOffers(offers, concepts, groups,fuel);
   }, [offers, concepts, groups,fuel]);
 
-  const selectedOfferA = useMemo(() => {
-    return offers.find((o) => o.id === offerIdA) || offers[0];
-  }, [offers, offerIdA]);
-
-  const selectedOfferB = useMemo(() => {
-    return offers.find((o) => o.id === offerIdB) || offers[1] || offers[0];
-  }, [offers, offerIdB]);
-
-  const evalResultA = useMemo(() => {
-    return evaluationResults.find((r) => r.offerId === offerIdA);
-  }, [evaluationResults, offerIdA]);
-
-  const evalResultB = useMemo(() => {
-    return evaluationResults.find((r) => r.offerId === offerIdB);
-  }, [evaluationResults, offerIdB]);
-
-  const commuteCostA=selectedOfferA?annualFuelCost(selectedOfferA,fuel):undefined;
-  const commuteCostB=selectedOfferB?annualFuelCost(selectedOfferB,fuel):undefined;
-
-  // Filter concepts based on selection scope
-  const filteredConcepts = useMemo(() => {
-    if (filterScope === "group" && selectedGroupId !== "all") {
-      return concepts.filter((c) => c.groupId === selectedGroupId);
-    }
-    if (filterScope === "concept" && selectedConceptId !== "all") {
-      return concepts.filter((c) => c.id === selectedConceptId);
-    }
-    return concepts;
-  }, [concepts, filterScope, selectedGroupId, selectedConceptId]);
-
-  // Group concepts by ConceptGroup
-  const groupedConcepts = useMemo(() => {
-    const map = new Map<string, Concept[]>();
-    groups.forEach((g) => map.set(g.id, []));
-    filteredConcepts.forEach((c) => {
-      const list = map.get(c.groupId) || [];
-      list.push(c);
-      map.set(c.groupId, list);
-    });
-    return Array.from(map.entries())
-      .filter(([_, list]) => list.length > 0)
-      .map(([groupId, list]) => ({
-        group: groups.find((g) => g.id === groupId) || {
-          id: groupId,
-          name: "Otros",
-          description: "",
-          color: "gray",
-        },
-        concepts: list,
-      }));
-  }, [groups, filteredConcepts]);
-
   // Modality helper formatter
   const formatModalityText = (offer?: JobOffer) => {
     if (!offer) return "";
@@ -241,7 +184,7 @@ export function JobOfferEvaluatorModule() {
     if (offer.workModality === "remoto") return `${city}100% Remoto`;
     if (offer.workModality === "presencial") return `${city}100% Presencial (5d oficina)`;
     if (offer.workModality === "hibrido") {
-      const office = offer.officeDaysPerWeek !== undefined ? offer.officeDaysPerWeek : 3;
+      const office = 5-(remoteDaysPerWeek(offer)??2);
       const remote = Math.max(0, 5 - office);
       return `${city}Híbrido (${office}d oficina / ${remote}d teletrabajo)`;
     }
@@ -250,15 +193,14 @@ export function JobOfferEvaluatorModule() {
 
   // Handle Offer Modal
   const handleOpenOfferModal = (offerToEdit?: JobOffer) => {
+    setOfferError("");
     if (offerToEdit) {
       setEditingOffer(offerToEdit);
       setOfferTitle(offerToEdit.title);
       setOfferCompany(offerToEdit.company);
       setOfferLocation(offerToEdit.location || "");
       setOfferWorkModality(offerToEdit.workModality || "hibrido");
-      setOfferOfficeDays(
-        offerToEdit.officeDaysPerWeek !== undefined ? offerToEdit.officeDaysPerWeek : 3
-      );
+      setOfferOfficeDays(5-(remoteDaysPerWeek(offerToEdit)??2));
       setOfferAnnualHours(offerToEdit.annualWorkHours?.toString() ?? "");
       setOfferAnnualDays(offerToEdit.annualWorkDays?.toString() ?? "");
       setOfferIsCurrent(offerToEdit.isCurrent);
@@ -279,7 +221,7 @@ export function JobOfferEvaluatorModule() {
       setOfferAnnualDays("");
       setOfferIsCurrent(offers.length === 0);
       setOfferStatus("received");
-      setOfferValues({c_telework:2});
+      setOfferValues({});
       setOfferPersonalScores({});
       setOfferNotes("");
       setOfferConceptNotes({});
@@ -288,47 +230,36 @@ export function JobOfferEvaluatorModule() {
     setShowOfferModal(true);
   };
 
-  const handleModalityChange = (modality: WorkModality) => {
+  const handleModalityChange = (modality:WorkModality) => {
     setOfferWorkModality(modality);
-    let officeDays = 0;
-    if (modality === "presencial") officeDays = 5;
-    else if (modality === "hibrido") officeDays = offerOfficeDays || 3;
-    else if (modality === "remoto") officeDays = 0;
-
-    setOfferOfficeDays(officeDays);
-
-    // Auto update c_telework value
-    const teleworkDays = Math.max(0, 5 - officeDays);
-    setOfferValues((prev) => ({
-      ...prev,
-      c_telework: teleworkDays,
-    }));
+    setOfferOfficeDays(modality==="remoto"?0:modality==="presencial"?5:offerOfficeDays>0&&offerOfficeDays<5?offerOfficeDays:3);
   };
+  const draftRemote=offerWorkModality==="remoto"?5:offerWorkModality==="presencial"?0:5-offerOfficeDays;
 
-  const handleOfficeDaysChange = (days: number) => {
-    setOfferOfficeDays(days);
-    const teleworkDays = Math.max(0, 5 - days);
-    setOfferValues((prev) => ({
-      ...prev,
-      c_telework: teleworkDays,
-    }));
+  const offerValidationError=(message:string,field:string)=>{
+    setOfferError(message);
+    const input=Array.from(document.querySelectorAll<HTMLInputElement>("dialog[open] input")).find(e=>e.getAttribute("aria-label")===field);
+    const fold=input?.closest("details");
+    if(fold)fold.open=true;
+    input?.focus();
+    input?.scrollIntoView({block:"nearest"});
   };
 
   const handleSaveOffer = () => {
-    if (!offerTitle.trim() || !offerCompany.trim()) {
-      (document.querySelector("dialog[open] details") as HTMLDetailsElement | null)?.setAttribute("open", "");
-      alert("Introduce el título del puesto y el nombre de la empresa.");
+    if(!offerTitle.trim()||!offerCompany.trim()){
+      offerValidationError("Introduce el título y la empresa.",!offerTitle.trim()?"Título del puesto":"Empresa");
       return;
     }
-
-    const annualWorkHours = offerAnnualHours === "" ? undefined : readAmount(Number(offerAnnualHours), 8760);
-    const annualWorkDays = offerAnnualDays === "" ? undefined : readAmount(Number(offerAnnualDays), 366);
-    if ((offerAnnualHours !== "" && !annualWorkHours) || (offerAnnualDays !== "" && (!annualWorkDays || !Number.isInteger(annualWorkDays)))) {
-      alert("Introduce unas horas anuales válidas y entre 1 y 366 días laborables, o déjalos en blanco.");
-      return;
+    const annualWorkHours=offerAnnualHours===""?undefined:readAmount(Number(offerAnnualHours),8760);
+    const annualWorkDays=offerAnnualDays===""?undefined:readAmount(Number(offerAnnualDays),366);
+    if(offerAnnualHours!==""&&!annualWorkHours){
+      offerValidationError("Introduce horas válidas o deja el campo en blanco.","Horas de trabajo al año");return;
     }
-    if (offerCommuteKm !== "" && (!Number.isFinite(Number(offerCommuteKm)) || Number(offerCommuteKm)<0)) {
-      alert("Introduce una distancia válida o deja el campo en blanco."); return;
+    if(offerAnnualDays!==""&&(!annualWorkDays||!Number.isInteger(annualWorkDays))){
+      offerValidationError("Introduce entre 1 y 366 días laborables o deja el campo en blanco.","Días trabajados al año");return;
+    }
+    if(offerCommuteKm!==""&&(!Number.isFinite(Number(offerCommuteKm))||Number(offerCommuteKm)<0)){
+      offerValidationError("Introduce una distancia válida o deja el campo en blanco.","Distancia de ida (km)");return;
     }
     let updatedOffers = [...offers];
 
@@ -340,17 +271,8 @@ export function JobOfferEvaluatorModule() {
       }));
     }
 
-    const calculatedTelework =
-      offerWorkModality === "remoto"
-        ? 5
-        : offerWorkModality === "presencial"
-        ? 0
-        : Math.max(0, 5 - offerOfficeDays);
-
-    const finalValues = {
-      ...offerValues,
-      c_telework: calculatedTelework,
-    };
+    // Keep the legacy saved value in sync, but never ask for it twice.
+    const finalValues={...offerValues,c_telework:draftRemote};
 
     const offerId = editingOffer ? editingOffer.id : `offer_${Date.now()}`;
     const newOffer: JobOffer = {
@@ -628,230 +550,11 @@ export function JobOfferEvaluatorModule() {
         ))}
       </nav>
 
-      {/* ========================================================================= */}
-      {/* TAB 1: PARALLEL 2-COLUMN SIDE-BY-SIDE COMPARISON VIEW                      */}
-      {/* ========================================================================= */}
-      {activeTab === "comparison" && (
-        <div className="space-y-2.5">
-          <section aria-label="Resultado de la comparativa" className="bg-card rounded-xl border border-border p-2.5 sm:p-4">
-            <div className="grid grid-cols-2 gap-2">
-              {[{o:selectedOfferA,r:evalResultA,id:offerIdA,set:setOfferIdA,label:"Puesto de referencia"},{o:selectedOfferB,r:evalResultB,id:offerIdB,set:setOfferIdB,label:"Puesto a comparar"}].map(({o,r,id,set,label},i)=>(
-                <div key={label} className={`min-w-0 rounded-xl border bg-muted/30 p-2.5 ${i===1?"border-primary/35":"border-border"}`}>
-                  <label className="block min-w-0 text-[11px] font-bold text-muted-foreground">{label}
-                    <select className="mt-1 mb-2 min-h-11 w-full rounded-lg border border-border bg-background px-2 text-sm font-bold text-foreground" value={id} onChange={e=>set(e.target.value)}>
-                      {offers.map(offer=><option key={offer.id} value={offer.id}>{offer.isCurrent?"Actual · ":""}{offer.title} · {offer.company}</option>)}
-                    </select>
-                  </label>
-                  <div className="leading-none"><ScoreLabel result={r}/></div>
-                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true"><div className="h-full bg-primary/75" style={{width:`${r?.compositeScore??0}%`}}/></div>
-                  <p className="mt-1.5 text-xs font-bold text-foreground">{r?formatCurrency(r.totalMonetaryValue):"—"}<span className="font-normal text-muted-foreground"> / año estimado</span></p>
-                  <p className="text-[11px] text-muted-foreground">{r?.missingRequired?`Provisional · ${r.missingRequired} pendientes`:r?.missingOptional?`${r.missingOptional} extras sin dato`:o?.company}</p>
-                </div>
-              ))}
-            </div>
-            {evalResultA&&evalResultB&&offerIdA!==offerIdB&&<p className="pt-2 px-1 text-xs text-muted-foreground">Diferencia en valor estimado: <strong className="text-foreground">{evalResultB.totalMonetaryValue-evalResultA.totalMonetaryValue>=0?"+":""}{formatCurrency(evalResultB.totalMonetaryValue-evalResultA.totalMonetaryValue)}/año</strong></p>}
-          </section>
-          {selectedOfferA&&selectedOfferB&&<Fold label="Salario, jornada y desplazamiento">
-            <DecisionSummary offers={[selectedOfferA,selectedOfferB]} />
-          </Fold>}
-          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-            <h2 className="font-black text-sm text-foreground">Desglose por grupos</h2>
-          </div>
-          <Fold label="Filtrar el desglose" meta={filterScope==="all"?"Todos":"Filtro activo"}>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <label className="text-xs font-bold">Mostrar
-                <select className={inputStyle} value={filterScope} onChange={e=>setFilterScope(e.target.value as FilterScope)}>
-                  <option value="all">Todos los grupos</option><option value="group">Un grupo</option><option value="concept">Un concepto</option>
-                </select>
-              </label>
-              {filterScope==="group"&&<label className="text-xs font-bold">Grupo
-                <select className={inputStyle} value={selectedGroupId} onChange={e=>setSelectedGroupId(e.target.value)}>
-                  <option value="all">Elige un grupo</option>{groups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}
-                </select>
-              </label>}
-              {filterScope==="concept"&&<label className="text-xs font-bold">Concepto
-                <select className={inputStyle} value={selectedConceptId} onChange={e=>setSelectedConceptId(e.target.value)}>
-                  <option value="all">Elige un concepto</option>{concepts.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
-              </label>}
-            </div>
-          </Fold>
-
-          {/* PARALLEL CONCEPT-BY-CONCEPT COMPARISON MATRIX */}
-          <div className="space-y-2">
-            {groupedConcepts.map(({ group, concepts: groupConcepts }) => {
-              const pointsA=evalResultA?.groupResults.find(g=>g.groupId===group.id);
-              const pointsB=evalResultB?.groupResults.find(g=>g.groupId===group.id);
-              return (
-              <Fold key={group.id} label={group.name} name="comparison-groups"
-                meta={<>{pointsText(pointsA?.basePoints??null)} · {pointsText(pointsB?.basePoints??null)} / {pointsText(pointsA?.baseMax??pointsB?.baseMax??null)}</>}>
-                <div className="divide-y divide-border/60 rounded-lg border border-border/70 bg-background/65">
-                  {groupConcepts.map((concept) => {
-                    const valA = selectedOfferA ? objectiveValue(concept, selectedOfferA,fuel) : undefined;
-                    const noteA = selectedOfferA?.conceptNotes?.[concept.id];
-                    const monA = calculateConceptMonetaryValue(concept, valA);
-
-                    const valB = selectedOfferB ? objectiveValue(concept, selectedOfferB,fuel) : undefined;
-                    const noteB = selectedOfferB?.conceptNotes?.[concept.id];
-                    const monB = calculateConceptMonetaryValue(concept, valB);
-
-                    const diffMon = monB - monA;
-                    const contributions=[pointsA,pointsB].map(g=>g?.criteria.find(c=>c.conceptId===concept.id));
-
-                    return (
-                      <div key={concept.id} className="p-2 space-y-2 sm:p-4">
-                        {/* Row Header: Concept Title & Description */}
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 pb-1">
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-black text-foreground">
-                              {concept.name}
-                            </span>
-                            <span className="text-[9px] font-extrabold uppercase px-2 py-0.5 bg-muted text-muted-foreground rounded-md border border-border">
-                              {scoreModeNames[concept.scoreMode ?? "objective"]} · {concept.optional?"Extra":`Peso ${concept.weight}/10`}
-                            </span>
-                          </div>
-
-                          {concept.description && (
-                            <span className="text-[10px] text-muted-foreground font-semibold">
-                              {concept.description}
-                            </span>
-                          )}
-                        </div>
-
-                        {/* STRICT PARALLEL 2-COLUMN LAYOUT */}
-                        <div className="grid grid-cols-2 gap-2 sm:gap-3 text-xs">
-                          {/* Left Column: Position 1 Value */}
-                          <div
-                            className={`rounded-xl p-2 sm:p-3 border space-y-1 ${
-                              valA !== undefined && valA !== null && valA !== 0 && valA !== false
-                                ? "bg-muted/30 border-border"
-                                : "bg-muted/10 border-border/40 opacity-70"
-                            }`}
-                          >
-                            <div className="text-[9px] font-extrabold uppercase text-muted-foreground flex justify-between">
-                              <span>{selectedOfferA?.title}</span>
-                              <span className="font-semibold text-muted-foreground/80">Puesto #1</span>
-                            </div>
-
-                            <div className="flex justify-between items-center font-black text-foreground pt-0.5">
-                              <span className="text-muted-foreground font-semibold text-[11px]">Valor:</span>
-                              <span
-                                className={
-                                  valA !== undefined && valA !== null && valA !== 0 && valA !== false
-                                    ? "text-foreground"
-                                    : "text-muted-foreground/80 italic font-medium"
-                                }
-                              >
-                                {concept.scoreMode === "personal" ? "—" : concept.objectiveSource==="fuel" && typeof valA==="number" ? formatCurrency(valA) + "/año" : formatValue(concept, valA)}
-                              </span>
-                            </div>
-
-                            {concept.scoreMode && concept.scoreMode!=="objective" && <div>Opinión: {selectedOfferA?.personalScores?.[concept.id] ?? "—"} / 10</div>}
-                            {selectedOfferA && <div className="text-muted-foreground">Nota: {conceptScore(concept,selectedOfferA,fuel)?.toFixed(1) ?? (concept.optional?"No puntúa":"Pendiente")}</div>}
-                            {contributions[0]&&<div className="text-xs font-bold text-primary">Aporta: {contributions[0].isExtra ? "+"+pointsText(contributions[0].points)+" extra" : pointsText(contributions[0].points)+" / "+pointsText(contributions[0].maxPoints)+" pt"}</div>}
-
-                            {monA > 0 && concept.unit !== "EUR_YEAR" && (
-                              <div className="flex justify-between items-center font-bold text-emerald-600 dark:text-emerald-400 text-[11px]">
-                                <span>Aporte Percibido:</span>
-                                <span>+{formatCurrency(monA)}/año</span>
-                              </div>
-                            )}
-
-                            {noteA ? (
-                              <p className="text-[10px] font-normal text-muted-foreground italic bg-background/60 p-1.5 rounded-md border border-border/40 mt-1">
-                                "{noteA}"
-                              </p>
-                            ) : (
-                              <span className="text-[9px] text-muted-foreground/60 italic block pt-0.5">
-                                Sin nota de justificación
-                              </span>
-                            )}
-                          </div>
-
-                          {/* Right Column: Position 2 Value */}
-                          <div
-                            className={`rounded-xl p-2 sm:p-3 border space-y-1 ${
-                              valB !== undefined && valB !== null && valB !== 0 && valB !== false
-                                ? "bg-primary/5 border-primary/30"
-                                : "bg-muted/10 border-border/40 opacity-70"
-                            }`}
-                          >
-                            <div className="text-[9px] font-extrabold uppercase text-muted-foreground flex justify-between">
-                              <span>{selectedOfferB?.title}</span>
-                              <span className="font-semibold text-primary">Puesto #2</span>
-                            </div>
-
-                            <div className="flex justify-between items-center font-black text-foreground pt-0.5">
-                              <span className="text-muted-foreground font-semibold text-[11px]">Valor:</span>
-                              <span
-                                className={
-                                  valB !== undefined && valB !== null && valB !== 0 && valB !== false
-                                    ? "text-foreground"
-                                    : "text-muted-foreground/80 italic font-medium"
-                                }
-                              >
-                                {concept.scoreMode === "personal" ? "—" : concept.objectiveSource==="fuel" && typeof valB==="number" ? formatCurrency(valB) + "/año" : formatValue(concept, valB)}
-                              </span>
-                            </div>
-
-                            {concept.scoreMode && concept.scoreMode!=="objective" && <div>Opinión: {selectedOfferB?.personalScores?.[concept.id] ?? "—"} / 10</div>}
-                            {selectedOfferB && <div className="text-muted-foreground">Nota: {conceptScore(concept,selectedOfferB,fuel)?.toFixed(1) ?? (concept.optional?"No puntúa":"Pendiente")}</div>}
-                            {contributions[1]&&<div className="text-xs font-bold text-primary">Aporta: {contributions[1].isExtra ? "+"+pointsText(contributions[1].points)+" extra" : pointsText(contributions[1].points)+" / "+pointsText(contributions[1].maxPoints)+" pt"}</div>}
-
-                            {monB > 0 && concept.unit !== "EUR_YEAR" && (
-                              <div className="flex justify-between items-center font-bold text-emerald-600 dark:text-emerald-400 text-[11px]">
-                                <span>Aporte Percibido:</span>
-                                <span>+{formatCurrency(monB)}/año</span>
-                              </div>
-                            )}
-
-                            {noteB ? (
-                              <p className="text-[10px] font-normal text-muted-foreground italic bg-background/60 p-1.5 rounded-md border border-border/40 mt-1">
-                                "{noteB}"
-                              </p>
-                            ) : (
-                              <span className="text-[9px] text-muted-foreground/60 italic block pt-0.5">
-                                Sin nota de justificación
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Delta / Difference line below parallel cards */}
-                        {diffMon !== 0 && concept.unit !== "EUR_YEAR" && (
-                          <div className="text-right text-[11px] font-black pt-1">
-                            <span
-                              className={`px-2 py-0.5 rounded-md ${
-                                diffMon > 0
-                                  ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                                  : "bg-rose-500/15 text-rose-600 dark:text-rose-400"
-                              }`}
-                            >
-                              Diferencia en {concept.name}: {diffMon > 0 ? "+" : ""}{formatCurrency(diffMon)}/año a favor de {diffMon > 0 ? selectedOfferB?.title : selectedOfferA?.title}
-                            </span>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </Fold>
-            );
-            })}
-
-            {selectedOfferA&&selectedOfferB&&<Fold label="Coste de combustible">
-              <p className="mb-2 text-xs text-muted-foreground">Misma referencia para ambas: {fuelSummary(fuel)}</p>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                {[{offer:selectedOfferA,cost:commuteCostA},{offer:selectedOfferB,cost:commuteCostB}].map(({offer,cost},i)=><div key={i} className="min-w-0 rounded-lg border border-border bg-background p-2">
-                  <p className="break-words font-bold">{offer.title}</p>
-                  <p className="font-bold tabular-nums text-primary">{cost===undefined?"Pendiente":`${formatCurrency(cost)}/año`}</p>
-                  <p className="text-muted-foreground">{offer.workModality==="remoto"||offer.officeDaysPerWeek===0?"Sin desplazamiento":offer.commuteKmOneWay===undefined?"Faltan kilómetros":`${offer.commuteKmOneWay} km de ida`}</p>
-                </div>)}
-              </div>
-            </Fold>}
-          </div>
-        </div>
-      )}
+      {activeTab==="comparison"&&<OfferComparison offers={offers} results={evaluationResults}
+        groups={groups} concepts={concepts} fuel={fuel} formatValue={formatValue}
+        aId={offerIdA} bId={offerIdB} onA={setOfferIdA} onB={setOfferIdB}
+        onSwap={()=>{setOfferIdA(offerIdB);setOfferIdB(offerIdA);}}
+        onAdd={()=>handleOpenOfferModal()}/>}
 
       {/* ========================================================================= */}
       {/* OFFERS: compact cards with the score and details on demand */}
@@ -882,7 +585,7 @@ export function JobOfferEvaluatorModule() {
               </div>
               <div className="flex items-center gap-2 px-3 pb-2">
                 <button type="button" onClick={()=>handleOpenOfferModal(offer)} className={compactButton}>Editar</button>
-                <button type="button" onClick={()=>{setOfferIdB(offer.id);go("comparison");}} className={compactButton}>Comparar</button>
+                <button type="button" onClick={()=>{if(offer.id===offerIdA)setOfferIdA(offers.find(o=>o.id===offerIdB&&o.id!==offer.id)?.id??offers.find(o=>o.id!==offer.id)?.id??offer.id);setOfferIdB(offer.id);go("comparison");}} className={compactButton}>Comparar</button>
               </div>
               <Fold name="offer-cards" label="Desglose de la nota" inset>
                 <div className="space-y-1.5 pb-3 text-xs">
@@ -959,130 +662,32 @@ export function JobOfferEvaluatorModule() {
       {/* ========================================================================= */}
       {showOfferModal&&<Editor title={editingOffer?"Editar oferta":"Nueva oferta"} onClose={()=>setShowOfferModal(false)} footer={<><button type="button" onClick={()=>setShowOfferModal(false)} className={compactButton+" flex-1 sm:flex-none"}>Cancelar</button>
           <button type="button" onClick={handleSaveOffer} className={primaryButton+" flex-1 sm:flex-none"}>Guardar oferta</button></>}>
-            <Fold label="Datos básicos" name="offer-editor" defaultOpen>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label className="block font-black text-foreground uppercase mb-1">
-                  Título del Puesto *
+            {offerError&&<p role="alert" className="sticky -top-3 z-10 rounded-lg border border-rose-500/30 bg-card px-3 py-2 text-sm font-bold text-rose-700 dark:text-rose-400">{offerError}</p>}
+            <Fold label="Datos básicos" name="offer-editor" defaultOpen meta={offerTitle.trim()&&offerCompany.trim()?"Completo":"2 obligatorios"}>
+              <div className="grid gap-2 sm:grid-cols-2">
+                <label className="block min-w-0 space-y-1 text-xs font-bold">Título del puesto *
+                  <input aria-label="Título del puesto" className={inputStyle} placeholder="Ej. Product Owner" value={offerTitle} onChange={e=>{setOfferTitle(e.target.value);setOfferError("");}}/>
                 </label>
-                <input
-                  type="text"
-                  aria-label="Título del puesto"
-                  placeholder="Ej. Software Engineer"
-                  value={offerTitle}
-                  onChange={(e) => setOfferTitle(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-border bg-background font-bold text-foreground"
-                />
-              </div>
-
-              <div>
-                <label className="block font-black text-foreground uppercase mb-1">
-                  Empresa *
+                <label className="block min-w-0 space-y-1 text-xs font-bold">Empresa *
+                  <input aria-label="Empresa" className={inputStyle} placeholder="Ej. Empresa" value={offerCompany} onChange={e=>{setOfferCompany(e.target.value);setOfferError("");}}/>
                 </label>
-                <input
-                  type="text"
-                  aria-label="Empresa"
-                  placeholder="Ej. Tech Company"
-                  value={offerCompany}
-                  onChange={(e) => setOfferCompany(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-border bg-background font-bold text-foreground"
-                />
-              </div>
-
-              <div>
-                <label className="block font-black text-foreground uppercase mb-1">
-                  Ciudad / Sede
+                <label className="block min-w-0 space-y-1 text-xs font-bold">Ciudad o sede
+                  <input className={inputStyle} placeholder="Opcional" value={offerLocation} onChange={e=>setOfferLocation(e.target.value)}/>
                 </label>
-                <input
-                  type="text"
-                  placeholder="Ej. Madrid, Barcelona..."
-                  value={offerLocation}
-                  onChange={(e) => setOfferLocation(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-border bg-background font-bold text-foreground"
-                />
+                <label className="flex min-h-11 items-center gap-2 self-end rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs font-bold">
+                  <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={offerIsCurrent} onChange={e=>setOfferIsCurrent(e.target.checked)}/> Es mi puesto actual
+                </label>
               </div>
-
-            </div>
             </Fold>
-            <Fold label="Jornada y modalidad" name="offer-editor" meta={offerWorkModality==="hibrido"?offerOfficeDays+" días en oficina":offerWorkModality==="remoto"?"Remoto":"Presencial"}>
-            <div className="grid gap-3 sm:grid-cols-2 mb-3">
-              <div>
-                <label className="block font-black text-foreground uppercase mb-1">
-                  Modalidad de Trabajo *
-                </label>
-                <select
-                  value={offerWorkModality}
-                  onChange={(e) => handleModalityChange(e.target.value as WorkModality)}
-                  className="w-full px-3 py-2 rounded-xl border border-border bg-background font-bold text-foreground cursor-pointer"
-                >
-                  <option value="presencial">100% Presencial (5d oficina)</option>
-                  <option value="hibrido">Híbrido (Oficina + Teletrabajo)</option>
-                  <option value="remoto">100% Remoto (0d oficina)</option>
-                </select>
-              </div>
-
-              {/* Hybrid Days Selector */}
-              {offerWorkModality === "hibrido" && (
-                <div className="sm:col-span-2 bg-muted/30 p-3 rounded-xl border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <label className="block font-black text-foreground uppercase text-xs mb-0.5">
-                      Días de Oficina a la Semana:
-                    </label>
-                    <span className="text-[10px] text-muted-foreground font-semibold block">
-                      Determina los viajes presenciales y auto-calcula los días de teletrabajo.
-                    </span>
-                  </div>
-
-                  <select
-                    value={offerOfficeDays}
-                    onChange={(e) => handleOfficeDaysChange(Number(e.target.value))}
-                    className="px-3 py-1.5 rounded-xl border border-border bg-background font-black text-foreground cursor-pointer text-xs shrink-0"
-                  >
-                    <option value={1}>1 día oficina / 4 días teletrabajo</option>
-                    <option value={2}>2 días oficina / 3 días teletrabajo</option>
-                    <option value={3}>3 días oficina / 2 días teletrabajo</option>
-                    <option value={4}>4 días oficina / 1 día teletrabajo</option>
-                  </select>
-                </div>
-              )}
-
-              <div className="sm:col-span-2 flex items-center pt-2">
-                <label className="flex items-center gap-2 font-black text-emerald-600 dark:text-emerald-400 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={offerIsCurrent}
-                    onChange={(e) => setOfferIsCurrent(e.target.checked)}
-                    className="w-4 h-4 accent-emerald-600"
-                  />
-                  ¿Es tu puesto de trabajo actual? (Punto de partida)
-                </label>
-              </div>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="grid gap-1 font-bold">
-                Horas de trabajo al año
-                <input type="number" min={1} max={8760} step="any" placeholder="Opcional"
-                  className="w-full rounded-xl border border-border bg-background px-3 py-2"
-                  value={offerAnnualHours} onChange={(e) => setOfferAnnualHours(e.target.value)} />
-              </label>
-              <label className="grid gap-1 font-bold">
-                Días trabajados al año
-                <input type="number" min={1} max={366} placeholder="Opcional"
-                  className="w-full rounded-xl border border-border bg-background px-3 py-2"
-                  value={offerAnnualDays} onChange={(e) => setOfferAnnualDays(e.target.value)} />
-              </label>
-              <p className="text-[11px] text-muted-foreground sm:col-span-2">
-                Usa el calendario laboral del puesto. No incluyas vacaciones, festivos ni trayectos.
-              </p>
-            </div>
-
+            <Fold label="Modalidad y jornada" name="offer-editor" meta={offerWorkModality==="hibrido"?`${pointsText(draftRemote)} d en remoto`:offerWorkModality==="remoto"?"Remoto":"Presencial"}>
+              <WorkPatternFields modality={offerWorkModality} remote={draftRemote} onModality={handleModalityChange} onRemote={n=>setOfferOfficeDays(5-n)}
+                hours={offerAnnualHours} days={offerAnnualDays} onHours={v=>{setOfferAnnualHours(v);setOfferError("");}} onDays={v=>{setOfferAnnualDays(v);setOfferError("");}}/>
             </Fold>
             <Fold label="Desplazamiento en coche" name="offer-editor" meta={offerCommuteKm?offerCommuteKm+" km de ida":undefined}>
               <div className="space-y-2 rounded-xl border border-border bg-card p-2 sm:p-3">
                 <label className="block space-y-1">Distancia de ida (km)
                   <input aria-label="Distancia de ida (km)" className={inputStyle} type="number" step="any" min={0} value={offerCommuteKm}
-                    onChange={event=>setOfferCommuteKm(event.target.value)}/>
+                    onChange={event=>{setOfferCommuteKm(event.target.value);setOfferError("");}}/>
                 </label>
                 <p className="text-xs text-muted-foreground">Referencia de Configuración: {fuelSummary(fuel)}.</p>
                 <p className="text-sm font-bold text-primary">Combustible estimado: {liveCommuteCost===undefined?"pendiente de kilómetros":`${formatCurrency(liveCommuteCost)}/año`}</p>
@@ -1090,26 +695,33 @@ export function JobOfferEvaluatorModule() {
             </Fold>
             <p className="text-xs font-black text-muted-foreground uppercase tracking-wide pt-1">Evaluación por grupos</p>
               {groups.map((group) => {
-                const criteria = concepts.filter(c=>c.groupId===group.id);
-                if (!criteria.length) return null;
-                return <Fold key={group.id} label={group.name} name="offer-editor" meta={criteria.length}>
+                const criteria=concepts.filter(c=>c.groupId===group.id);
+                if(!criteria.length)return null;
+                const pending=criteria.filter(c=>{
+                  const mode=c.scoreMode??"objective";
+                  const needsDatum=mode==="objective"||(mode==="both"&&(c.personalWeight??50)<100);
+                  const needsOpinion=mode==="personal"||(mode==="both"&&(c.personalWeight??50)>0);
+                  return !c.optional&&((needsDatum&&(c.objectiveSource==="fuel"?liveCommuteCost===undefined:c.id==="c_telework"?false:offerValues[c.id]===undefined))||(needsOpinion&&offerPersonalScores[c.id]===undefined));
+                }).length;
+                return <Fold key={group.id} label={group.name} name="offer-editor" meta={pending?`${pending} sin dato`:undefined}>
 
-                  <div className="space-y-2 pt-2">{criteria.map(c=><div key={c.id} className="bg-card rounded-xl border border-border p-2 space-y-2 sm:p-3">
-                    <div><strong>{c.name}</strong>{c.optional&&<span className="ml-2 text-muted-foreground">Extra opcional</span>}</div>
+                  <div className="space-y-2">{criteria.map(c=><div key={c.id} className="space-y-2 rounded-xl border border-border bg-card p-2 sm:p-3">
+                    <div className="flex flex-wrap items-baseline gap-1.5"><strong>{c.name}</strong>{c.optional&&<span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">Extra opcional</span>}</div>
                     {c.description&&<p className="text-muted-foreground">{c.description}</p>}
                     <div className="grid gap-2 sm:grid-cols-2">
                       {c.scoreMode!=="personal"&&(c.objectiveSource==="fuel"?
-                        <p className="rounded-lg bg-muted p-2">Combustible: {liveCommuteCost===undefined?"Pendiente de kilómetros":formatCurrency(liveCommuteCost)+"/año"}</p>:
-                        <label className="block space-y-1"><span>{c.name} ({c.unit==="CUSTOM"?c.customUnit:unitNames[c.unit]})</span>
-                          {c.unit==="BOOLEAN"?<select className={inputStyle} value={offerValues[c.id]===undefined?"":String(!!offerValues[c.id])} onChange={e=>{
+                        <p className="rounded-lg bg-muted p-2 text-xs">Calculado en Desplazamiento: {liveCommuteCost===undefined?"pendiente de kilómetros":formatCurrency(liveCommuteCost)+"/año"}</p>:
+                        c.id==="c_telework"?<p className="rounded-lg bg-muted p-2 text-xs"><strong>{pointsText(draftRemote)} días/semana</strong> · de Modalidad y jornada</p>:
+                        <label className="block min-w-0 space-y-1 text-xs font-bold"><span>{c.unit==="BOOLEAN"?"Selecciona una respuesta":`Dato (${c.unit==="CUSTOM"?c.customUnit:unitNames[c.unit]})`}</span>
+                          {c.unit==="BOOLEAN"?<select aria-label={c.name} className={inputStyle} value={offerValues[c.id]===undefined?"":String(!!offerValues[c.id])} onChange={e=>{
                             const v=e.target.value;setOfferValues(previous=>{const next={...previous};if(v==="")delete next[c.id];else next[c.id]=v==="true";return next});
                           }}><option value="">Sin dato</option><option value="true">Sí</option><option value="false">No</option></select>:
-                          <input className={inputStyle} type="number" step="any" value={Number.isFinite(offerValues[c.id])?Number(offerValues[c.id]):""} onChange={e=>{
+                          <input aria-label={c.name} className={inputStyle} type="number" step="any" value={Number.isFinite(offerValues[c.id])?Number(offerValues[c.id]):""} onChange={e=>{
                             const v=e.target.value;setOfferValues(previous=>{const next={...previous};if(v==="")delete next[c.id];else next[c.id]=Number(v);return next});
                           }}/>}
                         </label>)}
-                      {c.scoreMode&&c.scoreMode!=="objective"&&<label className="block space-y-1"><span>{c.name}: mi valoración (0–10)</span>
-                        <input className={inputStyle} type="number" min={0} max={10} step="any" value={offerPersonalScores[c.id]??""} onChange={e=>{
+                      {c.scoreMode&&c.scoreMode!=="objective"&&<label className="block min-w-0 space-y-1 text-xs font-bold"><span>Mi valoración (0–10)</span>
+                        <input aria-label={`Mi valoración de ${c.name}`} className={inputStyle} type="number" min={0} max={10} step="any" value={offerPersonalScores[c.id]??""} onChange={e=>{
                           const v=e.target.value;setOfferPersonalScores(previous=>{const next={...previous};if(v==="")delete next[c.id];else if(Number(v)>=0&&Number(v)<=10)next[c.id]=Number(v);return next});
                         }}/>
                       </label>}

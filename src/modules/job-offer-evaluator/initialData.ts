@@ -1,3 +1,4 @@
+import {remoteDaysPerWeek} from "./decisionMetrics.ts";
 import type {
   ConceptGroup,
   Concept,
@@ -258,20 +259,7 @@ export const DEFAULT_OFFERS: JobOffer[] = [
 
 export function annualFuelCost(offer: JobOffer,fuel:FuelSettings=DEFAULT_FUEL_SETTINGS): number | undefined {
 
-  // Determine presencial office days per week
-  let presencialDaysPerWeek = 0;
-  if (offer.workModality === "remoto") {
-    presencialDaysPerWeek = 0;
-  } else if (offer.workModality === "presencial") {
-    presencialDaysPerWeek = 5;
-  } else if (offer.workModality === "hibrido") {
-    presencialDaysPerWeek = offer.officeDaysPerWeek !== undefined ? offer.officeDaysPerWeek : 3;
-  } else {
-    // Fallback based on c_telework
-    const teleworkDays = typeof offer.values["c_telework"] === "number" ? offer.values["c_telework"] : 0;
-    presencialDaysPerWeek = Math.max(0, 5 - teleworkDays);
-  }
-
+  const presencialDaysPerWeek=5-(remoteDaysPerWeek(offer)??0);
   if (presencialDaysPerWeek <= 0) return 0;
   const kmOneWay=offer.commuteKmOneWay;
   if(typeof kmOneWay!=="number"||!Number.isFinite(kmOneWay)||kmOneWay<0)return undefined;
@@ -379,7 +367,9 @@ export function scoreScale(concept: Concept): [number, number] {
 }
 
 export function objectiveValue(concept: Concept, offer: JobOffer,fuel:FuelSettings=DEFAULT_FUEL_SETTINGS): number | boolean | undefined {
-  return concept.objectiveSource==="fuel"?annualFuelCost(offer,fuel):offer.values[concept.id];
+  if(concept.objectiveSource==="fuel")return annualFuelCost(offer,fuel);
+  if(concept.id==="c_telework")return remoteDaysPerWeek(offer)??undefined;
+  return offer.values[concept.id];
 }
 
 export function conceptScore(concept: Concept, offer: JobOffer,fuel:FuelSettings=DEFAULT_FUEL_SETTINGS): number | null {
@@ -429,7 +419,7 @@ export function evaluateJobOffers(offers: JobOffer[], concepts: Concept[], group
     const groupResults:ConceptGroupResult[]=weights.map(({group,criteria,baseMax})=>{
       let groupMoney=0,groupBase=0,groupExtra=0,recorded=0;
       const contributions=criteria.map(({concept:c,maxPoints}):ConceptPoints=>{
-        if(c.objectiveSource!=="fuel"&&c.scoreMode!=="personal")groupMoney+=calculateConceptMonetaryValue(c,offer.values[c.id]);
+        if(c.objectiveSource!=="fuel"&&c.scoreMode!=="personal")groupMoney+=calculateConceptMonetaryValue(c,objectiveValue(c,offer,fuel));
         const score10=conceptScore(c,offer,fuel);
         let points:number|null=maxPoints===0?0:score10===null?null:score10/10*maxPoints;
         if(c.optional){
