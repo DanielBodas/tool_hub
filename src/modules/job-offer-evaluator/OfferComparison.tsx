@@ -1,11 +1,11 @@
 "use client";
 import {useState} from "react";
-import {ArrowLeftRight, BriefcaseBusiness, ChevronDown, ChevronUp, Gauge, List, Wallet} from "lucide-react";
+import {ArrowLeftRight, BriefcaseBusiness, ChevronDown, ChevronRight, ChevronUp, Gauge, List, Wallet} from "lucide-react";
 import {Editor, compactButton, primaryButton} from "./OfferLayout";
 import {ScoreLabel, pointsText} from "./PointsBreakdown";
 import {annualFuelCost, objectiveValue, fuelSummary, calculateConceptMonetaryValue, type FuelSettings} from "./initialData";
 import {getDecisionMetrics} from "./decisionMetrics";
-import type {Concept,ConceptGroup,EvaluationResult,JobOffer} from "./types";
+import type {Concept,ConceptGroup,ConceptGroupResult,EvaluationResult,JobOffer} from "./types";
 
 type Side={offer:JobOffer; result?:EvaluationResult};
 type Row={label:string;a:number|null;b:number|null;format:(v:number)=>string;delta?:(v:number)=>string;hint?:string};
@@ -64,7 +64,8 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
   const names:[string,string]=[a.title,b.title];
   const shortName=(i:number)=>a.company&&b.company&&a.company!==b.company?sides[i].offer.company:sides[i].offer.title;
   const listedGroups=groups.map(group=>({group,items:concepts.filter(c=>c.groupId===group.id)})).filter(({items})=>items.length>0);
-  const selected=listedGroups.find(({group})=>group.id===groupId)??listedGroups[0];
+  const selected=listedGroups.find(({group})=>group.id===groupId);
+  const closeGroup=()=>setGroupId("");
   const eurosYear=withUnit("€/año");
   const remoteFmt=withUnit("d/sem");
   const hoursFmt=withUnit("h/año");
@@ -136,18 +137,13 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
     </section>
 
     <section id="job-compare-score" aria-label="Desglose de puntuación" hidden={view!=="score"} className="space-y-2">
-      {view==="score"&&(!selected?<p className="rounded-xl border border-border bg-card p-3 text-sm text-muted-foreground">Aún no hay criterios para mostrar.</p>:<>
-        <div className="rounded-xl border border-border bg-card p-2">
-          <h2 className="px-1 text-xs font-bold text-muted-foreground">Puntuación por grupo</h2>
-          <div className="mt-1 flex flex-wrap gap-1" role="group" aria-label="Grupos de puntuación">
-            {listedGroups.map(({group})=><button type="button" key={group.id} aria-pressed={selected.group.id===group.id}
-              className={pill+" border border-border bg-muted/40 aria-pressed:border-primary/30"} onClick={()=>setGroupId(group.id)}>{group.name}</button>)}
-          </div>
-        </div>
-        <GroupBreakdown key={selected.group.id} group={selected.group} items={selected.items} sides={sides} fuel={fuel} formatValue={formatValue}/>
-      </>)}
+      {view==="score"&&<ScoreGroups groups={listedGroups.map(({group})=>group)} sides={sides} onOpen={setGroupId}/>}
     </section>
 
+    {view==="score"&&selected&&<Editor title={selected.group.name} aligned onClose={closeGroup}
+      footer={<button type="button" className={primaryButton+" col-span-2 sm:col-span-1 sm:col-start-2"} onClick={closeGroup}>Volver a puntuación</button>}>
+      <GroupBreakdown group={selected.group} items={selected.items} sides={sides} fuel={fuel} formatValue={formatValue}/>
+    </Editor>}
     {picker!==null&&<Editor title="Cambiar puesto" onClose={()=>setPicker(null)} footer={<button type="button" className={compactButton+" w-full sm:w-auto"} onClick={()=>setPicker(null)}>Cancelar</button>}>
       <div className="grid gap-1.5">
         {offers.map(offer=>{
@@ -165,16 +161,81 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
   </div>;
 }
 
+const groupScore=(side:Side,id:string)=>side.result?.groupResults.find(g=>g.groupId===id);
+const groupPending=(r?:ConceptGroupResult)=>!r||r.criteria.some(c=>!c.isExtra&&c.maxPoints>0&&c.points===null);
+function ScoreGroups({groups,sides,onOpen}:{groups:ConceptGroup[];sides:[Side,Side];onOpen:(id:string)=>void}){
+  if(!groups.length)return <p className="rounded-xl border border-border bg-card p-3 text-sm text-muted-foreground">Aún no hay criterios para mostrar.</p>;
+  const rows=groups.map(group=>{
+    const values=sides.map(side=>groupScore(side,group.id));
+    const maxMissing=values.some(groupPending);
+    const difference=maxMissing?null:Number(((values[1]?.basePoints??0)+(values[1]?.extraPoints??0)-(values[0]?.basePoints??0)-(values[0]?.extraPoints??0)).toFixed(1));
+    return {group,values,difference};
+  });
+  const biggest=complete(sides[0].result)&&complete(sides[1].result)
+    ?rows.filter(r=>r.difference!==null&&r.difference!==0).reduce<(typeof rows)[number]|null>((best,r)=>!best||Math.abs(r.difference??0)>Math.abs(best.difference??0)?r:best,null)
+    :null;
+  return <div className="overflow-hidden rounded-xl border border-border bg-card">
+    <div className="bg-muted/40 px-2.5 py-2 sm:px-3">
+      <h2 className="text-sm font-black">Puntos por grupo</h2>
+      <p className="text-xs text-muted-foreground">Toca un grupo para ver cómo se calculan sus puntos.</p>
+      <div className="mt-2 grid grid-cols-2 gap-3">
+        {sides.map(({offer},i)=><span key={offer.id} className="flex min-w-0 items-start gap-1.5 text-xs font-bold">
+          <span aria-hidden="true" className={`mt-1 size-2 shrink-0 rounded-full ${i?"bg-primary":"bg-muted-foreground/70"}`}/>
+          <span className="line-clamp-2 min-w-0 break-words leading-tight">{offer.title}</span>
+        </span>)}
+      </div>
+    </div>
+    <ul className="divide-y divide-border/70 border-t border-border/70">
+      {rows.map(({group,values,difference})=>{
+        const cap=values[0]?.baseMax??values[1]?.baseMax??0;
+        const extrasCap=values.find(Boolean)?.criteria.reduce((sum,c)=>sum+(c.isExtra?c.maxPoints:0),0)??0;
+        const extrasOnly=cap===0&&extrasCap>0;
+        return <li key={group.id}>
+          <button type="button" aria-haspopup="dialog" aria-label={`Ver detalle de ${group.name}`} onClick={()=>onOpen(group.id)}
+            className="block min-h-11 w-full space-y-1.5 px-2.5 py-2 text-left hover:bg-muted/50 sm:px-3">
+            <span className="flex items-center gap-1.5">
+              <strong className="min-w-0 flex-1 break-words text-sm">{group.name}</strong>
+              {biggest?.group.id===group.id&&<span className="rounded-md bg-primary/10 px-1 py-0.5 text-[10px] font-bold text-primary">Mayor diferencia</span>}
+              <ChevronRight className="shrink-0 text-muted-foreground" aria-hidden="true" size={16}/>
+            </span>
+            <span className="grid grid-cols-2 gap-3">
+              {values.map((result,i)=>{
+                const pending=groupPending(result);
+                const n=extrasOnly?result?.extraPoints??0:result?.basePoints??0;
+                const max=extrasOnly?extrasCap:cap;
+                const percent=max?Math.min(100,Math.max(0,n/max*100)):0;
+                const lead=difference!==null&&((i===0&&difference<0)||(i===1&&difference>0));
+                return <span key={i} className="block min-w-0 space-y-0.5">
+                  <span className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs tabular-nums">
+                    {max>0?<span><strong>{extrasOnly?"+":""}{pointsText(n)}</strong><span className="text-muted-foreground"> / {pointsText(max)} pt</span></span>:<span className="text-muted-foreground">Sin peso</span>}
+                    {!extrasOnly&&!!result?.extraPoints&&<span className="font-bold text-emerald-700 dark:text-emerald-400">+{pointsText(result.extraPoints)} extra</span>}
+                    {pending&&<span className="text-[11px] text-muted-foreground">Provisional</span>}
+                  </span>
+                  {max>0&&<span className="block h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                    <span className={`block h-full rounded-full ${i?"bg-primary":"bg-muted-foreground/65"} ${pending?"opacity-45":""}`} style={{width:`${percent}%`}} />
+                  </span>}
+                  {lead&&<span className="block text-[11px] font-bold text-primary">+{pointsText(Math.abs(difference))} pt de diferencia</span>}
+                </span>;
+              })}
+            </span>
+          </button>
+        </li>;
+      })}
+    </ul>
+    <p className="border-t border-border/70 px-2.5 py-1.5 text-[11px] text-muted-foreground">Las barras muestran la parte ganada del máximo de cada grupo. Los extras se indican aparte.</p>
+  </div>;
+}
+
 function GroupBreakdown({group,items,sides,fuel,formatValue}:{
   group:ConceptGroup;items:Concept[];sides:[Side,Side];fuel:FuelSettings;formatValue:(c:Concept,v:number|boolean|undefined)=>string;
 }){
-  const scores=sides.map(s=>s.result?.groupResults.find(g=>g.groupId===group.id));
+  const scores=sides.map(side=>groupScore(side,group.id));
   const max=scores[0]?.baseMax??scores[1]?.baseMax??0;
   return <div className="overflow-hidden rounded-xl border border-border bg-card">
-    <h3 className="px-2.5 pt-2 text-xs font-bold">{group.name} <span className="font-normal text-muted-foreground">{max>0?`· ${pointsText(max)} pt en la nota base`:"· Sin peso en la nota base"}</span></h3>
+    <h3 className="px-2.5 pt-2 text-xs font-bold">{max>0?`Reparte hasta ${pointsText(max)} pt en la nota base`:"Sin puntos base en este grupo"}</h3>
     <div className="grid grid-cols-2 gap-2 border-b border-border/70 px-2.5 pb-2 pt-1.5">
       {sides.map(({offer},i)=><div key={offer.id} className={`min-w-0 rounded-lg px-2 py-1 text-xs ${i?"bg-primary/10":"bg-muted/50"}`}>
-        <p className="truncate font-bold">{offer.title}</p>
+        <p className="line-clamp-2 break-words font-bold">{offer.title}</p>
         <p className="tabular-nums text-muted-foreground">{pointsText(scores[i]?.basePoints??null)} pt{scores[i]?.extraPoints?` · +${pointsText(scores[i]!.extraPoints)} extra`:""}</p>
       </div>)}
     </div>
@@ -191,9 +252,10 @@ function GroupBreakdown({group,items,sides,fuel,formatValue}:{
             return <div key={offer.id} className={`min-w-0 space-y-0.5 rounded-lg border p-1.5 text-xs ${i?"border-primary/20 bg-primary/5":"border-border bg-muted/40"}`}>
               <span className="sr-only">{offer.title}: </span>
               <strong className="break-words tabular-nums text-primary">{score?.isExtra?`+${pointsText(score.points)} / ${pointsText(score.maxPoints)} pt`:score?.points===null?"Pendiente":score?.maxPoints===0?"Sin peso":`${pointsText(score?.points??null)} / ${pointsText(score?.maxPoints??null)} pt`}</strong>
-              {c.scoreMode!=="personal"&&<p className="break-words font-bold">{c.objectiveSource==="fuel"&&typeof value==="number"?withUnit("€/año")(value):formatValue(c,value)}</p>}
+              {c.scoreMode!=="personal"&&<p className="break-words"><span className="text-muted-foreground">Dato: </span><strong>{c.objectiveSource==="fuel"&&typeof value==="number"?withUnit("€/año")(value):formatValue(c,value)}</strong></p>}
               {(c.scoreMode==="personal"||c.scoreMode==="both")&&<p className="break-words">Valoración: {pointsText(personal??null)}/10</p>}
               {amount!==0&&c.unit!=="EUR_YEAR"&&<p className="break-words text-muted-foreground">Valor: {withUnit("€/año")(amount)}</p>}
+              {score?.score10!=null&&c.scoreMode!=="personal"&&<p className="text-muted-foreground">Nota del concepto: {pointsText(score.score10)}/10</p>}
               {note&&<p className="break-words text-muted-foreground">{note}</p>}
             </div>;
           })}
