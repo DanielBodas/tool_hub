@@ -1,5 +1,7 @@
 "use client";
 import type { Concept, ScoreMode } from "./types";
+import { Fold } from "./OfferLayout";
+import { pointsText } from "./PointsBreakdown";
 import { scoreScale } from "./initialData";
 
 export const inputStyle = "w-full px-3 py-2 rounded-xl border border-border bg-background font-bold text-foreground";
@@ -11,7 +13,7 @@ export const scoreModeNames: Record<ScoreMode,string> = {
   objective:"Dato medible", personal:"Mi valoración", both:"Dato + valoración",
 };
 
-export function ScoringFields({concept, update, section}: {concept:Concept; update:(patch:Partial<Concept>)=>void;section:"data"|"points"}) {
+export function ScoringFields({concept, update, section, maxPoints}: {concept:Concept; update:(patch:Partial<Concept>)=>void;section:"data"|"points";maxPoints?:number}) {
   const mode=concept.scoreMode??"objective", fuel=concept.objectiveSource==="fuel", [zero,ten]=scoreScale(concept);
   const number=(label:string,value:number,onChange:(s:string)=>void,min?:number,max?:number)=>(
     <label className="space-y-1 block"><span>{label}</span>
@@ -21,7 +23,7 @@ export function ScoringFields({concept, update, section}: {concept:Concept; upda
   );
   if(section==="data")return <div className="space-y-3">
     <fieldset>
-      <legend className="font-black mb-1">¿Qué se evalúa?</legend>
+      <legend className="font-black mb-1">Qué se registra en cada oferta</legend>
       <div className="grid grid-cols-3 gap-1">
         {([{key:"objective",label:"Dato"},{key:"personal",label:"Opinión"},{key:"both",label:"Ambos"}] as const).map(({key,label})=>(
           <label key={key} className={`min-h-11 flex items-center justify-center gap-1 rounded-xl border p-1 text-[11px] sm:text-xs font-bold cursor-pointer ${mode===key?"bg-primary/10 border-primary/40 text-primary":"bg-background border-border"}`}>
@@ -46,10 +48,15 @@ export function ScoringFields({concept, update, section}: {concept:Concept; upda
         <input className={inputStyle} value={concept.customUnit??""} maxLength={24} placeholder="Ej. horas/mes" onChange={e=>update({customUnit:e.target.value})}/>
       </label>}
     </div>}
+    {mode!=="personal"&&!fuel&&concept.unit!=="EUR_YEAR"&&concept.unit!=="EUR_MONTH"&&<Fold label="Equivalencia en euros" meta="Opcional" nested>
+      <p className="mb-2 text-xs text-muted-foreground">Solo afecta al valor anual estimado, no a la puntuación.</p>
+      {number("Valor económico anual por unidad (€)",concept.monetaryEquivalencePerUnit??0,x=>update({monetaryEquivalencePerUnit:Number(x)}))}
+    </Fold>}
   </div>;
   return <div className="space-y-3">
-    <section className="rounded-xl border border-border bg-muted/30 p-3 space-y-2" aria-label="Peso y tipo de puntuación">
-      <label className="block font-bold">Cómo cuenta
+    <section className="rounded-xl border border-border bg-muted/50 p-3 space-y-2" aria-label="Aportación a la nota">
+      <h3 className="font-bold">Aportación a la nota</h3>
+      <label className="block space-y-1">Cómo cuenta
         <select className={inputStyle} value={concept.optional?"extra":"base"} onChange={e=>update({optional:e.target.value==="extra"})}>
           <option value="base">Nota base</option><option value="extra">Extra opcional</option>
         </select>
@@ -57,9 +64,12 @@ export function ScoringFields({concept, update, section}: {concept:Concept; upda
       {concept.optional
         ?<>{number("Máximo de puntos extra",concept.bonusPoints??3,x=>update({bonusPoints:Number(x)}),0,20)}
           <p className="text-xs text-muted-foreground">Si no existe o queda en blanco, suma 0. No quita peso a otros conceptos.</p></>
-        :number("Peso dentro del grupo (0–10)",concept.weight,x=>update({weight:Number(x)}),0,10)}
+        :<>
+          {number("Peso dentro del grupo (0–10)",concept.weight,x=>update({weight:Number(x)}),0,10)}
+          {maxPoints!==undefined&&<p className="text-xs text-muted-foreground">Con este peso puede aportar hasta <strong className="text-primary">{pointsText(maxPoints)} puntos</strong> a la nota base.</p>}
+        </>}
     </section>
-    {mode!=="personal"&&<section className="rounded-xl border border-border bg-card p-3 space-y-2" aria-label="Escala">
+    {mode!=="personal"&&<section className="rounded-xl border border-border bg-muted/50 p-3 space-y-2" aria-label="Escala del dato">
       <h3 className="font-bold">Escala del dato</h3>
       {fuel||concept.unit!=="BOOLEAN"?<div className="grid grid-cols-2 gap-2">
         {number("Dato = 0/10",zero,x=>update({scoreZero:x===""?undefined:Number(x)}))}
@@ -68,10 +78,11 @@ export function ScoringFields({concept, update, section}: {concept:Concept; upda
         <input type="checkbox" checked={!concept.isPositive} onChange={e=>update({isPositive:!e.target.checked,scoreZero:undefined,scoreTen:undefined})}/> «No» puntúa mejor
       </label>}
       <p className="text-xs text-muted-foreground">Si menos es mejor, pon el valor inferior en «Dato = 10/10».</p>
-      {mode==="both"&&number("Peso de mi valoración (%)",concept.personalWeight??50,x=>update({personalWeight:Number(x)}),0,100)}
     </section>}
-    {mode!=="personal"&&!fuel&&concept.unit!=="EUR_YEAR"&&concept.unit!=="EUR_MONTH"&&<section className="rounded-xl border border-border bg-card p-3" aria-label="Equivalencia en euros">
-      {number("Valor económico anual por unidad (€)",concept.monetaryEquivalencePerUnit??0,x=>update({monetaryEquivalencePerUnit:Number(x)}))}
+    {mode==="both"&&<section className="rounded-xl border border-border bg-muted/50 p-3 space-y-2" aria-label="Mezcla de dato y valoración">
+      <h3 className="font-bold">Dato frente a valoración personal</h3>
+      {number("Peso de mi valoración (%)",concept.personalWeight??50,x=>update({personalWeight:Number(x)}),0,100)}
+      <p className="text-xs text-muted-foreground">El otro {pointsText(100-(concept.personalWeight??50))} % lo aporta el dato.</p>
     </section>}
   </div>;
 }

@@ -1,18 +1,38 @@
 "use client";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { ChevronDown, X } from "lucide-react";
 
 export const compactButton = "inline-flex min-h-11 items-center justify-center rounded-xl border border-border bg-muted/50 px-3 text-xs font-bold text-foreground hover:bg-muted";
 export const primaryButton = "inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-3 text-xs font-black text-primary-foreground hover:bg-primary-hover";
 
-export function Fold({label, meta, name, children, defaultOpen=false,nested=false}:{label:string;meta?:ReactNode;name?:string;children:ReactNode;defaultOpen?:boolean;nested?:boolean}){
-  return <details name={name} open={defaultOpen||undefined} className={`group/fold min-w-0 overflow-hidden rounded-xl border border-border ${nested?"bg-muted/45":"bg-card"}`}>
-    <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm marker:hidden [&::-webkit-details-marker]:hidden">
-      <span className="min-w-0 flex-1 break-words font-bold text-foreground">{label}</span>
-      {meta&&<span className="shrink-0 text-[11px] font-semibold text-muted-foreground">{meta}</span>}
-      <ChevronDown aria-hidden="true" size={16} className="shrink-0 text-muted-foreground transition-transform group-open/fold:rotate-180"/>
-    </summary>
-    <div className={`min-w-0 border-t border-border/70 px-3 pb-3 pt-2 ${nested?"ml-3 border-l-2 border-l-primary/25":""}`}>{children}</div>
+type FoldProps = {
+  label:string; meta?:ReactNode; children:ReactNode; nested?:boolean; inset?:boolean;
+} & ({expanded:boolean; onToggle:()=>void; name?:never; defaultOpen?:never}
+    | {expanded?:never; onToggle?:never; name?:string; defaultOpen?:boolean});
+
+const foldHeader="flex min-h-12 w-full cursor-pointer list-none items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted/70 marker:hidden [&::-webkit-details-marker]:hidden group-open/fold:bg-primary/5 group-data-[expanded=true]/fold:bg-primary/5";
+const foldShell="group/fold min-w-0 overflow-hidden border-border open:border-primary/30 aria-expanded:border-primary/30";
+
+export function Fold({label,meta,name,children,defaultOpen,nested,inset,expanded,onToggle}:FoldProps){
+  const panelId=useId();
+  const heading=<>
+    <span className="min-w-0 flex-1 break-words font-bold text-foreground">{label}</span>
+    {meta!=null&&<span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-muted-foreground">{meta}</span>}
+    <ChevronDown aria-hidden="true" size={16} className="shrink-0 text-muted-foreground motion-safe:transition-transform group-open/fold:rotate-180 group-data-[expanded=true]/fold:rotate-180"/>
+  </>;
+  const body=<div className="min-w-0 border-t border-border/70 bg-muted/50 px-2 py-2 sm:px-3">
+    <div className="ml-1 min-w-0 border-l-2 border-primary/25 pl-2 sm:ml-2 sm:pl-3">{children}</div>
+  </div>;
+  const shell=foldShell+(inset?" rounded-b-xl border-t":" rounded-xl border")+(nested?" bg-background":" bg-card");
+  if(expanded!==undefined) return <div data-expanded={expanded} className={shell+" data-[expanded=true]:border-primary/30"}>
+    <button type="button" className={foldHeader+" aria-expanded:bg-primary/5"} aria-expanded={expanded} aria-controls={panelId} onClick={onToggle}>
+      <span className="contents">{heading}</span>
+    </button>
+    <div id={panelId} hidden={!expanded}>{expanded&&body}</div>
+  </div>;
+  return <details name={name} open={defaultOpen||undefined} className={shell}>
+    <summary className={foldHeader}>{heading}</summary>
+    {body}
   </details>;
 }
 

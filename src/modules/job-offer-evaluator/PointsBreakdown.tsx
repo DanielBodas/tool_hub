@@ -17,7 +17,7 @@ export function PointsBreakdown({result,offer,concepts,formatValue,formatCurrenc
   result:EvaluationResult;offer:JobOffer;concepts:Concept[];formatValue:(c:Concept,v:number|boolean|undefined)=>string;formatCurrency:(v:number)=>string;
 }){
   return <div className="space-y-1.5">
-    {result.groupResults.filter(g=>g.criteria.length>0).map(g=><Fold key={g.groupId} name={`points-${offer.id}`} label={g.groupName}
+    {result.groupResults.filter(g=>g.criteria.length>0).map(g=><Fold nested key={g.groupId} name={`points-${offer.id}`} label={g.groupName}
       meta={<>{pointsText(g.basePoints)} / {pointsText(g.baseMax)} pt{g.extraPoints>0?<span className="ml-1 text-emerald-700 dark:text-emerald-400">+{pointsText(g.extraPoints)}</span>:null}</>}>
       <ul className="divide-y divide-border">
         {g.criteria.map(item=>{
