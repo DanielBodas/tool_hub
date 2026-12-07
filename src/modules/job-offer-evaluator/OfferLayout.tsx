@@ -20,12 +20,27 @@ export function Editor({title, onClose, footer, children}:{title:string;onClose:
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(()=>{
     const dialog=ref.current;
-    dialog?.showModal();
-    return ()=>{if(dialog?.open)dialog.close();};
+    if(!dialog)return;
+    const viewport=window.visualViewport;
+    const fit=()=>{
+      dialog.style.setProperty("--offer-height",`${viewport?.height??window.innerHeight}px`);
+      dialog.style.setProperty("--offer-keyboard",`${Math.max(0,window.innerHeight-(viewport?.height??window.innerHeight)-(viewport?.offsetTop??0))}px`);
+    };
+    fit();
+    viewport?.addEventListener("resize",fit);
+    viewport?.addEventListener("scroll",fit);
+    window.addEventListener("resize",fit);
+    dialog.showModal();
+    return ()=>{
+      viewport?.removeEventListener("resize",fit);
+      viewport?.removeEventListener("scroll",fit);
+      window.removeEventListener("resize",fit);
+      if(dialog.open)dialog.close();
+    };
   },[]);
   return <dialog ref={ref} aria-labelledby="job-editor-title" onCancel={event=>{event.preventDefault();onClose();}}
-    className="m-0 inset-auto bottom-0 w-full max-w-none overflow-hidden rounded-t-2xl border border-border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/60 sm:inset-0 sm:m-auto sm:max-w-2xl sm:rounded-2xl">
-    <div className="flex max-h-[100dvh] min-w-0 flex-col sm:max-h-[90dvh]">
+    className="m-0 inset-auto bottom-[var(--offer-keyboard,0px)] w-full max-w-none max-h-none overflow-hidden rounded-t-2xl border border-border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/60 sm:inset-0 sm:m-auto sm:max-w-2xl sm:rounded-2xl">
+    <div className="flex max-h-[calc(var(--offer-height,100dvh)_-_2px)] min-w-0 flex-col sm:max-h-[90dvh]">
       <header className="flex shrink-0 items-center gap-2 border-b border-border bg-card px-3 py-2 sm:px-5">
         <h2 id="job-editor-title" className="flex-1 text-base font-black">{title}</h2>
         <button type="button" aria-label="Cerrar editor" onClick={onClose} className={compactButton}><X aria-hidden="true" size={17}/></button>
