@@ -1233,7 +1233,7 @@ export function JobOfferEvaluatorModule() {
       {/* ========================================================================= */}
       {/* MODAL: ADD / EDIT CONCEPT                                                */}
       {/* ========================================================================= */}
-      {showConceptModal&&<Editor key={conceptSection}
+      {showConceptModal&&<Editor key={conceptSection} aligned
         title={editingConcept?(conceptSection==="data"?"Editar concepto":"Editar puntuación"):(conceptSection==="data"?"Nuevo concepto":"Puntuación del nuevo concepto")}
         onClose={()=>setShowConceptModal(false)}
         footer={<>
@@ -1246,8 +1246,12 @@ export function JobOfferEvaluatorModule() {
         </>}>
         {!editingConcept&&<p className="text-xs font-bold text-primary">Paso {conceptSection==="data"?"1 de 2 · Concepto":"2 de 2 · Puntuación"}</p>}
         {conceptSection==="data"?<>
+          <div className="rounded-xl border border-primary/25 bg-primary/5 px-3 py-2">
+            <p className="font-bold">Qué quieres comparar</p>
+            <p className="text-xs text-muted-foreground">Aquí eliges lo que vas a rellenar en cada oferta.</p>
+          </div>
           <section aria-label="Identificación" className="space-y-2 rounded-xl border border-border bg-muted/50 p-3">
-            <h3 className="font-bold">Identificación</h3>
+            <h3 className="font-bold">1. Nombre y grupo</h3>
             <label className="block space-y-1">Nombre del concepto
               <input aria-label="Nombre del concepto" className={inputStyle} placeholder="Ej. Vacaciones" value={conceptName} onChange={e=>setConceptName(e.target.value)}/>
             </label>

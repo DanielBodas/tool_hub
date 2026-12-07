@@ -36,7 +36,7 @@ export function Fold({label,meta,name,children,defaultOpen,nested,inset,expanded
   </details>;
 }
 
-export function Editor({title, onClose, footer, children}:{title:string;onClose:()=>void;footer:ReactNode;children:ReactNode}){
+export function Editor({title, onClose, footer, children, aligned=false}:{title:string;onClose:()=>void;footer:ReactNode;children:ReactNode;aligned?:boolean}){
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(()=>{
     const dialog=ref.current;
@@ -60,15 +60,15 @@ export function Editor({title, onClose, footer, children}:{title:string;onClose:
   },[]);
   return <dialog ref={ref} aria-labelledby="job-editor-title" onCancel={event=>{event.preventDefault();onClose();}}
     className="m-0 inset-auto bottom-[var(--offer-keyboard,0px)] w-full max-w-none max-h-none overflow-hidden rounded-t-2xl border border-border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/60 sm:inset-0 sm:m-auto sm:max-w-2xl sm:rounded-2xl">
-    <div className="flex max-h-[calc(var(--offer-height,100dvh)_-_2px)] min-w-0 flex-col sm:max-h-[90dvh]">
+    <div className={`flex min-w-0 flex-col ${aligned?"h-[min(42rem,calc(var(--offer-height,100dvh)_-_18px))] sm:h-[min(42rem,90dvh)]":"max-h-[calc(var(--offer-height,100dvh)_-_2px)] sm:max-h-[90dvh]"}`}>
       <header className="flex shrink-0 items-center gap-2 border-b border-border bg-card px-3 py-2 sm:px-5">
         <h2 id="job-editor-title" className="flex-1 text-base font-black">{title}</h2>
         <button type="button" aria-label="Cerrar editor" onClick={onClose} className={compactButton}><X aria-hidden="true" size={17}/></button>
       </header>
-      <div className="min-h-0 overflow-y-auto overscroll-contain space-y-3 px-3 py-3 text-sm sm:px-5 [&_input:not([type=checkbox]):not([type=range])]:min-h-11 [&_input:not([type=checkbox]):not([type=range])]:text-base [&_select]:min-h-11 [&_select]:text-base [&_textarea]:text-base">
+      <div className={`min-h-0 overflow-y-auto overscroll-contain space-y-3 px-3 py-3 text-sm sm:px-5 [&_input:not([type=checkbox]):not([type=range]):not([type=radio])]:min-h-11 [&_input:not([type=checkbox]):not([type=range]):not([type=radio])]:text-base [&_select]:min-h-11 [&_select]:text-base [&_textarea]:text-base ${aligned?"flex-1":""}`}>
         {children}
       </div>
-      <footer className="flex shrink-0 gap-2 border-t border-border bg-card px-3 pt-2 pb-[max(0.65rem,env(safe-area-inset-bottom))] sm:justify-end sm:px-5">
+      <footer className={`shrink-0 gap-2 border-t border-border bg-card px-3 pt-2 pb-[max(0.65rem,env(safe-area-inset-bottom))] sm:px-5 ${aligned?"grid grid-cols-2 sm:grid-cols-[repeat(2,10rem)] sm:justify-end":"flex sm:justify-end"}`}>
         {footer}
       </footer>
     </div>

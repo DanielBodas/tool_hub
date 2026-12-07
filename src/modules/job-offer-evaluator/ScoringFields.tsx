@@ -1,4 +1,6 @@
 "use client";
+import {useId} from "react";
+import {Hash, Heart, Layers, Gauge, Gift, ArrowRight} from "lucide-react";
 import type { Concept, ScoreMode } from "./types";
 import { Fold } from "./OfferLayout";
 import { pointsText } from "./PointsBreakdown";
@@ -13,76 +15,147 @@ export const scoreModeNames: Record<ScoreMode,string> = {
   objective:"Dato medible", personal:"Mi valoración", both:"Dato + valoración",
 };
 
+const sectionStyle="space-y-2 rounded-xl border border-border bg-muted/50 p-3";
+const choiceStyle="flex min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-border bg-background px-1.5 py-2 text-center has-checked:border-primary/45 has-checked:bg-primary/10 has-checked:text-primary has-focus-visible:ring-2 has-focus-visible:ring-primary";
+const examples: Record<Concept["unit"],string>={
+  EUR_YEAR:"600 €/año",EUR_MONTH:"100 €/mes",DAYS_YEAR:"30 días/año",DAYS_WEEK:"2 días/sem.",
+  MINUTES_DAY:"35 min/día",SCORE_10:"7 puntos",BOOLEAN:"Sí",CUSTOM:"10",
+};
+const percentages=(n:number)=>Math.max(0,Math.min(100,n));
+
+function SliderField({label,value,max,onChange,unit=""}:{
+  label:string;value:number;max:number;onChange:(n:number)=>void;unit?:string;
+}){
+  const id=useId();
+  return <div>
+    <div className="flex items-center justify-between gap-2">
+      <label htmlFor={id} className="min-w-0 font-semibold">{label}</label>
+      <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+        <input id={id} className="w-16 rounded-lg border border-border bg-background px-1 text-center font-bold tabular-nums text-foreground"
+          type="number" step="any" min={0} max={max} value={value}
+          onChange={e=>{const n=Number(e.target.value);if(Number.isFinite(n))onChange(Math.max(0,Math.min(max,n)));}}/>
+        {unit}
+      </span>
+    </div>
+    <input type="range" min={0} max={max} step={0.1} value={value} aria-label={`Ajustar ${label.toLocaleLowerCase("es")}`}
+      className="block h-11 w-full cursor-pointer accent-primary" onChange={e=>onChange(Number(e.target.value))}/>
+  </div>;
+}
+
 export function ScoringFields({concept, update, section, maxPoints}: {concept:Concept; update:(patch:Partial<Concept>)=>void;section:"data"|"points";maxPoints?:number}) {
   const mode=concept.scoreMode??"objective", fuel=concept.objectiveSource==="fuel", [zero,ten]=scoreScale(concept);
-  const number=(label:string,value:number,onChange:(s:string)=>void,min?:number,max?:number)=>(
-    <label className="space-y-1 block"><span>{label}</span>
-      <input className={inputStyle} type="number" step="any" min={min} max={max} value={value}
-        onChange={e=>onChange(e.target.value)}/>
-    </label>
-  );
+  const unit=fuel?"€/año":concept.unit==="CUSTOM"?(concept.customUnit?.trim()||"unidades"):unitNames[concept.unit];
+  const example=fuel?"400 €/año":concept.unit==="CUSTOM"?`10 ${unit}`:examples[concept.unit];
+  const binary=!fuel&&concept.unit==="BOOLEAN";
+  const personalShare=percentages(concept.personalWeight??50);
+
   if(section==="data")return <div className="space-y-3">
     <fieldset>
-      <legend className="font-black mb-1">Qué se registra en cada oferta</legend>
-      <div className="grid grid-cols-3 gap-1">
-        {([{key:"objective",label:"Dato"},{key:"personal",label:"Opinión"},{key:"both",label:"Ambos"}] as const).map(({key,label})=>(
-          <label key={key} className={`min-h-11 flex items-center justify-center gap-1 rounded-xl border p-1 text-[11px] sm:text-xs font-bold cursor-pointer ${mode===key?"bg-primary/10 border-primary/40 text-primary":"bg-background border-border"}`}>
-            <input className="size-3 accent-primary" type="radio" name="score-mode" value={key} checked={mode===key} onChange={()=>update({scoreMode:key})}/>{label}
+      <legend className="mb-2 font-bold">2. Qué vas a rellenar</legend>
+      <div className="grid grid-cols-3 gap-1.5">
+        {([{key:"objective",label:"Dato",Icon:Hash},{key:"personal",label:"Valoración",Icon:Heart},{key:"both",label:"Ambos",Icon:Layers}] as const).map(({key,label,Icon})=>(
+          <label key={key} className={choiceStyle}>
+            <input className="sr-only" type="radio" name="score-mode" value={key} checked={mode===key} onChange={()=>update({scoreMode:key})}/>
+            <Icon aria-hidden="true" size={17}/><span className="text-xs font-bold">{label}</span>
           </label>
         ))}
       </div>
-      <p className="text-xs text-muted-foreground mt-1.5">{mode==="personal"?"Das una nota de 0 a 10 por oferta.":mode==="objective"?"Introduces un dato medible por oferta.":"Introduces un dato y tu nota de 0 a 10."}</p>
     </fieldset>
     {mode!=="personal"&&<div className="grid gap-2 sm:grid-cols-2">
-      <label className="block space-y-1"><span>Origen del dato</span>
+      <label className="block min-w-0 space-y-1"><span>Cómo se obtiene</span>
         <select className={inputStyle} value={fuel?"fuel":"value"} onChange={e=>update({objectiveSource:e.target.value as "fuel"|"value",scoreZero:undefined,scoreTen:undefined})}>
-          <option value="value">Se rellena en la ficha</option><option value="fuel">Combustible del desplazamiento (€/año)</option>
+          <option value="value">Lo escribo en la oferta</option><option value="fuel">Combustible calculado</option>
         </select>
       </label>
-      {!fuel&&<label className="block space-y-1"><span>Unidad</span>
+      {!fuel&&<label className="block min-w-0 space-y-1"><span>Unidad</span>
         <select className={inputStyle} value={concept.unit} onChange={e=>update({unit:e.target.value as Concept["unit"],scoreZero:undefined,scoreTen:undefined})}>
           {Object.entries(unitNames).map(([v,n])=><option key={v} value={v}>{n}</option>)}
         </select>
       </label>}
-      {!fuel&&concept.unit==="CUSTOM"&&<label className="block space-y-1"><span>Nombre de la unidad</span>
+      {!fuel&&concept.unit==="CUSTOM"&&<label className="block min-w-0 space-y-1"><span>Nombre de la unidad</span>
         <input className={inputStyle} value={concept.customUnit??""} maxLength={24} placeholder="Ej. horas/mes" onChange={e=>update({customUnit:e.target.value})}/>
       </label>}
     </div>}
+    <div className="rounded-lg border border-primary/20 bg-primary/5 px-2.5 py-2" aria-label="Ejemplo de ficha">
+      <p className="text-xs font-bold text-muted-foreground">Así aparecerá en una oferta · ejemplo</p>
+      <div className="mt-1 flex flex-wrap gap-1.5">
+        {mode!=="personal"&&<span className="min-w-0 break-words rounded-md bg-background px-2 py-1 text-xs">{fuel?"Calculado":"Dato"} <strong>{example}</strong></span>}
+        {mode!=="objective"&&<span className="rounded-md bg-background px-2 py-1 text-xs">Mi valoración <strong>8/10</strong></span>}
+      </div>
+    </div>
     {mode!=="personal"&&!fuel&&concept.unit!=="EUR_YEAR"&&concept.unit!=="EUR_MONTH"&&<Fold label="Equivalencia en euros" meta="Opcional" nested>
       <p className="mb-2 text-xs text-muted-foreground">Solo afecta al valor anual estimado, no a la puntuación.</p>
-      {number("Valor económico anual por unidad (€)",concept.monetaryEquivalencePerUnit??0,x=>update({monetaryEquivalencePerUnit:Number(x)}))}
+      <label className="block space-y-1">Valor económico anual por unidad (€)
+        <input className={inputStyle} type="number" step="any" value={concept.monetaryEquivalencePerUnit??0}
+          onChange={e=>update({monetaryEquivalencePerUnit:Number(e.target.value)})}/>
+      </label>
     </Fold>}
   </div>;
+
+  const ceiling=concept.optional?(concept.bonusPoints??3):(maxPoints??0);
   return <div className="space-y-3">
-    <section className="rounded-xl border border-border bg-muted/50 p-3 space-y-2" aria-label="Aportación a la nota">
-      <h3 className="font-bold">Aportación a la nota</h3>
-      <label className="block space-y-1">Cómo cuenta
-        <select className={inputStyle} value={concept.optional?"extra":"base"} onChange={e=>update({optional:e.target.value==="extra"})}>
-          <option value="base">Nota base</option><option value="extra">Extra opcional</option>
-        </select>
-      </label>
+    <section className={sectionStyle} aria-label="Aportación a la nota">
+      <fieldset>
+        <legend className="mb-2 font-bold">1. Cómo cuenta</legend>
+        <div className="grid grid-cols-2 gap-1.5">
+          {([{extra:false,label:"Nota base",hint:"Tiene peso en el grupo",Icon:Gauge},{extra:true,label:"Extra opcional",hint:"Solo suma si existe",Icon:Gift}] as const).map(({extra,label,hint,Icon})=>(
+            <label key={label} className={choiceStyle}>
+              <input className="sr-only" type="radio" name="score-kind" checked={!!concept.optional===extra} onChange={()=>update({optional:extra})}/>
+              <Icon size={16} aria-hidden="true"/>
+              <span className="text-xs font-bold">{label}</span><span className="text-[11px] leading-tight text-muted-foreground">{hint}</span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
       {concept.optional
-        ?<>{number("Máximo de puntos extra",concept.bonusPoints??3,x=>update({bonusPoints:Number(x)}),0,20)}
-          <p className="text-xs text-muted-foreground">Si no existe o queda en blanco, suma 0. No quita peso a otros conceptos.</p></>
-        :<>
-          {number("Peso dentro del grupo (0–10)",concept.weight,x=>update({weight:Number(x)}),0,10)}
-          {maxPoints!==undefined&&<p className="text-xs text-muted-foreground">Con este peso puede aportar hasta <strong className="text-primary">{pointsText(maxPoints)} puntos</strong> a la nota base.</p>}
-        </>}
+        ?<SliderField label="Máximo de puntos extra" value={concept.bonusPoints??3} max={20} unit="pt" onChange={bonusPoints=>update({bonusPoints})}/>
+        :<SliderField label="Peso dentro del grupo" value={concept.weight} max={10} unit="/ 10" onChange={weight=>update({weight})}/>}
+      <p className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 rounded-lg bg-primary/10 px-2.5 py-1.5 text-xs">
+        <span>{concept.optional?"Tope de puntos extra":"Tope de puntos en la nota base"}</span>
+        <strong className="text-sm tabular-nums text-primary">{concept.optional?"+":""}{pointsText(ceiling)} pt</strong>
+      </p>
     </section>
-    {mode!=="personal"&&<section className="rounded-xl border border-border bg-muted/50 p-3 space-y-2" aria-label="Escala del dato">
-      <h3 className="font-bold">Escala del dato</h3>
-      {fuel||concept.unit!=="BOOLEAN"?<div className="grid grid-cols-2 gap-2">
-        {number("Dato = 0/10",zero,x=>update({scoreZero:x===""?undefined:Number(x)}))}
-        {number("Dato = 10/10",ten,x=>update({scoreTen:x===""?undefined:Number(x)}))}
-      </div>:<label className="flex items-center gap-2">
-        <input type="checkbox" checked={!concept.isPositive} onChange={e=>update({isPositive:!e.target.checked,scoreZero:undefined,scoreTen:undefined})}/> «No» puntúa mejor
-      </label>}
-      <p className="text-xs text-muted-foreground">Si menos es mejor, pon el valor inferior en «Dato = 10/10».</p>
-    </section>}
-    {mode==="both"&&<section className="rounded-xl border border-border bg-muted/50 p-3 space-y-2" aria-label="Mezcla de dato y valoración">
-      <h3 className="font-bold">Dato frente a valoración personal</h3>
-      {number("Peso de mi valoración (%)",concept.personalWeight??50,x=>update({personalWeight:Number(x)}),0,100)}
-      <p className="text-xs text-muted-foreground">El otro {pointsText(100-(concept.personalWeight??50))} % lo aporta el dato.</p>
+    <section className={sectionStyle} aria-label="Cómo se convierte a una nota">
+      <h3 className="font-bold">2. Cómo se convierte a una nota</h3>
+      {mode==="personal"?<p className="text-xs text-muted-foreground">Usa directamente tu valoración de cada oferta, de 0 a 10. Un 8/10 aporta el 80 % del máximo ({pointsText(ceiling*0.8)} pt).</p>
+      :binary?<div className="space-y-2">
+        <label className="block space-y-1">Respuesta que vale 10/10
+          <select className={inputStyle} value={concept.isPositive?"yes":"no"} onChange={e=>update({isPositive:e.target.value==="yes",scoreZero:undefined,scoreTen:undefined})}>
+            <option value="yes">Sí</option><option value="no">No</option>
+          </select>
+        </label>
+        <p className="text-xs text-muted-foreground">La otra respuesta vale 0/10.</p>
+      </div>:<>
+        <p className="text-xs text-muted-foreground">Marca qué dato equivale a 0 y cuál a 10. Entre ambos, la nota se ajusta proporcionalmente.</p>
+        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+          {([{note:"0/10",value:zero,key:"scoreZero"},{note:"10/10",value:ten,key:"scoreTen"}] as const).map(({note,value,key},i)=>(
+            <div className="contents" key={key}>
+              {i===1&&<ArrowRight className="mt-4 shrink-0 text-muted-foreground" aria-hidden="true" size={15}/>}
+              <label className="block min-w-0 space-y-1">
+                <span className="block text-xs font-bold text-primary">{note}</span>
+                <input aria-label={`Dato que equivale a ${note}`} className={inputStyle} type="number" step="any" value={concept[key]??value}
+                  onChange={e=>update({[key]:e.target.value===""?undefined:Number(e.target.value)})}/>
+              </label>
+            </div>
+          ))}
+        </div>
+        <div className="h-1.5 rounded-full bg-linear-to-r from-primary/20 to-primary" aria-hidden="true"/>
+        {zero!==ten&&<p className="break-words text-xs text-muted-foreground">
+          Ejemplo: <strong className="text-foreground">{pointsText(zero/2+ten/2)} {unit}</strong> ≈ <strong className="text-foreground">5/10</strong>{mode==="both"?" en el dato":""}.
+          {ten<zero?" Aquí menos puntúa mejor.":""}
+        </p>}
+      </>}
+    </section>
+    {mode==="both"&&<section className={sectionStyle} aria-label="Mezcla de dato y valoración">
+      <h3 className="font-bold">3. Dato frente a valoración</h3>
+      <SliderField label="Peso de mi valoración" value={personalShare} max={100} unit="%" onChange={personalWeight=>update({personalWeight})}/>
+      <div className="flex h-2 overflow-hidden rounded-full bg-primary/25" aria-hidden="true">
+        <div className="ml-auto bg-primary" style={{width:`${personalShare}%`}}/>
+      </div>
+      <div className="flex flex-wrap justify-between gap-1 text-xs font-bold">
+        <span className="text-muted-foreground">Dato {pointsText(100-personalShare)} %</span>
+        <span className="text-primary">Valoración {pointsText(personalShare)} %</span>
+      </div>
     </section>}
   </div>;
 }
