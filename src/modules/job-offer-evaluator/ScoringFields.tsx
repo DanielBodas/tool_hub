@@ -7,10 +7,15 @@ import { pointsText } from "./PointsBreakdown";
 import { conceptSource, routeSourceUnit, scoreScale } from "./initialData";
 
 export const inputStyle = "w-full px-3 py-2 rounded-xl border border-border bg-background font-bold text-foreground";
-export const unitNames: Record<Concept["unit"], string> = {
+const unitNames: Record<Concept["unit"], string> = {
   EUR_YEAR:"€/año", EUR_MONTH:"€/mes", DAYS_YEAR:"días/año", DAYS_WEEK:"días/semana",
   MINUTES_DAY:"min/día", KM:"km de ida", SCORE_10:"puntos", BOOLEAN:"Sí / No", CUSTOM:"Unidad propia",
 };
+export function conceptUnitText(concept:Concept):string|undefined {
+  const source=conceptSource(concept);
+  if(source!=="value")return unitNames[routeSourceUnit[source]];
+  return concept.unit==="CUSTOM"?concept.customUnit?.trim()||undefined:unitNames[concept.unit];
+}
 export const scoreModeNames: Record<ScoreMode,string> = {
   objective:"Dato medible", personal:"Mi valoración", both:"Dato + valoración",
 };
@@ -44,8 +49,8 @@ function SliderField({label,value,max,onChange,unit=""}:{
 
 export function ScoringFields({concept, update, section, maxPoints}: {concept:Concept; update:(patch:Partial<Concept>)=>void;section:"data"|"points";maxPoints?:number}) {
   const mode=concept.scoreMode??"objective", source=conceptSource(concept), linked=source!=="value", [zero,ten]=scoreScale(concept);
-  const unit=linked?unitNames[routeSourceUnit[source]]:concept.unit==="CUSTOM"?(concept.customUnit?.trim()||"unidades"):unitNames[concept.unit];
-  const example=source==="fuel"?"400 €/año":source==="commute_time"?"120 min/día":source==="commute_distance"?"12 km de ida":concept.unit==="CUSTOM"?`10 ${unit}`:examples[concept.unit];
+  const unit=conceptUnitText(concept)??"unidades";
+  const example=source==="fuel"?"400 €/año":source==="commute_time"?"120 min/día":source==="commute_distance"?"12 km de ida":concept.unit==="CUSTOM"?`10 ${unit}`:(examples[concept.unit]??`10 ${unit}`);
   const binary=!linked&&concept.unit==="BOOLEAN";
   const builtInTime=concept.id==="c_commute"&&source==="commute_time";
   const personalShare=percentages(concept.personalWeight??50);

@@ -88,9 +88,6 @@ export interface ConceptPoints {
 export interface ConceptGroupResult {
   groupId: string;
   groupName: string;
-  color: string;
-  totalMonetaryValue: number;
-  score100: number | null;
   basePoints: number;
   baseMax: number;
   extraPoints: number;
@@ -99,19 +96,12 @@ export interface ConceptGroupResult {
 
 export interface EvaluationResult {
   offerId: string;
-  offerTitle: string;
-  company: string;
-  isCurrent: boolean;
-  status: OfferStatus;
   totalMonetaryValue: number;
-  compositeScore: number | null; // Base points out of 100
+  compositeScore: number | null;
   extraPoints: number;
   finalScore: number | null;
-  missingRequired: number;
   missingOptional: number;
-  deltaMonetaryVsCurrent: number;
-  deltaPercentVsCurrent: number;
-  deltaScoreVsCurrent: number | null;
+  missingRequired: number;
   groupResults: ConceptGroupResult[];
   rank: number | null;
 }

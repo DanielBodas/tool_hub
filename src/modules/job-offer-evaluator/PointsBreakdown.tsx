@@ -28,7 +28,7 @@ export function PointsBreakdown({result,offer,concepts,fuel,formatValue,formatCu
             <div className="flex items-start justify-between gap-2">
               <strong className="min-w-0 break-words">{c.name}</strong>
               <span className="shrink-0 font-bold text-primary">
-                {item.isExtra? `+${pointsText(item.points)} extra`:item.maxPoints===0?"Sin peso":`${pointsText(item.points)} / ${pointsText(item.maxPoints)} pt`}
+                {item.maxPoints===0?"Sin peso":item.isExtra?`+${pointsText(item.points)} extra`:`${pointsText(item.points)} / ${pointsText(item.maxPoints)} pt`}
               </span>
             </div>
             <p className="text-muted-foreground">
@@ -38,8 +38,8 @@ export function PointsBreakdown({result,offer,concepts,fuel,formatValue,formatCu
               {c.scoreMode==="both"?" · ":""}
               {c.scoreMode && c.scoreMode!=="objective"?`Opinión: ${pointsText(personal??null)}/10`:""}
             </p>
-            <p className="text-muted-foreground">{item.score10===null
-              ?item.isExtra?"Sin dato · no penaliza":item.maxPoints===0?"No cuenta en la nota":"Pendiente"
+            <p className="text-muted-foreground">{item.maxPoints===0?"No cuenta en la nota":item.score10===null
+              ?item.isExtra?"Sin dato · no penaliza":"Pendiente"
               :`Nota del concepto: ${pointsText(item.score10)}/10${item.isExtra?` · máximo +${pointsText(item.maxPoints)} pt`:""}`}</p>
             {offer.conceptNotes?.[c.id]&&<p className="break-words text-muted-foreground">{offer.conceptNotes[c.id]}</p>}
           </li>;

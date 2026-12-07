@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { getDecisionMetrics } from "../src/modules/job-offer-evaluator/decisionMetrics.ts";
-import { calculateConceptNormalizedScore, calculateCommuteAnnualExpense, DEFAULT_CONCEPTS } from "../src/modules/job-offer-evaluator/initialData.ts";
+import { conceptScore, calculateCommuteAnnualExpense, DEFAULT_CONCEPTS } from "../src/modules/job-offer-evaluator/initialData.ts";
 
 const offer = {
   id: "sample", title: "Puesto de ejemplo", company: "Empresa de prueba", location: "",
@@ -34,7 +34,7 @@ test("Distinguishes unknown values, zero bonus and fully remote", () => {
 
 test("A longer commute cannot improve the default commute score", () => {
   const commute = DEFAULT_CONCEPTS.find((c) => c.id === "c_commute");
-  assert.equal(calculateConceptNormalizedScore(commute, 0), 10);
-  assert.equal(calculateConceptNormalizedScore(commute, 30), 5);
-  assert.equal(calculateConceptNormalizedScore(commute, 75), 0);
+  assert.equal(conceptScore(commute,{...offer,commuteMinutesRoundTrip:0}), 10);
+  assert.equal(conceptScore(commute,{...offer,commuteMinutesRoundTrip:45}), 5);
+  assert.equal(conceptScore(commute,{...offer,commuteMinutesRoundTrip:120}), 0);
 });

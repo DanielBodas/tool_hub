@@ -3,22 +3,22 @@ import { useEffect, useId, useRef, type ReactNode } from "react";
 import { ChevronDown, X } from "lucide-react";
 
 export const compactButton = "inline-flex min-h-11 items-center justify-center rounded-xl border border-border bg-muted/50 px-3 text-xs font-bold text-foreground hover:bg-muted";
-export const primaryButton = "inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-3 text-xs font-black text-primary-foreground hover:bg-primary-hover";
+export const primaryButton = "inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-3 text-xs font-black text-primary-foreground hover:bg-primary/90 dark:bg-blue-600 dark:hover:bg-blue-700";
 
 type FoldProps = {
   label:string; meta?:ReactNode; children:ReactNode; nested?:boolean; inset?:boolean;
 } & ({expanded:boolean; onToggle:()=>void; name?:never; defaultOpen?:never}
     | {expanded?:never; onToggle?:never; name?:string; defaultOpen?:boolean});
 
-const foldHeader="flex min-h-12 w-full cursor-pointer list-none items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted/70 marker:hidden [&::-webkit-details-marker]:hidden group-open/fold:bg-primary/5 group-data-[expanded=true]/fold:bg-primary/5";
-const foldShell="group/fold min-w-0 overflow-hidden border-border open:border-primary/30 aria-expanded:border-primary/30";
+const foldHeader="flex min-h-12 w-full cursor-pointer list-none items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted/70 marker:hidden [&::-webkit-details-marker]:hidden";
+const foldShell="min-w-0 overflow-hidden border-border";
 
 export function Fold({label,meta,name,children,defaultOpen,nested,inset,expanded,onToggle}:FoldProps){
   const panelId=useId();
   const heading=<>
     <span className="min-w-0 flex-1 break-words font-bold text-foreground">{label}</span>
-    {meta!=null&&<span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-muted-foreground">{meta}</span>}
-    <ChevronDown aria-hidden="true" size={16} className="shrink-0 text-muted-foreground motion-safe:transition-transform group-open/fold:rotate-180 group-data-[expanded=true]/fold:rotate-180"/>
+    {meta!=null&&<span className="max-w-[52%] shrink-0 break-words rounded-md bg-muted px-1.5 py-0.5 text-right text-[11px] font-semibold tabular-nums text-muted-foreground">{meta}</span>}
+    <ChevronDown aria-hidden="true" size={16} className={`shrink-0 text-muted-foreground motion-safe:transition-transform ${expanded?"rotate-180":""}`}/>
   </>;
   const body=<div className="relative min-w-0 border-t border-border/70 bg-muted/50 px-1.5 py-2 before:pointer-events-none before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-primary/25 sm:px-3 sm:before:left-2">
     <div className="min-w-0 sm:pl-2">{children}</div>
@@ -26,11 +26,11 @@ export function Fold({label,meta,name,children,defaultOpen,nested,inset,expanded
   const shell=foldShell+(inset?" rounded-b-xl border-t":" rounded-xl border")+(nested?" bg-background":" bg-card");
   if(expanded!==undefined) return <div data-expanded={expanded} className={shell+" data-[expanded=true]:border-primary/30"}>
     <button type="button" className={foldHeader+" aria-expanded:bg-primary/5"} aria-expanded={expanded} aria-controls={panelId} onClick={onToggle}>
-      <span className="contents">{heading}</span>
+      {heading}
     </button>
     <div id={panelId} hidden={!expanded}>{expanded&&body}</div>
   </div>;
-  return <details name={name} open={defaultOpen||undefined} className={shell}>
+  return <details name={name} open={defaultOpen||undefined} className={shell+" open:border-primary/30 open:[&>summary]:bg-primary/5 open:[&>summary>svg]:rotate-180"}>
     <summary className={foldHeader}>{heading}</summary>
     {body}
   </details>;
@@ -38,6 +38,7 @@ export function Fold({label,meta,name,children,defaultOpen,nested,inset,expanded
 
 export function Editor({title, onClose, footer, children, aligned=false}:{title:string;onClose:()=>void;footer:ReactNode;children:ReactNode;aligned?:boolean}){
   const ref = useRef<HTMLDialogElement>(null);
+  const headingId=useId();
   useEffect(()=>{
     const dialog=ref.current;
     if(!dialog)return;
@@ -50,19 +51,22 @@ export function Editor({title, onClose, footer, children, aligned=false}:{title:
     viewport?.addEventListener("resize",fit);
     viewport?.addEventListener("scroll",fit);
     window.addEventListener("resize",fit);
+    const oldOverflow=document.body.style.overflow;
+    document.body.style.overflow="hidden";
     dialog.showModal();
     return ()=>{
+      document.body.style.overflow=oldOverflow;
       viewport?.removeEventListener("resize",fit);
       viewport?.removeEventListener("scroll",fit);
       window.removeEventListener("resize",fit);
       if(dialog.open)dialog.close();
     };
   },[]);
-  return <dialog ref={ref} aria-labelledby="job-editor-title" onCancel={event=>{event.preventDefault();onClose();}}
-    className="m-0 inset-auto bottom-[var(--offer-keyboard,0px)] w-full max-w-none max-h-none overflow-hidden rounded-t-2xl border border-border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/60 sm:inset-0 sm:m-auto sm:max-w-2xl sm:rounded-2xl">
-    <div className={`flex min-w-0 flex-col ${aligned?"h-[min(42rem,calc(var(--offer-height,100dvh)_-_18px))] sm:h-[min(42rem,90dvh)]":"max-h-[calc(var(--offer-height,100dvh)_-_2px)] sm:max-h-[90dvh]"}`}>
+  return <dialog ref={ref} aria-labelledby={headingId} onCancel={event=>{event.preventDefault();onClose();}}
+    className="m-0 inset-auto bottom-[var(--offer-keyboard,0px)] w-full max-w-none max-h-none overflow-hidden rounded-t-2xl border border-border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/60 sm:left-0 sm:right-0 sm:top-0 sm:m-auto sm:max-w-2xl sm:rounded-2xl">
+    <div className={`flex min-w-0 flex-col ${aligned?"h-[min(42rem,calc(var(--offer-height,100dvh)_-_18px))] sm:h-[min(42rem,90dvh,calc(var(--offer-height,100dvh)_-_2px))]":"max-h-[calc(var(--offer-height,100dvh)_-_2px)] sm:max-h-[min(90dvh,calc(var(--offer-height,100dvh)_-_2px))]"}`}>
       <header className="flex shrink-0 items-center gap-2 border-b border-border bg-card px-3 py-2 sm:px-5">
-        <h2 id="job-editor-title" className="flex-1 text-base font-black">{title}</h2>
+        <h2 id={headingId} className="min-w-0 flex-1 break-words text-base font-black">{title}</h2>
         <button type="button" aria-label="Cerrar editor" onClick={onClose} className={compactButton}><X aria-hidden="true" size={17}/></button>
       </header>
       <div className={`min-h-0 overflow-y-auto overscroll-contain space-y-3 px-3 py-3 text-sm sm:px-5 [&_input:not([type=checkbox]):not([type=range]):not([type=radio])]:min-h-11 [&_input:not([type=checkbox]):not([type=range]):not([type=radio])]:text-base [&_select]:min-h-11 [&_select]:text-base [&_textarea]:text-base ${aligned?"flex-1":""}`}>

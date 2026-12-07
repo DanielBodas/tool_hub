@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_OFFERS, DEFAULT_FUEL_SETTINGS, annualFuelCost, offerInputOwners, isFuelSettings, readFuelSettings, conceptScore, evaluateJobOffers, objectiveValue } from '../src/modules/job-offer-evaluator/initialData.ts';
+import { DEFAULT_OFFERS, DEFAULT_FUEL_SETTINGS, annualFuelCost, offerInputOwners, normalizeOfferConcept, isFuelSettings, readFuelSettings, conceptScore, evaluateJobOffers, objectiveValue } from '../src/modules/job-offer-evaluator/initialData.ts';
 const group = {id:'wellbeing',name:'Bienestar',description:'',color:'emerald'};
 const c={id:'vac',name:'Vacaciones',groupId:group.id,description:'',type:'weighted_score',unit:'DAYS_YEAR',weight:5,isPositive:true};
 const offer={...DEFAULT_OFFERS[0],values:{vac:25},personalScores:{vac:9}};
@@ -133,4 +133,15 @@ test('route distance and duration feed independent scores and only fuel affects 
  assert.equal(annualFuelCost(near,settings),400);assert.equal(annualFuelCost(quick,settings),400);
  assert.equal(evaluateJobOffers([near],[time,fuel],[group],settings)[0].totalMonetaryValue,-400);
  assert.equal(evaluateJobOffers([quick],[time,fuel],[group],settings)[0].totalMonetaryValue,-400);
+});
+
+test('the legacy commute criterion survives without its duplicate field or missing unit',()=>{
+ const old={...c,id:'c_commute',name:'Desplazamiento Diario (Minutos)',description:'Minutos de ida y vuelta al lugar de trabajo por día presencial',unit:'CUSTOM',customUnit:undefined,objectiveSource:'value',weight:7,scoreZero:120,scoreTen:20};
+ const normalized=normalizeOfferConcept(old);
+ assert.equal(normalized.id,old.id);assert.equal(normalized.name,'Tiempo de trayecto');assert.equal(normalized.description,'');
+ assert.equal(normalized.unit,'MINUTES_DAY');assert.equal(normalized.objectiveSource,'commute_time');
+ assert.equal(normalized.weight,7);assert.equal(normalized.scoreZero,120);assert.equal(normalized.scoreTen,20);
+ assert.equal(objectiveValue(normalized,{...offer,workModality:'presencial',values:{c_commute:65}}),65);
+ const ordinary=normalizeOfferConcept({...c,unit:'CUSTOM'});
+ assert.equal(ordinary.objectiveSource,'value');assert.equal(ordinary.customUnit,undefined);
 });

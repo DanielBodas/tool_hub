@@ -7,6 +7,7 @@ import type {
   ConceptGroupResult,
   ConceptPoints,
   ObjectiveSource,
+  UnitType,
 } from "./types";
 
 export type FuelSettings = Readonly<{
@@ -119,8 +120,8 @@ export const DEFAULT_CONCEPTS: Concept[] = [
   {
     id: "c_commute",
     groupId: "g_flexibility",
-    name: "Desplazamiento Diario (Minutos)",
-    description: "Minutos de ida y vuelta al lugar de trabajo por día presencial",
+    name: "Tiempo de trayecto",
+    description: "",
     unit: "MINUTES_DAY",
     type: "weighted_score",
     objectiveSource: "commute_time",
@@ -258,11 +259,34 @@ export const DEFAULT_OFFERS: JobOffer[] = [
   },
 ];
 
+const oldCommuteName=/^desplazamiento diario\s*\(minutos\)$/i;
+const oldCommuteHelp=/^minutos de ida y vuelta al lugar de trabajo por d[íi]a presencial[.]?$/i;
+const matchesOldCommute=(name:unknown)=>typeof name==="string"&&oldCommuteName.test(name.trim());
+const validUnits=new Set<UnitType>(["EUR_YEAR","EUR_MONTH","DAYS_YEAR","DAYS_WEEK","SCORE_10","BOOLEAN","CUSTOM","MINUTES_DAY","KM"]);
+
 export function conceptSource(c:Concept):ObjectiveSource {
-  if(c.objectiveSource&&c.objectiveSource!=="value")return c.objectiveSource;
-  return c.id==="c_commute"&&c.unit==="MINUTES_DAY"?"commute_time":"value";
+  const source=c.objectiveSource;
+  if(source==="fuel"||source==="commute_time"||source==="commute_distance")return source;
+  return c.id==="c_commute"||matchesOldCommute(c.name)?"commute_time":"value";
 }
 export const routeSourceUnit={commute_time:"MINUTES_DAY",commute_distance:"KM",fuel:"EUR_YEAR"} as const;
+
+/** Keep saved ids, weights, notes and anchors; upgrade only deprecated form metadata. */
+export function normalizeOfferConcept(concept:Concept):Concept {
+  const source=conceptSource(concept);
+  const alias=source==="fuel"?"Coste de combustible":source==="commute_distance"?"Distancia de ida":"Tiempo de trayecto";
+  const description=typeof concept.description==="string"?concept.description:"";
+  return {
+    ...concept,
+    name:matchesOldCommute(concept.name)?alias:concept.name||"Concepto sin nombre",
+    description:source!=="value"&&oldCommuteHelp.test(description.trim())?"":description,
+    objectiveSource:source,
+    scoreMode:concept.scoreMode==="personal"||concept.scoreMode==="both"?concept.scoreMode:"objective",
+    unit:source!=="value"?routeSourceUnit[source]:validUnits.has(concept.unit)?concept.unit:"CUSTOM",
+    type:source!=="value"?"weighted_score":concept.type,
+    customUnit:typeof concept.customUnit==="string"?concept.customUnit.trim()||undefined:undefined,
+  };
+}
 
 /** A single input block feeds all route concepts, wherever their groups are. */
 export function offerInputOwners(orderedConcepts:Concept[]){
@@ -316,56 +340,6 @@ export function calculateConceptMonetaryValue(
   return 0;
 }
 
-export function calculateConceptNormalizedScore(
-  concept: Concept,
-  rawValue: number | boolean | undefined
-): number {
-  if (rawValue === undefined || rawValue === null) return 0;
-
-  let val = 0;
-  if (typeof rawValue === "boolean") {
-    val = rawValue ? 10 : 0;
-  } else {
-    val = Number(rawValue);
-  }
-
-  // Normalize based on unit
-  let score = 0;
-  switch (concept.unit) {
-    case "SCORE_10":
-      score = Math.min(10, Math.max(0, val));
-      break;
-    case "BOOLEAN":
-      score = val ? 10 : 0;
-      break;
-    case "DAYS_WEEK":
-      score = Math.min(10, (val / 5) * 10);
-      break;
-    case "DAYS_YEAR":
-      // Baseline 22 days -> 5 pts, 30 days -> 10 pts
-      score = Math.min(10, Math.max(0, ((val - 20) / 10) * 10));
-      break;
-    case "MINUTES_DAY":
-      // Normalize in ascending order; isPositive controls direction below.
-      score = Math.min(10, Math.max(0, (val / 60) * 10));
-      break;
-    case "EUR_YEAR":
-    case "EUR_MONTH":
-    default:
-      // Monetanized scores use value scaling relative to 50k baseline
-      const annualApprox =
-        concept.unit === "EUR_MONTH" ? val * 12 : val;
-      score = Math.min(10, Math.max(0, (annualApprox / 70000) * 10));
-      break;
-  }
-
-  if (!concept.isPositive) {
-    score = 10 - score;
-  }
-
-  return score;
-}
-
 export function scoreScale(concept: Concept): [number, number] {
   const source=conceptSource(concept);
   const scale: [number, number] = source==="fuel" ? [3000,0]
@@ -411,7 +385,7 @@ export function conceptScore(concept: Concept, offer: JobOffer,fuel:FuelSettings
 const roundPoints = (x:number) => Math.round((x + Number.EPSILON) * 10) / 10;
 const safeWeight = (x:number|undefined,fallback:number) => typeof x === "number" && Number.isFinite(x) ? Math.max(0,x) : fallback;
 
-export function extraLimit(c:Concept):number {
+function extraLimit(c:Concept):number {
   return Math.min(20,safeWeight(c.bonusPoints,3));
 }
 
@@ -431,13 +405,12 @@ export function templateWeights(concepts: Concept[], groups: ConceptGroup[]) {
 }
 
 export function evaluateJobOffers(offers: JobOffer[], concepts: Concept[], groups: ConceptGroup[],fuel:FuelSettings=DEFAULT_FUEL_SETTINGS): EvaluationResult[] {
-  const currentOffer = offers.find(o => o.isCurrent) ?? offers[0];
   const weights=templateWeights(concepts,groups);
   const raw = offers.map(offer => {
     let money=0,missingRequired=0,missingOptional=0,base=0,extra=0,basePresent=0;
     const cost=calculateCommuteAnnualExpense(offer,fuel);
     const groupResults:ConceptGroupResult[]=weights.map(({group,criteria,baseMax})=>{
-      let groupMoney=0,groupBase=0,groupExtra=0,recorded=0;
+      let groupMoney=0,groupBase=0,groupExtra=0;
       const contributions=criteria.map(({concept:c,maxPoints}):ConceptPoints=>{
         if(conceptSource(c)==="value"&&c.scoreMode!=="personal")groupMoney+=calculateConceptMonetaryValue(c,objectiveValue(c,offer,fuel));
         const score10=conceptScore(c,offer,fuel);
@@ -448,30 +421,25 @@ export function evaluateJobOffers(offers: JobOffer[], concepts: Concept[], group
           groupExtra+=points;
         }else if(maxPoints>0){
           if(points===null)missingRequired++;
-          else {groupBase+=points;recorded++;basePresent++;}
+          else {groupBase+=points;basePresent++;}
         }
         return {conceptId:c.id,isExtra:!!c.optional,score10,maxPoints,points};
       });
       if(group.id==="g_flexibility")groupMoney-=cost;
       money+=groupMoney;base+=groupBase;extra+=groupExtra;
-      return {groupId:group.id,groupName:group.name,color:group.color,totalMonetaryValue:groupMoney,
-        score100:recorded&&baseMax?roundPoints(groupBase/baseMax*100):null,
-        basePoints:groupBase,baseMax,extraPoints:groupExtra,criteria:contributions};
+      return {groupId:group.id,groupName:group.name,basePoints:groupBase,baseMax,extraPoints:groupExtra,criteria:contributions};
     });
     if(!groups.some(g=>g.id==="g_flexibility"))money-=cost;
     const compositeScore=basePresent?roundPoints(base):null,extraPoints=roundPoints(extra);
-    return {offerId:offer.id,offerTitle:offer.title,company:offer.company,isCurrent:offer.isCurrent,status:offer.status,
+    return {offerId:offer.id,
       totalMonetaryValue:money,compositeScore,extraPoints,finalScore:compositeScore===null?null:roundPoints(compositeScore+extraPoints),
       missingOptional,missingRequired,groupResults};
   });
-  const current=raw.find(o=>o.offerId===currentOffer?.id);
   const sorted=[...raw].sort((a,b)=>Number(a.finalScore===null||a.missingRequired>0)-Number(b.finalScore===null||b.missingRequired>0)||(b.finalScore??-1)-(a.finalScore??-1));
   let last:number|null=null,rank=0;
   return sorted.map((o,i)=>{
     const eligible=o.finalScore!==null&&!o.missingRequired;
     if(eligible&&(rank===0||o.finalScore!==last)){last=o.finalScore;rank=i+1;}
-    const dm=o.totalMonetaryValue-(current?.totalMonetaryValue??0);
-    return {...o,rank:eligible?rank:null,deltaMonetaryVsCurrent:dm,deltaPercentVsCurrent:current&&current.totalMonetaryValue>0?Math.round(dm/current.totalMonetaryValue*100):0,
-      deltaScoreVsCurrent:eligible&&current&&!current.missingRequired&&current.finalScore!==null&&o.finalScore!==null?roundPoints(o.finalScore-current.finalScore):null};
+    return {...o,rank:eligible?rank:null};
   });
 }

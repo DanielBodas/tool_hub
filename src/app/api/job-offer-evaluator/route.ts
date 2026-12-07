@@ -6,7 +6,7 @@ import { authOptions } from "@/lib/auth";
 import { cookies } from "next/headers";
 import { loadAllToolEnvs } from "@/lib/env";
 import { isUserAllowedForTool } from "@/lib/toolAccess";
-import { DEFAULT_OFFERS, DEFAULT_CONCEPTS, DEFAULT_GROUPS, DEFAULT_FUEL_SETTINGS, isFuelSettings, readFuelSettings, type FuelSettings } from "@/modules/job-offer-evaluator/initialData";
+import { DEFAULT_OFFERS, DEFAULT_CONCEPTS, DEFAULT_GROUPS, DEFAULT_FUEL_SETTINGS, isFuelSettings, normalizeOfferConcept, readFuelSettings, type FuelSettings } from "@/modules/job-offer-evaluator/initialData";
 import type { Concept, ConceptGroup, JobOffer } from "@/modules/job-offer-evaluator/types";
 
 loadAllToolEnvs();
@@ -50,7 +50,7 @@ export async function GET(){
   try{
     const db=await database();
     const saved:Snapshot|null=await collection(db).findOne({_id:ID});
-    if(saved) return reply({offers:saved.offers,concepts:saved.concepts,groups:saved.groups,fuel:readFuelSettings(saved.fuel),revision:saved.revision});
+    if(saved) return reply({offers:saved.offers,concepts:saved.concepts.map(normalizeOfferConcept),groups:saved.groups,fuel:readFuelSettings(saved.fuel),revision:saved.revision});
     // Read existing records without modifying the original collections.
     const [offers,concepts,groups]=await Promise.all(
       ["offers","concepts","groups"].map(name=>db.collection(name).find({}).toArray())
@@ -58,7 +58,7 @@ export async function GET(){
     const clean=(rows:Array<Record<string,unknown>>)=>rows.map(row=>Object.fromEntries(Object.entries(row).filter(([k])=>k!=="_id")));
     const legacyExists=offers.length>0||concepts.length>0||groups.length>0;
     return legacyExists
-      ? reply({offers:clean(offers),concepts:clean(concepts),groups:groups.length?clean(groups):defaults.groups,fuel:DEFAULT_FUEL_SETTINGS,revision:null})
+      ? reply({offers:clean(offers),concepts:(clean(concepts) as unknown as Concept[]).map(normalizeOfferConcept),groups:groups.length?clean(groups):defaults.groups,fuel:DEFAULT_FUEL_SETTINGS,revision:null})
       : reply({...defaults,revision:null});
   }catch(error){
     console.error("GET job-offer workspace:",error);

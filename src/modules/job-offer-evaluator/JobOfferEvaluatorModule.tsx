@@ -10,7 +10,7 @@ import { FuelSettingsEditor } from "./FuelSettingsEditor";
 import { GroupWeightsMixer } from "./GroupWeightsMixer";
 import { Editor, Fold, compactButton, primaryButton } from "./OfferLayout";
 import { PointsBreakdown, ScoreLabel, pointsText } from "./PointsBreakdown";
-import { ScoringFields, inputStyle, scoreModeNames, unitNames } from "./ScoringFields";
+import { ScoringFields, conceptUnitText, inputStyle, scoreModeNames } from "./ScoringFields";
 import { readAmount,remoteDaysPerWeek,savedRouteMinutes,routeDistance,routeMinutes } from "./decisionMetrics";
 import {
   ConceptGroup,
@@ -30,10 +30,13 @@ import {
   evaluateJobOffers,
   annualFuelCost,
   offerInputOwners,
+  normalizeOfferConcept,
   conceptSource,
   scoreScale,
   templateWeights,
 } from "./initialData";
+
+const errorNotice="sticky -top-3 z-10 rounded-lg border border-rose-500/30 bg-card px-3 py-2 text-sm font-bold text-rose-700 dark:text-rose-400";
 
 type ActiveTab = "comparison" | "offers_crud" | "settings";
 
@@ -48,9 +51,10 @@ export function JobOfferEvaluatorModule() {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [statusMessage, setStatusMessage] = useState<string>("");
 
-  // 2-Column Side-by-Side Selection State
-  const [offerIdA, setOfferIdA] = useState<string>("");
-  const [offerIdB, setOfferIdB] = useState<string>("");
+  const [referenceId,setOfferIdA]=useState("");
+  const [candidateId,setOfferIdB]=useState("");
+  const offerIdA=offers.find(o=>o.id===referenceId)?.id??offers.find(o=>o.isCurrent)?.id??offers[0]?.id??"";
+  const offerIdB=offers.find(o=>o.id===candidateId&&o.id!==offerIdA)?.id??offers.find(o=>o.id!==offerIdA)?.id??"";
 
   const [collapsedSettingsGroups, setCollapsedSettingsGroups] = useState<Record<string, boolean>>({});
 
@@ -79,6 +83,7 @@ export function JobOfferEvaluatorModule() {
 
   // Concept Modal State
   const [showConceptModal, setShowConceptModal] = useState<boolean>(false);
+  const [conceptError,setConceptError]=useState("");
   const [conceptSection,setConceptSection]=useState<"data"|"points">("data");
   const [editingConcept, setEditingConcept] = useState<Concept | null>(null);
   const [conceptName, setConceptName] = useState<string>("");
@@ -90,23 +95,16 @@ export function JobOfferEvaluatorModule() {
 
   // Group Modal State
   const [showGroupModal, setShowGroupModal] = useState<boolean>(false);
+  const [groupError,setGroupError]=useState("");
   const [showGroupWeights,setShowGroupWeights]=useState(false);
   const [editingGroup, setEditingGroup] = useState<ConceptGroup | null>(null);
   const [groupName, setGroupName] = useState<string>("");
   const [groupDescription, setGroupDescription] = useState<string>("");
-  const [groupColor, setGroupColor] = useState<string>("emerald");
 
   const go = (next: ActiveTab) => {
     setActiveTab(next);
     window.scrollTo({top:0,behavior:"instant"});
   };
-  useEffect(()=>{
-    if(!showOfferModal&&!showConceptModal&&!showGroupModal&&!showGroupWeights&&!showFuelSettings)return;
-    const before=document.body.style.overflow;
-    document.body.style.overflow="hidden";
-    return ()=>{document.body.style.overflow=before;};
-  },[showOfferModal,showConceptModal,showGroupModal,showGroupWeights,showFuelSettings]);
-
   const revision = useRef<string|null>(null);
   const pendingWrite = useRef(Promise.resolve());
   const localKey = "toolhub_job_offer_draft";
@@ -116,7 +114,12 @@ export function JobOfferEvaluatorModule() {
     let disposed = false;
     async function loadData() {
       let draft: {offers:JobOffer[];concepts:Concept[];groups:ConceptGroup[];fuel?:FuelSettings;revision:string|null} | null = null;
-      try {draft=JSON.parse(localStorage.getItem(localKey)??"null");} catch {}
+      try {
+        const candidate=JSON.parse(localStorage.getItem(localKey)??"null");
+        if(candidate&&Array.isArray(candidate.offers)&&Array.isArray(candidate.groups)&&Array.isArray(candidate.concepts)&&
+          candidate.concepts.every((c:Concept|null)=>c&&typeof c.id==="string")&&
+          (candidate.revision===null||typeof candidate.revision==="string"))draft=candidate;
+      } catch {}
       try {
         const res=await fetch("/api/job-offer-evaluator",{cache:"no-store"});
         if(!res.ok) throw Error("Workspace unavailable");
@@ -124,30 +127,21 @@ export function JobOfferEvaluatorModule() {
         if(disposed)return;
         if(!data.isFallback)revision.current=data.revision;
         if(draft && (data.isFallback||draft.revision===data.revision)){
-          setOffers(draft.offers);setConcepts(draft.concepts);setGroups(draft.groups);setFuel(readFuelSettings(draft.fuel??data.fuel));revision.current=draft.revision;setCanRetry(true);setStatusMessage("Cambios pendientes de sincronizar");
+          setOffers(draft.offers);setConcepts(draft.concepts.map(normalizeOfferConcept));setGroups(draft.groups);setFuel(readFuelSettings(draft.fuel??data.fuel));revision.current=draft.revision;setCanRetry(true);setStatusMessage("Cambios pendientes de sincronizar");
         }else{
-          setOffers(data.offers);setConcepts(data.concepts);setGroups(data.groups);setFuel(readFuelSettings(data.fuel));
+          setOffers(data.offers);setConcepts((data.concepts as Concept[]).map(normalizeOfferConcept));setGroups(data.groups);setFuel(readFuelSettings(data.fuel));
           if(draft){setConflict(true);setStatusMessage("Hay un borrador local y una versión más reciente en la nube");}
           else if(data.isFallback)setStatusMessage("Nube no disponible");
         }
       } catch {
         if(disposed)return;
-        if(draft){setOffers(draft.offers);setConcepts(draft.concepts);setGroups(draft.groups);setFuel(readFuelSettings(draft.fuel));revision.current=draft.revision;setCanRetry(true);}
+        if(draft){setOffers(draft.offers);setConcepts(draft.concepts.map(normalizeOfferConcept));setGroups(draft.groups);setFuel(readFuelSettings(draft.fuel));revision.current=draft.revision;setCanRetry(true);}
         setStatusMessage("Nube no disponible");
       } finally {if(!disposed)setIsLoading(false);}
     }
     void loadData();
     return ()=>{disposed=true;};
   }, []);
-
-  useEffect(() => {
-    if (!offers.length) return;
-    const current=offers.find(o=>o.isCurrent)??offers[0];
-    const a=offers.find(o=>o.id===offerIdA)??current;
-    const b=offers.find(o=>o.id===offerIdB&&o.id!==a.id)??offers.find(o=>o.id!==a.id);
-    if(offerIdA!==a.id)setOfferIdA(a.id);
-    if(offerIdB!==(b?.id??""))setOfferIdB(b?.id??"");
-  },[offers,offerIdA,offerIdB]);
 
   function saveData(nextOffers:JobOffer[],nextConcepts:Concept[],nextGroups:ConceptGroup[],nextFuel:FuelSettings=fuel) {
     if(conflict){alert("Descarga el borrador y vuelve a cargar la versión de la nube antes de editar.");return;}
@@ -373,6 +367,7 @@ export function JobOfferEvaluatorModule() {
 
   // Concept Modal Handlers
   const handleOpenConceptModal = (c?: Concept, groupId?: string, section:"data"|"points"="data") => {
+    setConceptError("");
     setEditingConcept(c ?? null);
     setConceptSection(section);
     setConceptName(c?.name ?? "");
@@ -403,7 +398,8 @@ export function JobOfferEvaluatorModule() {
     let error="";
     if(!next.name||!groups.some(g=>g.id===next.groupId)) error="Introduce un nombre y elige un grupo.";
     else if(next.scoreMode!=="personal"&&conceptSource(next)==="value"&&next.unit==="CUSTOM"&&!next.customUnit?.trim()) error="Indica el nombre de la unidad.";
-    if(error){setConceptSection("data");alert(error);}
+    setConceptError(error);
+    if(error)setConceptSection("data");
     return !error;
   };
 
@@ -411,8 +407,8 @@ export function JobOfferEvaluatorModule() {
     const next = makeConcept();
     if(!validateConceptData(next))return;
     const [zero,ten] = scoreScale(next);
-    if (next.scoreMode !== "personal" && (!Number.isFinite(zero)||!Number.isFinite(ten)||zero===ten)) {setConceptSection("points");return alert("La escala debe tener dos valores distintos.");}
-    if (!Number.isFinite(next.weight)||next.weight<0||next.weight>10||(next.personalWeight!==undefined&&(next.personalWeight<0||next.personalWeight>100))||(next.bonusPoints!==undefined&&(!Number.isFinite(next.bonusPoints)||next.bonusPoints<0||next.bonusPoints>20))) {setConceptSection("points");return alert("Revisa el peso o los puntos extra.");}
+    if (next.scoreMode !== "personal" && (!Number.isFinite(zero)||!Number.isFinite(ten)||zero===ten)) {setConceptSection("points");return setConceptError("La escala debe tener dos valores distintos.");}
+    if (!Number.isFinite(next.weight)||next.weight<0||next.weight>10||(next.personalWeight!==undefined&&(next.personalWeight<0||next.personalWeight>100))||(next.bonusPoints!==undefined&&(!Number.isFinite(next.bonusPoints)||next.bonusPoints<0||next.bonusPoints>20))) {setConceptSection("points");return setConceptError("Revisa el peso o los puntos extra.");}
     next.id = editingConcept?.id ?? `c_${crypto.randomUUID()}`;
     saveData(offers, editingConcept ? concepts.map(c=>c.id===next.id?next:c) : [...concepts,next], groups);
     setCollapsedSettingsGroups({[next.groupId]:false});
@@ -423,28 +419,28 @@ export function JobOfferEvaluatorModule() {
     if (confirm("¿Eliminar este concepto de la lista de evaluación?")) {
       const updatedConcepts = concepts.filter((c) => c.id !== id);
       saveData(offers, updatedConcepts, groups);
+      setShowConceptModal(false);
     }
   };
 
   // Group Management Handlers
   const handleOpenGroupModal = (groupToEdit?: ConceptGroup) => {
+    setGroupError("");
     if (groupToEdit) {
       setEditingGroup(groupToEdit);
       setGroupName(groupToEdit.name);
       setGroupDescription(groupToEdit.description || "");
-      setGroupColor(groupToEdit.color || "emerald");
     } else {
       setEditingGroup(null);
       setGroupName("");
       setGroupDescription("");
-      setGroupColor("emerald");
     }
     setShowGroupModal(true);
   };
 
   const handleSaveGroup = () => {
     if (!groupName.trim()) {
-      alert("Introduce un nombre para el grupo.");
+      setGroupError("Introduce un nombre para el grupo.");
       return;
     }
 
@@ -453,7 +449,7 @@ export function JobOfferEvaluatorModule() {
       id: groupId,
       name: groupName,
       description: groupDescription,
-      color: groupColor,
+      color: editingGroup?.color||"emerald",
       weight: editingGroup ? editingGroup.weight : 0,
       weightLocked: editingGroup?.weightLocked,
     };
@@ -471,7 +467,7 @@ export function JobOfferEvaluatorModule() {
 
   const handleDeleteGroup = (groupId: string) => {
     if (groups.length <= 1) {
-      alert("Debe existir al menos un grupo de conceptos.");
+      setGroupError("Debe existir al menos un grupo de conceptos.");
       return;
     }
 
@@ -494,6 +490,7 @@ export function JobOfferEvaluatorModule() {
 
     const updatedGroups = groups.filter((g) => g.id !== groupId);
     saveData(offers, updatedConcepts, updatedGroups);
+    setShowGroupModal(false);
   };
 
   const formatCurrency = (val: number) => {
@@ -536,7 +533,7 @@ export function JobOfferEvaluatorModule() {
       case "SCORE_10":
         return `${num}/10`;
       case "CUSTOM":
-        return `${num} ${concept.customUnit ?? ""}`;
+        return conceptUnitText(concept)?`${num} ${conceptUnitText(concept)}`:String(num);
       default:
         return `${num}`;
     }
@@ -546,8 +543,8 @@ export function JobOfferEvaluatorModule() {
   const carCostText=routeDraft.fuel===undefined?"pendiente de kilómetros":`${formatCurrency(routeDraft.fuel)}/año`;
   const workPatternFields=<WorkPatternFields modality={offerWorkModality} remote={draftRemote}
     onModality={handleModalityChange} onRemote={n=>setOfferOfficeDays(5-n)}/>;
-  const carFields=<div className="space-y-2 rounded-lg border border-border/70 bg-muted/45 px-2.5 py-2">
-    <p className="text-xs font-bold">Ruta al trabajo</p>
+  const renderRouteFields=(withTitle:boolean)=><div className="space-y-2 rounded-lg border border-border/70 bg-muted/45 px-2.5 py-2">
+    {withTitle&&<p className="text-xs font-bold">Ruta al trabajo</p>}
     {draftRemote<5?<div className="grid grid-cols-2 gap-2">
       <label className="block min-w-0 space-y-1 text-xs font-bold">Distancia de ida
         <span className="block text-[11px] font-normal text-muted-foreground">km</span>
@@ -721,7 +718,7 @@ export function JobOfferEvaluatorModule() {
       {/* ========================================================================= */}
       {showOfferModal&&<Editor title={editingOffer?"Editar oferta":"Nueva oferta"} onClose={()=>setShowOfferModal(false)} footer={<><button type="button" onClick={()=>setShowOfferModal(false)} className={compactButton+" flex-1 sm:flex-none"}>Cancelar</button>
           <button type="button" onClick={handleSaveOffer} className={primaryButton+" flex-1 sm:flex-none"}>Guardar oferta</button></>}>
-            {offerError&&<p role="alert" className="sticky -top-3 z-10 rounded-lg border border-rose-500/30 bg-card px-3 py-2 text-sm font-bold text-rose-700 dark:text-rose-400">{offerError}</p>}
+            {offerError&&<p role="alert" className={errorNotice}>{offerError}</p>}
             <Fold label="Datos básicos" name="offer-editor" defaultOpen meta={offerTitle.trim()&&offerCompany.trim()?"Completo":"2 obligatorios"}>
               <div className="grid gap-2 sm:grid-cols-2">
                 <label className="block min-w-0 space-y-1 text-xs font-bold">Título del puesto *
@@ -748,7 +745,9 @@ export function JobOfferEvaluatorModule() {
               {groups.map((group) => {
                 const criteria=concepts.filter(c=>c.groupId===group.id);
                 if(!criteria.length)return null;
+                const pointLimits=weights.find(w=>w.group.id===group.id)?.criteria;
                 const pending=criteria.filter(c=>{
+                  if(!pointLimits?.some(entry=>entry.concept.id===c.id&&entry.maxPoints>0))return false;
                   const mode=c.scoreMode??"objective";
                   const needsDatum=mode==="objective"||(mode==="both"&&(c.personalWeight??50)<100);
                   const needsOpinion=mode==="personal"||(mode==="both"&&(c.personalWeight??50)>0);
@@ -760,8 +759,11 @@ export function JobOfferEvaluatorModule() {
                   <div className="space-y-2">{criteria.map(c=>{
                     const drivesWork=c.id===intakeOwners.work,drivesCar=c.id===intakeOwners.car;
                     const measured=offerValues[c.id],source=conceptSource(c);
-                    return <section aria-label={c.name} key={c.id} className="space-y-2 rounded-xl border border-border bg-card p-2 sm:p-3">
-                    <div className="flex flex-wrap items-baseline gap-1.5"><h3 className="font-bold">{c.name}</h3>{c.optional&&<span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">Extra opcional</span>}</div>
+                    const routeTitle=drivesCar&&source==="commute_time"&&(c.id==="c_commute"||c.name==="Tiempo de trayecto");
+                    const title=routeTitle?"Ruta al trabajo":c.name;
+                    const unit=conceptUnitText(c);
+                    return <section aria-label={title} key={c.id} className="space-y-2 rounded-xl border border-border bg-card p-2 sm:p-3">
+                    <div className="flex flex-wrap items-baseline gap-1.5"><h3 className="min-w-0 break-words font-bold">{title}</h3>{c.optional&&<span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">Extra opcional</span>}</div>
                     {c.description&&<p className="text-xs text-muted-foreground">{c.description}</p>}
                     {drivesWork&&workPatternFields}
                     {c.scoreMode!=="personal"&&(source!=="value"?
@@ -771,7 +773,7 @@ export function JobOfferEvaluatorModule() {
                         value={typeof measured==="number"?measured:undefined}
                         onChange={value=>setOfferValues(previous=>{const next={...previous};if(value===undefined)delete next[c.id];else next[c.id]=value;return next;})}/>:
                       <label className="block min-w-0 space-y-1 text-xs font-bold">
-                        <span>{c.unit==="BOOLEAN"?"Selecciona una respuesta":c.id==="c_commute"&&c.unit==="MINUTES_DAY"?"Tiempo total de ida y vuelta (min/día)":`Dato (${c.unit==="CUSTOM"?c.customUnit:unitNames[c.unit]})`}</span>
+                        <span>{c.unit==="BOOLEAN"?"Selecciona una respuesta":unit?`Dato (${unit})`:"Dato"}</span>
                         {c.unit==="BOOLEAN"?<select aria-label={c.name} className={inputStyle} value={measured===undefined?"":String(!!measured)} onChange={e=>{
                           const v=e.target.value;setOfferValues(previous=>{const next={...previous};if(v==="")delete next[c.id];else next[c.id]=v==="true";return next});
                         }}><option value="">Sin dato</option><option value="true">Sí</option><option value="false">No</option></select>:
@@ -779,7 +781,7 @@ export function JobOfferEvaluatorModule() {
                           const v=e.target.value;setOfferValues(previous=>{const next={...previous};if(v==="")delete next[c.id];else next[c.id]=Number(v);return next});
                         }}/>}
                       </label>)}
-                    {drivesCar&&carFields}
+                    {drivesCar&&renderRouteFields(!routeTitle)}
                     {c.scoreMode&&c.scoreMode!=="objective"&&<RatingScale label="Mi valoración" accessibleLabel={`Mi valoración de ${c.name}`}
                       value={offerPersonalScores[c.id]} onChange={value=>setOfferPersonalScores(previous=>{const next={...previous};if(value===undefined)delete next[c.id];else next[c.id]=value;return next;})}/>}
                     <Fold label="Comentario" meta={offerConceptNotes[c.id]?"Añadido":undefined} nested>
@@ -791,7 +793,7 @@ export function JobOfferEvaluatorModule() {
                 </Fold>;
               })}
             {(!intakeOwners.work||!intakeOwners.car)&&<Fold label={!intakeOwners.work?"Modalidad y trayecto":"Ruta al trabajo"} name="offer-editor" meta="Datos de la oferta">
-              <div className="space-y-2">{!intakeOwners.work&&workPatternFields}{!intakeOwners.car&&carFields}</div>
+              <div className="space-y-2">{!intakeOwners.work&&workPatternFields}{!intakeOwners.car&&renderRouteFields(!intakeOwners.work)}</div>
             </Fold>}
             <Fold label="Notas de la oferta" name="offer-editor">
                 <textarea aria-label="Notas de la oferta" className={inputStyle} rows={3} value={offerNotes} onChange={e=>setOfferNotes(e.target.value)} />
@@ -809,27 +811,17 @@ export function JobOfferEvaluatorModule() {
 
       {showGroupModal&&<Editor title={editingGroup?"Editar grupo":"Nuevo grupo"} onClose={()=>setShowGroupModal(false)} footer={<><button type="button" onClick={()=>setShowGroupModal(false)} className={compactButton+" flex-1 sm:flex-none"}>Cancelar</button>
           <button type="button" onClick={handleSaveGroup} className={primaryButton+" flex-1 sm:flex-none"}>Guardar grupo</button></>}>
-            <div className="space-y-3">
-              <div>
-                <label className="block font-black text-foreground uppercase mb-1">
-                  Nombre del Grupo *
-                </label>
-                <input
-                  type="text"
-                  placeholder="Ej. Retribución Directa / Beneficios"
-                  value={groupName}
-                  onChange={(e) => setGroupName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-border bg-background font-bold text-foreground"
-                />
-              </div>
-
-            </div>
+            {groupError&&<p role="alert" className={errorNotice}>{groupError}</p>}
+            <label className="block space-y-1">Nombre del grupo *
+              <input className={inputStyle} placeholder="Ej. Bienestar" value={groupName}
+                onChange={e=>{setGroupName(e.target.value);setGroupError("");}}/>
+            </label>
             <label className="block space-y-1">Descripción (opcional)
               <input value={groupDescription} className={inputStyle} onChange={e=>setGroupDescription(e.target.value)}/>
             </label>
             <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">El porcentaje se ajusta junto a los demás en «Pesos de grupos».</p>
             {editingGroup&&<Fold label="Más opciones">
-              <button type="button" className="mt-2 min-h-10 font-bold text-rose-600 dark:text-rose-400" onClick={()=>{handleDeleteGroup(editingGroup.id);setShowGroupModal(false);}}>Eliminar grupo</button>
+              <button type="button" className="mt-2 min-h-10 font-bold text-rose-600 dark:text-rose-400" onClick={()=>handleDeleteGroup(editingGroup.id)}>Eliminar grupo</button>
             </Fold>}
       </Editor>}
 
@@ -847,6 +839,7 @@ export function JobOfferEvaluatorModule() {
             ?<button type="button" onClick={()=>{if(validateConceptData(makeConcept()))setConceptSection("points");}} className={primaryButton+" flex-1 sm:flex-none"}>Continuar a puntuación</button>
             :<button type="button" onClick={handleSaveConcept} className={primaryButton+" flex-1 sm:flex-none"}>{editingConcept&&conceptSection==="points"?"Guardar puntuación":"Guardar concepto"}</button>}
         </>}>
+        {conceptError&&<p role="alert" className={errorNotice}>{conceptError}</p>}
         {!editingConcept&&<p className="text-xs font-bold text-primary">Paso {conceptSection==="data"?"1 de 2 · Concepto":"2 de 2 · Puntuación"}</p>}
         {conceptSection==="data"?<>
           <div className="rounded-xl border border-primary/25 bg-primary/5 px-3 py-2">
@@ -856,29 +849,29 @@ export function JobOfferEvaluatorModule() {
           <section aria-label="Identificación" className="space-y-2 rounded-xl border border-border bg-muted/50 p-3">
             <h3 className="font-bold">1. Nombre y grupo</h3>
             <label className="block space-y-1">Nombre del concepto
-              <input aria-label="Nombre del concepto" className={inputStyle} placeholder="Ej. Vacaciones" value={conceptName} onChange={e=>setConceptName(e.target.value)}/>
+              <input aria-label="Nombre del concepto" className={inputStyle} placeholder="Ej. Vacaciones" value={conceptName} onChange={e=>{setConceptName(e.target.value);setConceptError("");}}/>
             </label>
             <label className="block space-y-1">Grupo
-              <select aria-label="Grupo del concepto" className={inputStyle} value={conceptGroupId} onChange={e=>setConceptGroupId(e.target.value)}>
+              <select aria-label="Grupo del concepto" className={inputStyle} value={conceptGroupId} onChange={e=>{setConceptGroupId(e.target.value);setConceptError("");}}>
                 {groups.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}
               </select>
             </label>
           </section>
           <section aria-label="Qué se registra" className="rounded-xl border border-border bg-muted/50 p-3">
-            <ScoringFields section="data" concept={makeConcept()} update={patch=>setScoring(current=>({...current,...patch}))}/>
+            <ScoringFields section="data" concept={makeConcept()} update={patch=>{setScoring(current=>({...current,...patch}));setConceptError("");}}/>
           </section>
           <Fold label="Descripción" meta="Opcional">
             <input aria-label="Descripción del concepto" className={inputStyle} value={conceptDescription} onChange={e=>setConceptDescription(e.target.value)}/>
           </Fold>
           {editingConcept&&<Fold label="Más opciones">
-            <button type="button" className="min-h-11 font-bold text-rose-600 dark:text-rose-400" onClick={()=>{handleDeleteConcept(editingConcept.id);setShowConceptModal(false);}}>Eliminar concepto</button>
+            <button type="button" className="min-h-11 font-bold text-rose-600 dark:text-rose-400" onClick={()=>handleDeleteConcept(editingConcept.id)}>Eliminar concepto</button>
           </Fold>}
         </>:<>
           <div className="rounded-xl border border-primary/25 bg-primary/5 px-3 py-2">
             <p className="break-words font-black">{conceptName}</p>
             <p className="break-words text-xs text-muted-foreground">{groups.find(g=>g.id===conceptGroupId)?.name} · {scoreModeNames[scoring.scoreMode??"objective"]}</p>
           </div>
-          <ScoringFields section="points" maxPoints={draftMaxPoints()} concept={makeConcept()} update={patch=>setScoring(current=>({...current,...patch}))}/>
+          <ScoringFields section="points" maxPoints={draftMaxPoints()} concept={makeConcept()} update={patch=>{setScoring(current=>({...current,...patch}));setConceptError("");}}/>
         </>}
       </Editor>}
     </div>
