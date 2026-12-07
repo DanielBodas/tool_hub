@@ -4,6 +4,7 @@ import type {
   JobOffer,
   EvaluationResult,
   ConceptGroupResult,
+  ConceptPoints,
 } from "./types";
 
 export const DEFAULT_GROUPS: ConceptGroup[] = [
@@ -382,43 +383,70 @@ export function conceptScore(concept: Concept, offer: JobOffer): number | null {
   return (objective ?? 0)*(1-weight)+(opinion ?? 0)*weight;
 }
 
+const roundPoints = (x:number) => Math.round((x + Number.EPSILON) * 10) / 10;
+const safeWeight = (x:number|undefined,fallback:number) => typeof x === "number" && Number.isFinite(x) ? Math.max(0,x) : fallback;
+
+export function extraLimit(c:Concept):number {
+  return Math.min(20,safeWeight(c.bonusPoints,3));
+}
+
+export function templateWeights(concepts: Concept[], groups: ConceptGroup[]) {
+  const limits = groups.map(group=>{
+    const conceptsHere=concepts.filter(c=>c.groupId===group.id);
+    const innerTotal=conceptsHere.reduce((sum,c)=>sum+(c.optional?0:safeWeight(c.weight,0)),0);
+    return {group,concepts:conceptsHere,innerTotal,relative:innerTotal>0?safeWeight(group.weight,1):0};
+  });
+  const total=limits.reduce((sum,g)=>sum+g.relative,0);
+  return limits.map(g=>{
+    const baseMax=total?g.relative/total*100:0;
+    return {...g,baseMax,criteria:g.concepts.map(c=>({
+      concept:c,maxPoints:c.optional?extraLimit(c):g.innerTotal?baseMax*safeWeight(c.weight,0)/g.innerTotal:0,
+    }))};
+  });
+}
+
 export function evaluateJobOffers(offers: JobOffer[], concepts: Concept[], groups: ConceptGroup[]): EvaluationResult[] {
   const currentOffer = offers.find(o => o.isCurrent) ?? offers[0];
-  const raw = offers.map((offer) => {
-    let money = 0, missingRequired = 0, missingOptional = 0, weighted = 0, weights = 0;
-    const cost = calculateCommuteAnnualExpense(offer);
-    const groupResults: ConceptGroupResult[] = groups.map(group => {
-      let groupMoney = 0, ws = 0, w = 0;
-      const weight = group.weight ?? 1;
-      for (const c of concepts.filter(c => c.groupId === group.id)) {
-        if (c.objectiveSource !== "fuel" && c.scoreMode !== "personal") groupMoney += calculateConceptMonetaryValue(c, offer.values[c.id]);
-        if (c.weight <= 0 || weight <= 0) continue;
-        const score = conceptScore(c, offer);
-        if (score === null) { if (c.optional) missingOptional++; else missingRequired++; continue; }
-        ws += score*c.weight;
-        w += c.weight;
-      }
-      if (group.id === "g_flexibility") groupMoney -= cost;
-      money += groupMoney;
-      const score100 = w ? ws/w*10 : null;
-      if (score100 !== null) { weights += weight; weighted += score100*weight; }
-      return {groupId:group.id,groupName:group.name,color:group.color,totalMonetaryValue:groupMoney,score100:score100===null?null:Math.round(score100*10)/10};
+  const weights=templateWeights(concepts,groups);
+  const raw = offers.map(offer => {
+    let money=0,missingRequired=0,missingOptional=0,base=0,extra=0,basePresent=0;
+    const cost=calculateCommuteAnnualExpense(offer);
+    const groupResults:ConceptGroupResult[]=weights.map(({group,criteria,baseMax})=>{
+      let groupMoney=0,groupBase=0,groupExtra=0,recorded=0;
+      const contributions=criteria.map(({concept:c,maxPoints}):ConceptPoints=>{
+        if(c.objectiveSource!=="fuel"&&c.scoreMode!=="personal")groupMoney+=calculateConceptMonetaryValue(c,offer.values[c.id]);
+        const score10=conceptScore(c,offer);
+        let points:number|null=maxPoints===0?0:score10===null?null:score10/10*maxPoints;
+        if(c.optional){
+          if(score10===null&&maxPoints>0)missingOptional++;
+          points=points??0;
+          groupExtra+=points;
+        }else if(maxPoints>0){
+          if(points===null)missingRequired++;
+          else {groupBase+=points;recorded++;basePresent++;}
+        }
+        return {conceptId:c.id,isExtra:!!c.optional,score10,maxPoints,points};
+      });
+      if(group.id==="g_flexibility")groupMoney-=cost;
+      money+=groupMoney;base+=groupBase;extra+=groupExtra;
+      return {groupId:group.id,groupName:group.name,color:group.color,totalMonetaryValue:groupMoney,
+        score100:recorded&&baseMax?roundPoints(groupBase/baseMax*100):null,
+        basePoints:groupBase,baseMax,extraPoints:groupExtra,criteria:contributions};
     });
-    if (!groups.some(g => g.id === "g_flexibility")) money -= cost;
-    return {
-      offerId:offer.id,offerTitle:offer.title,company:offer.company,isCurrent:offer.isCurrent,status:offer.status,
-      totalMonetaryValue:money,compositeScore:weights ? Math.round(weighted/weights*10)/10 : null,
-      missingOptional,missingRequired,groupResults,
-    };
+    if(!groups.some(g=>g.id==="g_flexibility"))money-=cost;
+    const compositeScore=basePresent?roundPoints(base):null,extraPoints=roundPoints(extra);
+    return {offerId:offer.id,offerTitle:offer.title,company:offer.company,isCurrent:offer.isCurrent,status:offer.status,
+      totalMonetaryValue:money,compositeScore,extraPoints,finalScore:compositeScore===null?null:roundPoints(compositeScore+extraPoints),
+      missingOptional,missingRequired,groupResults};
   });
-  const base = raw.find(o => o.offerId === currentOffer?.id);
-  const sorted = [...raw].sort((a,b) => Number(a.compositeScore===null||a.missingRequired>0)-Number(b.compositeScore===null||b.missingRequired>0) || (b.compositeScore??-1)-(a.compositeScore??-1));
-  let last: number|null=null, rank=0;
-  return sorted.map((o, i) => {
-    const eligible = o.compositeScore!==null&&!o.missingRequired;
-    if (eligible && (rank===0 || o.compositeScore!==last)) {last=o.compositeScore;rank=i+1;}
-    const dm = o.totalMonetaryValue - (base?.totalMonetaryValue ?? 0);
-    return {...o,rank:eligible?rank:null,deltaMonetaryVsCurrent:dm,deltaPercentVsCurrent:base && base.totalMonetaryValue>0?Math.round(dm/base.totalMonetaryValue*100):0,
-      deltaScoreVsCurrent:eligible&&base&&!base.missingRequired&&base.compositeScore!==null&&o.compositeScore!==null?Math.round((o.compositeScore-base.compositeScore)*10)/10:null};
+  const current=raw.find(o=>o.offerId===currentOffer?.id);
+  const sorted=[...raw].sort((a,b)=>Number(a.finalScore===null||a.missingRequired>0)-Number(b.finalScore===null||b.missingRequired>0)||(b.finalScore??-1)-(a.finalScore??-1));
+  let last:number|null=null,rank=0;
+  return sorted.map((o,i)=>{
+    const eligible=o.finalScore!==null&&!o.missingRequired;
+    if(eligible&&(rank===0||o.finalScore!==last)){last=o.finalScore;rank=i+1;}
+    const dm=o.totalMonetaryValue-(current?.totalMonetaryValue??0);
+    return {...o,rank:eligible?rank:null,deltaMonetaryVsCurrent:dm,deltaPercentVsCurrent:current&&current.totalMonetaryValue>0?Math.round(dm/current.totalMonetaryValue*100):0,
+      deltaScoreVsCurrent:eligible&&current&&!current.missingRequired&&current.finalScore!==null&&o.finalScore!==null?roundPoints(o.finalScore-current.finalScore):null};
   });
 }

@@ -1,0 +1,50 @@
+"use client";
+import type { Concept, EvaluationResult, JobOffer } from "./types";
+import { objectiveValue } from "./initialData";
+import { Fold } from "./OfferLayout";
+
+export const pointsText=(n:number|null)=>n===null?"—":new Intl.NumberFormat("es-ES",{maximumFractionDigits:2}).format(n);
+export function ScoreLabel({result}:{result?:EvaluationResult}){
+  if(!result || result.compositeScore===null)
+    return <><strong className="text-xl tabular-nums text-primary">—</strong><span className="text-xs text-muted-foreground"> / 100</span>{!!result?.extraPoints&&<p className="text-xs text-emerald-700 dark:text-emerald-400">+{pointsText(result.extraPoints)} extra · base pendiente</p>}</>;
+  return <>
+    <strong className="text-xl tabular-nums text-primary">{pointsText(result.compositeScore)}</strong><span className="text-xs text-muted-foreground"> / 100</span>
+    {result.extraPoints>0&&<p className="whitespace-nowrap text-xs font-bold text-emerald-700 dark:text-emerald-400">+{pointsText(result.extraPoints)} extra <span className="font-normal text-muted-foreground">· {pointsText(result.finalScore)} total</span></p>}
+  </>;
+}
+
+export function PointsBreakdown({result,offer,concepts,formatValue,formatCurrency}:{
+  result:EvaluationResult;offer:JobOffer;concepts:Concept[];formatValue:(c:Concept,v:number|boolean|undefined)=>string;formatCurrency:(v:number)=>string;
+}){
+  return <div className="space-y-1.5">
+    {result.groupResults.filter(g=>g.criteria.length>0).map(g=><Fold key={g.groupId} name={`points-${offer.id}`} label={g.groupName}
+      meta={<>{pointsText(g.basePoints)} / {pointsText(g.baseMax)} pt{g.extraPoints>0?<span className="ml-1 text-emerald-700 dark:text-emerald-400">+{pointsText(g.extraPoints)}</span>:null}</>}>
+      <ul className="divide-y divide-border">
+        {g.criteria.map(item=>{
+          const c=concepts.find(x=>x.id===item.conceptId);if(!c)return null;
+          const v=objectiveValue(c,offer);
+          const entered=offer.values[c.id],personal=offer.personalScores?.[c.id];
+          return <li key={c.id} className="py-2 space-y-1">
+            <div className="flex items-start justify-between gap-2">
+              <strong className="min-w-0 break-words">{c.name}</strong>
+              <span className="shrink-0 font-bold text-primary">
+                {item.isExtra? `+${pointsText(item.points)} extra`:item.maxPoints===0?"Sin peso":`${pointsText(item.points)} / ${pointsText(item.maxPoints)} pt`}
+              </span>
+            </div>
+            <p className="text-muted-foreground">
+              {c.scoreMode!=="personal"&&(c.objectiveSource==="fuel"
+                ?`${offer.commuteKmOneWay??"—"} km de ida · ${typeof v==="number"?formatCurrency(v)+"/año":"coste pendiente"}`
+                :formatValue(c,entered))}
+              {c.scoreMode==="both"?" · ":""}
+              {c.scoreMode && c.scoreMode!=="objective"?`Opinión: ${pointsText(personal??null)}/10`:""}
+            </p>
+            <p className="text-muted-foreground">{item.score10===null
+              ?item.isExtra?"Sin dato · no penaliza":item.maxPoints===0?"No cuenta en la nota":"Pendiente"
+              :`Nota del concepto: ${pointsText(item.score10)}/10${item.isExtra?` · máximo +${pointsText(item.maxPoints)} pt`:""}`}</p>
+            {offer.conceptNotes?.[c.id]&&<p className="break-words text-muted-foreground">{offer.conceptNotes[c.id]}</p>}
+          </li>;
+        })}
+      </ul>
+    </Fold>)}
+  </div>;
+}

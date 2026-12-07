@@ -29,7 +29,8 @@ export interface Concept {
   type: CalculationType;
   weight: number; // 1 to 10 (Importance weight)
   isPositive: boolean; // true if higher is better, false if lower is better
-  optional?: boolean;
+  optional?: boolean; // Extra points, excluded from the base denominator
+  bonusPoints?: number;
   scoreMode?: ScoreMode;
   objectiveSource?: "value" | "fuel";
   customUnit?: string;
@@ -71,12 +72,24 @@ export interface JobOffer {
   updatedAt?: string;
 }
 
+export interface ConceptPoints {
+  conceptId: string;
+  isExtra: boolean;
+  score10: number | null;
+  maxPoints: number;
+  points: number | null;
+}
+
 export interface ConceptGroupResult {
   groupId: string;
   groupName: string;
   color: string;
   totalMonetaryValue: number;
   score100: number | null;
+  basePoints: number;
+  baseMax: number;
+  extraPoints: number;
+  criteria: ConceptPoints[];
 }
 
 export interface EvaluationResult {
@@ -86,7 +99,9 @@ export interface EvaluationResult {
   isCurrent: boolean;
   status: OfferStatus;
   totalMonetaryValue: number;
-  compositeScore: number | null;
+  compositeScore: number | null; // Base points out of 100
+  extraPoints: number;
+  finalScore: number | null;
   missingRequired: number;
   missingOptional: number;
   deltaMonetaryVsCurrent: number;

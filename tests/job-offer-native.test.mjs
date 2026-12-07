@@ -10,15 +10,52 @@ test('fixed anchors and the same measured value allow a distinct personal assess
  assert.equal(conceptScore(mixed,{...offer,personalScores:{vac:3}}),4);
  assert.equal(conceptScore({...mixed,personalWeight:100},{...offer,values:{}}),9);
 });
-test('optional blanks omit weight, required blanks block ranking, and a real zero counts',()=>{
- const bonus={...c,id:'bonus',scoreMode:'personal',optional:true};
+test('extras never alter base weights and absent extra gives no bonus',()=>{
+ const bonus={...c,id:'bonus',scoreMode:'personal',optional:true,bonusPoints:4};
+ const base=evaluateJobOffers([offer],[c],[group])[0];
  let [r]=evaluateJobOffers([offer],[c,bonus],[group]);
- assert.equal(r.missingOptional,1);assert.equal(r.missingRequired,0);assert.equal(r.compositeScore,50);assert.equal(r.rank,1);
+ assert.equal(r.missingOptional,1);assert.equal(r.missingRequired,0);assert.equal(r.compositeScore,50);assert.equal(r.finalScore,50);assert.equal(r.rank,1);
  [r]=evaluateJobOffers([offer],[c,{...bonus,optional:false}],[group]);
  assert.equal(r.missingRequired,1);assert.equal(r.rank,null);
  [r]=evaluateJobOffers([{...offer,personalScores:{bonus:0}}],[c,bonus],[group]);
- assert.equal(r.missingOptional,0);assert.equal(r.compositeScore,25);
+ assert.equal(r.missingOptional,0);assert.equal(r.compositeScore,base.compositeScore);assert.equal(r.extraPoints,0);
+ [r]=evaluateJobOffers([{...offer,personalScores:{bonus:7.5}}],[c,bonus],[group]);
+ assert.equal(r.compositeScore,base.compositeScore);assert.equal(r.extraPoints,3);assert.equal(r.finalScore,53);
 });
+
+test('a group worth 20 points splits internal weights 6 + 4 into 12 and 8 points',()=>{
+ const other={...group,id:'other',weight:80};
+ const rest={...c,id:'rest',groupId:'other',weight:1,scoreMode:'personal'};
+ const salary={...c,id:'salary',weight:6,scoreMode:'personal'};
+ const holidays={...c,id:'holidays',weight:4,scoreMode:'personal'};
+ const extra={...c,id:'gift',weight:10,optional:true,bonusPoints:5,scoreMode:'personal'};
+ const input={...offer,personalScores:{salary:8,holidays:10,rest:7,gift:6}};
+ const [r]=evaluateJobOffers([input],[salary,holidays,rest,extra],[{...group,weight:20},other]);
+ const g=r.groupResults[0];
+ assert.equal(g.baseMax,20);
+ assert.deepEqual(g.criteria.map(y=>y.maxPoints),[12,8,5]);
+ assert.ok(Math.abs(g.basePoints-17.6)<1e-10);
+ assert.equal(g.extraPoints,3);assert.equal(r.compositeScore,73.6);assert.equal(r.finalScore,76.6);
+});
+
+test('a group with only extras has no base share; missing base keeps points provisional',()=>{
+ const only={...group,id:'only',weight:90};
+ const bonus={...c,id:'bonus',scoreMode:'personal',optional:true,groupId:only.id};
+ const required={...c,id:'required',scoreMode:'personal',weight:5};
+ const [r]=evaluateJobOffers([{...offer,personalScores:{bonus:10}}],[c,required,bonus],[group,only]);
+ assert.equal(r.groupResults[1].baseMax,0);
+ assert.equal(r.extraPoints,3);assert.equal(r.compositeScore,25);assert.equal(r.rank,null);
+});
+
+test('a perfect base can exceed 100 with an extra, with rank by total',()=>{
+ const bonus={...c,id:'bonus',scoreMode:'personal',optional:true,bonusPoints:4};
+ const first={...offer,id:'first',values:{vac:30},personalScores:{bonus:10}};
+ const second={...first,id:'second',personalScores:{}};
+ const [a,b]=evaluateJobOffers([second,first],[c,bonus],[group]);
+ assert.equal(a.offerId,'first'); assert.equal(a.compositeScore,100);assert.equal(a.finalScore,104);
+ assert.equal(b.compositeScore,100);assert.equal(b.finalScore,100);
+});
+
 test('fuel plus opinion are scored separately, and unknown kilometres are not free',()=>{
  const fuel={...c,id:'drive',objectiveSource:'fuel',scoreMode:'both',scoreZero:1000,scoreTen:0};
  const car={...offer,commuteKmOneWay:10,annualWorkDays:200,workModality:'hibrido',officeDaysPerWeek:5,commuteFuelL100:5,fuelPriceEurL:2,personalScores:{drive:4}};

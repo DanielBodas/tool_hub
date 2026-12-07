@@ -11,7 +11,7 @@ export const scoreModeNames: Record<ScoreMode,string> = {
   objective:"Dato medible", personal:"Mi valoración", both:"Dato + valoración",
 };
 
-export function ScoringFields({concept, update}: {concept:Concept; update:(patch:Partial<Concept>)=>void}) {
+export function ScoringFields({concept, update, section}: {concept:Concept; update:(patch:Partial<Concept>)=>void;section:"data"|"points"}) {
   const mode=concept.scoreMode??"objective", fuel=concept.objectiveSource==="fuel", [zero,ten]=scoreScale(concept);
   const number=(label:string,value:number,onChange:(s:string)=>void,min?:number,max?:number)=>(
     <label className="space-y-1 block"><span>{label}</span>
@@ -19,7 +19,7 @@ export function ScoringFields({concept, update}: {concept:Concept; update:(patch
         onChange={e=>onChange(e.target.value)}/>
     </label>
   );
-  return <div className="space-y-3">
+  if(section==="data")return <div className="space-y-3">
     <fieldset>
       <legend className="font-black mb-1">¿Qué se evalúa?</legend>
       <div className="grid grid-cols-3 gap-1">
@@ -29,14 +29,14 @@ export function ScoringFields({concept, update}: {concept:Concept; update:(patch
           </label>
         ))}
       </div>
-      <p className="text-xs text-muted-foreground mt-1.5">{mode==="personal"?"Tú das una nota de 0 a 10 en cada oferta.":mode==="objective"?"Introduces un dato y se aplica la misma escala a todas las ofertas.":"Introduces un dato y añades tu propia nota de 0 a 10."}</p>
+      <p className="text-xs text-muted-foreground mt-1.5">{mode==="personal"?"Das una nota de 0 a 10 por oferta.":mode==="objective"?"Introduces un dato medible por oferta.":"Introduces un dato y tu nota de 0 a 10."}</p>
     </fieldset>
-    <label className="flex items-center gap-2 min-h-9">
-      <input type="checkbox" className="accent-primary size-4" checked={!!concept.optional} onChange={e=>update({optional:e.target.checked})}/>
-      <span>Opcional · si falta, no penaliza ni bloquea</span>
-    </label>
     {mode!=="personal"&&<div className="grid gap-2 sm:grid-cols-2">
-      {fuel&&<p className="rounded-lg border border-border bg-muted/40 p-2 text-xs">Dato calculado: coste de combustible en €/año</p>}
+      <label className="block space-y-1"><span>Origen del dato</span>
+        <select className={inputStyle} value={fuel?"fuel":"value"} onChange={e=>update({objectiveSource:e.target.value as "fuel"|"value",scoreZero:undefined,scoreTen:undefined})}>
+          <option value="value">Se rellena en la ficha</option><option value="fuel">Combustible del desplazamiento (€/año)</option>
+        </select>
+      </label>
       {!fuel&&<label className="block space-y-1"><span>Unidad</span>
         <select className={inputStyle} value={concept.unit} onChange={e=>update({unit:e.target.value as Concept["unit"],scoreZero:undefined,scoreTen:undefined})}>
           {Object.entries(unitNames).map(([v,n])=><option key={v} value={v}>{n}</option>)}
@@ -46,26 +46,32 @@ export function ScoringFields({concept, update}: {concept:Concept; update:(patch
         <input className={inputStyle} value={concept.customUnit??""} maxLength={24} placeholder="Ej. horas/mes" onChange={e=>update({customUnit:e.target.value})}/>
       </label>}
     </div>}
-    <details className="rounded-xl border border-border bg-muted/30 p-3">
-      <summary className="cursor-pointer font-bold py-1">Cómo puntúa <span className="text-xs font-normal text-muted-foreground">· peso {concept.weight}/10</span></summary>
-      <div className="space-y-3 mt-2">
-        {mode!=="personal"&&<label className="block space-y-1"><span>Origen del dato</span>
-        <select className={inputStyle} value={fuel?"fuel":"value"} onChange={e=>update({objectiveSource:e.target.value as "fuel"|"value",scoreZero:undefined,scoreTen:undefined})}>
-          <option value="value">Se rellena en la ficha</option><option value="fuel">Combustible del desplazamiento (€/año)</option>
+  </div>;
+  return <div className="space-y-3">
+    <section className="rounded-xl border border-border bg-muted/30 p-3 space-y-2" aria-label="Peso y tipo de puntuación">
+      <label className="block font-bold">Cómo cuenta
+        <select className={inputStyle} value={concept.optional?"extra":"base"} onChange={e=>update({optional:e.target.value==="extra"})}>
+          <option value="base">Nota base</option><option value="extra">Extra opcional</option>
         </select>
+      </label>
+      {concept.optional
+        ?<>{number("Máximo de puntos extra",concept.bonusPoints??3,x=>update({bonusPoints:Number(x)}),0,20)}
+          <p className="text-xs text-muted-foreground">Si no existe o queda en blanco, suma 0. No quita peso a otros conceptos.</p></>
+        :number("Peso dentro del grupo (0–10)",concept.weight,x=>update({weight:Number(x)}),0,10)}
+    </section>
+    {mode!=="personal"&&<section className="rounded-xl border border-border bg-card p-3 space-y-2" aria-label="Escala">
+      <h3 className="font-bold">Escala del dato</h3>
+      {fuel||concept.unit!=="BOOLEAN"?<div className="grid grid-cols-2 gap-2">
+        {number("Dato = 0/10",zero,x=>update({scoreZero:x===""?undefined:Number(x)}))}
+        {number("Dato = 10/10",ten,x=>update({scoreTen:x===""?undefined:Number(x)}))}
+      </div>:<label className="flex items-center gap-2">
+        <input type="checkbox" checked={!concept.isPositive} onChange={e=>update({isPositive:!e.target.checked,scoreZero:undefined,scoreTen:undefined})}/> «No» puntúa mejor
       </label>}
-        {number("Peso del concepto (0–10)",concept.weight,x=>update({weight:Number(x)}),0,10)}
-        {mode!=="personal"&&(fuel||concept.unit!=="BOOLEAN")&&<div className="grid grid-cols-2 gap-2">
-          {number("Dato que da 0 puntos",zero,x=>update({scoreZero:x===""?undefined:Number(x)}))}
-          {number("Dato que da 10 puntos",ten,x=>update({scoreTen:x===""?undefined:Number(x)}))}
-        </div>}
-        {mode!=="personal"&&concept.unit==="BOOLEAN"&&!fuel&&<label className="flex gap-2 items-center">
-          <input type="checkbox" checked={!concept.isPositive} onChange={e=>update({isPositive:!e.target.checked,scoreZero:undefined,scoreTen:undefined})}/> «No» puntúa mejor
-        </label>}
-        {mode==="both"&&number("Peso de mi valoración (%)",concept.personalWeight??50,x=>update({personalWeight:Number(x)}),0,100)}
-        {mode!=="personal"&&<p className="text-muted-foreground">Usa la misma escala para todas las ofertas. Si menos es mejor, pon el valor inferior en «10 puntos».</p>}
-        {mode!=="personal"&&!fuel&&concept.unit!=="EUR_YEAR"&&concept.unit!=="EUR_MONTH"&&number("Valor económico anual por unidad (€)",concept.monetaryEquivalencePerUnit??0,x=>update({monetaryEquivalencePerUnit:Number(x)}))}
-      </div>
-    </details>
+      <p className="text-xs text-muted-foreground">Si menos es mejor, pon el valor inferior en «Dato = 10/10».</p>
+      {mode==="both"&&number("Peso de mi valoración (%)",concept.personalWeight??50,x=>update({personalWeight:Number(x)}),0,100)}
+    </section>}
+    {mode!=="personal"&&!fuel&&concept.unit!=="EUR_YEAR"&&concept.unit!=="EUR_MONTH"&&<section className="rounded-xl border border-border bg-card p-3" aria-label="Equivalencia en euros">
+      {number("Valor económico anual por unidad (€)",concept.monetaryEquivalencePerUnit??0,x=>update({monetaryEquivalencePerUnit:Number(x)}))}
+    </section>}
   </div>;
 }
