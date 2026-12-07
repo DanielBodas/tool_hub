@@ -8,7 +8,8 @@ export type UnitType =
   | "SCORE_10"       // Puntuación 1-10
   | "BOOLEAN"        // Sí / No
   | "CUSTOM"
-  | "MINUTES_DAY";   // minutos/día (desplazamiento)
+  | "MINUTES_DAY"    // minutos/día
+  | "KM";             // kilómetros
 
 export interface ConceptGroup {
   id: string;
@@ -20,6 +21,8 @@ export interface ConceptGroup {
 }
 
 export type ScoreMode = "objective" | "personal" | "both";
+
+export type ObjectiveSource = "value" | "fuel" | "commute_time" | "commute_distance";
 
 export interface Concept {
   id: string;
@@ -33,7 +36,7 @@ export interface Concept {
   optional?: boolean; // Extra points, excluded from the base denominator
   bonusPoints?: number;
   scoreMode?: ScoreMode;
-  objectiveSource?: "value" | "fuel";
+  objectiveSource?: ObjectiveSource;
   customUnit?: string;
   scoreZero?: number;
   scoreTen?: number;
@@ -66,6 +69,7 @@ export interface JobOffer {
   conceptNotes?: Record<string, string>; // Justification / notes per concept value
   annualWorkHours?: number;              // Contractual working time, not including travel
   annualWorkDays?: number;               // Actual working days excluding leave and holidays
+  commuteMinutesRoundTrip?: number;      // Total travel minutes on an on-site day
   commuteKmOneWay?: number;               // Distance in km (one-way)
   commuteFuelL100?: number;              // Legacy: shared fuel settings now drive calculations
   fuelPriceEurL?: number;                // Legacy: shared fuel settings now drive calculations

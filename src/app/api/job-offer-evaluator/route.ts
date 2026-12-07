@@ -42,7 +42,8 @@ function validWorkspace(data:Record<string,unknown>){
   const groups=new Set(data.groups.map(g=>g.id));
   return data.groups.every(g=>typeof g.name==="string"&&typeof g.color==="string")&&
     data.concepts.every(c=>groups.has(c.groupId)&&typeof c.name==="string"&&Number.isFinite(c.weight))&&
-    data.offers.every(o=>typeof o.title==="string"&&typeof o.company==="string"&&object(o.values));
+    data.offers.every(o=>typeof o.title==="string"&&typeof o.company==="string"&&object(o.values)&&
+      (o.commuteMinutesRoundTrip===undefined||(typeof o.commuteMinutesRoundTrip==="number"&&Number.isFinite(o.commuteMinutesRoundTrip)&&o.commuteMinutesRoundTrip>=0&&o.commuteMinutesRoundTrip<=1440)));
 }
 export async function GET(){
   if(!await canAccess())return reply({error:"Unauthorized"},401);

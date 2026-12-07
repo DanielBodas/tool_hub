@@ -1,15 +1,15 @@
 "use client";
 import {useId} from "react";
 import {Hash, Heart, Layers, Gauge, Gift, ArrowRight} from "lucide-react";
-import type { Concept, ScoreMode } from "./types";
+import type { Concept, ObjectiveSource, ScoreMode } from "./types";
 import { Fold } from "./OfferLayout";
 import { pointsText } from "./PointsBreakdown";
-import { scoreScale } from "./initialData";
+import { conceptSource, routeSourceUnit, scoreScale } from "./initialData";
 
 export const inputStyle = "w-full px-3 py-2 rounded-xl border border-border bg-background font-bold text-foreground";
 export const unitNames: Record<Concept["unit"], string> = {
   EUR_YEAR:"€/año", EUR_MONTH:"€/mes", DAYS_YEAR:"días/año", DAYS_WEEK:"días/semana",
-  MINUTES_DAY:"min/día", SCORE_10:"puntos", BOOLEAN:"Sí / No", CUSTOM:"Unidad propia",
+  MINUTES_DAY:"min/día", KM:"km de ida", SCORE_10:"puntos", BOOLEAN:"Sí / No", CUSTOM:"Unidad propia",
 };
 export const scoreModeNames: Record<ScoreMode,string> = {
   objective:"Dato medible", personal:"Mi valoración", both:"Dato + valoración",
@@ -19,7 +19,7 @@ const sectionStyle="space-y-2 rounded-xl border border-border bg-muted/50 p-3";
 const choiceStyle="flex min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-border bg-background px-1.5 py-2 text-center has-checked:border-primary/45 has-checked:bg-primary/10 has-checked:text-primary has-focus-visible:ring-2 has-focus-visible:ring-primary";
 const examples: Record<Concept["unit"],string>={
   EUR_YEAR:"600 €/año",EUR_MONTH:"100 €/mes",DAYS_YEAR:"30 días/año",DAYS_WEEK:"2 días/sem.",
-  MINUTES_DAY:"35 min/día",SCORE_10:"7 puntos",BOOLEAN:"Sí",CUSTOM:"10",
+  MINUTES_DAY:"35 min/día",KM:"12 km de ida",SCORE_10:"7 puntos",BOOLEAN:"Sí",CUSTOM:"10",
 };
 const percentages=(n:number)=>Math.max(0,Math.min(100,n));
 
@@ -43,10 +43,11 @@ function SliderField({label,value,max,onChange,unit=""}:{
 }
 
 export function ScoringFields({concept, update, section, maxPoints}: {concept:Concept; update:(patch:Partial<Concept>)=>void;section:"data"|"points";maxPoints?:number}) {
-  const mode=concept.scoreMode??"objective", fuel=concept.objectiveSource==="fuel", [zero,ten]=scoreScale(concept);
-  const unit=fuel?"€/año":concept.unit==="CUSTOM"?(concept.customUnit?.trim()||"unidades"):unitNames[concept.unit];
-  const example=fuel?"400 €/año":concept.unit==="CUSTOM"?`10 ${unit}`:examples[concept.unit];
-  const binary=!fuel&&concept.unit==="BOOLEAN";
+  const mode=concept.scoreMode??"objective", source=conceptSource(concept), linked=source!=="value", [zero,ten]=scoreScale(concept);
+  const unit=linked?unitNames[routeSourceUnit[source]]:concept.unit==="CUSTOM"?(concept.customUnit?.trim()||"unidades"):unitNames[concept.unit];
+  const example=source==="fuel"?"400 €/año":source==="commute_time"?"120 min/día":source==="commute_distance"?"12 km de ida":concept.unit==="CUSTOM"?`10 ${unit}`:examples[concept.unit];
+  const binary=!linked&&concept.unit==="BOOLEAN";
+  const builtInTime=concept.id==="c_commute"&&source==="commute_time";
   const personalShare=percentages(concept.personalWeight??50);
 
   if(section==="data")return <div className="space-y-3">
@@ -64,26 +65,33 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
     <div className="rounded-lg border border-primary/20 bg-primary/5 px-2.5 py-2" aria-label="Ejemplo de ficha">
       <p className="text-xs font-bold text-muted-foreground">Así aparecerá en una oferta · ejemplo</p>
       <div className="mt-1 flex flex-wrap gap-1.5">
-        {mode!=="personal"&&<span className="min-w-0 break-words rounded-md bg-background px-2 py-1 text-xs">{fuel?"Calculado":"Dato"} <strong>{example}</strong></span>}
+        {mode!=="personal"&&<span className="min-w-0 break-words rounded-md bg-background px-2 py-1 text-xs">{linked?"De la ruta":"Dato"} <strong>{example}</strong></span>}
         {mode!=="objective"&&<span className="rounded-md bg-background px-2 py-1 text-xs">Mi valoración <strong>8/10</strong></span>}
       </div>
     </div>
     {mode!=="personal"&&<div className="grid gap-2 sm:grid-cols-2">
       <label className="block min-w-0 space-y-1"><span>Cómo se obtiene</span>
-        <select className={inputStyle} value={fuel?"fuel":"value"} onChange={e=>update({objectiveSource:e.target.value as "fuel"|"value",scoreZero:undefined,scoreTen:undefined})}>
-          <option value="value">Lo escribo en la oferta</option><option value="fuel">Combustible calculado</option>
+        <select className={inputStyle} value={source} onChange={e=>{
+          const next=e.target.value as ObjectiveSource;
+          update({objectiveSource:next,unit:next==="value"?concept.unit:routeSourceUnit[next],scoreZero:undefined,scoreTen:undefined});
+        }}>
+          {!builtInTime&&<option value="value">Lo escribo en la oferta</option>}
+          <option value="commute_time">Tiempo del trayecto (min/día)</option>
+          <option value="commute_distance">Distancia de ida (km)</option>
+          <option value="fuel">Combustible calculado (€/año)</option>
         </select>
       </label>
-      {!fuel&&<label className="block min-w-0 space-y-1"><span>Unidad</span>
+      {!linked&&<label className="block min-w-0 space-y-1"><span>Unidad</span>
         <select className={inputStyle} value={concept.unit} onChange={e=>update({unit:e.target.value as Concept["unit"],scoreZero:undefined,scoreTen:undefined})}>
           {Object.entries(unitNames).map(([v,n])=><option key={v} value={v}>{n}</option>)}
         </select>
       </label>}
-      {!fuel&&concept.unit==="CUSTOM"&&<label className="block min-w-0 space-y-1"><span>Nombre de la unidad</span>
+      {!linked&&concept.unit==="CUSTOM"&&<label className="block min-w-0 space-y-1"><span>Nombre de la unidad</span>
         <input className={inputStyle} value={concept.customUnit??""} maxLength={24} placeholder="Ej. horas/mes" onChange={e=>update({customUnit:e.target.value})}/>
       </label>}
     </div>}
-    {mode!=="personal"&&!fuel&&concept.unit!=="EUR_YEAR"&&concept.unit!=="EUR_MONTH"&&<Fold label="Equivalencia en euros" meta="Opcional" nested>
+    {mode!=="personal"&&linked&&<p className="text-xs text-muted-foreground">Se toma de la ruta de cada oferta. Sirve para la nota sin convertir tiempo o distancia en dinero.</p>}
+    {mode!=="personal"&&!linked&&concept.unit!=="EUR_YEAR"&&concept.unit!=="EUR_MONTH"&&<Fold label="Equivalencia en euros" meta="Opcional" nested>
       <p className="mb-2 text-xs text-muted-foreground">Solo afecta al valor anual estimado, no a la puntuación.</p>
       <label className="block space-y-1">Valor económico anual por unidad (€)
         <input className={inputStyle} type="number" step="any" value={concept.monetaryEquivalencePerUnit??0}

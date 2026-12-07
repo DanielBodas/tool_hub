@@ -11,7 +11,7 @@ import { GroupWeightsMixer } from "./GroupWeightsMixer";
 import { Editor, Fold, compactButton, primaryButton } from "./OfferLayout";
 import { PointsBreakdown, ScoreLabel, pointsText } from "./PointsBreakdown";
 import { ScoringFields, inputStyle, scoreModeNames, unitNames } from "./ScoringFields";
-import { readAmount,remoteDaysPerWeek } from "./decisionMetrics";
+import { readAmount,remoteDaysPerWeek,savedRouteMinutes,routeDistance,routeMinutes } from "./decisionMetrics";
 import {
   ConceptGroup,
   Concept,
@@ -30,6 +30,7 @@ import {
   evaluateJobOffers,
   annualFuelCost,
   offerInputOwners,
+  conceptSource,
   scoreScale,
   templateWeights,
 } from "./initialData";
@@ -74,6 +75,7 @@ export function JobOfferEvaluatorModule() {
 
   // Commute Car Inputs
   const [offerCommuteKm, setOfferCommuteKm] = useState("");
+  const [offerRouteMinutes,setOfferRouteMinutes]=useState("");
 
   // Concept Modal State
   const [showConceptModal, setShowConceptModal] = useState<boolean>(false);
@@ -210,6 +212,7 @@ export function JobOfferEvaluatorModule() {
       setOfferValues(offerToEdit.values || {});
       setOfferConceptNotes(offerToEdit.conceptNotes || {});
       setOfferCommuteKm(offerToEdit.commuteKmOneWay?.toString() ?? "");
+      setOfferRouteMinutes(savedRouteMinutes(offerToEdit)?.toString()??"");
       setOfferPersonalScores(offerToEdit.personalScores ?? {});
       setOfferNotes(offerToEdit.notes ?? "");
     } else {
@@ -228,6 +231,7 @@ export function JobOfferEvaluatorModule() {
       setOfferNotes("");
       setOfferConceptNotes({});
       setOfferCommuteKm("");
+      setOfferRouteMinutes("");
     }
     setShowOfferModal(true);
   };
@@ -264,6 +268,10 @@ export function JobOfferEvaluatorModule() {
     if(draftRemote<5&&offerCommuteKm!==""&&(!Number.isFinite(Number(offerCommuteKm))||Number(offerCommuteKm)<0)){
       offerValidationError("Introduce una distancia válida o deja el campo en blanco.","Distancia de ida (km)");return;
     }
+    if(draftRemote<5&&offerRouteMinutes!==""&&readAmount(Number(offerRouteMinutes),1440)===null){
+      offerValidationError("Introduce el total de minutos de ida y vuelta (0 a 1440) o déjalo en blanco.","Minutos de ida y vuelta");return;
+    }
+    const routeMinutesToSave=offerRouteMinutes===""?undefined:(readAmount(Number(offerRouteMinutes),1440)??undefined);
     let updatedOffers = [...offers];
 
     if (offerIsCurrent) {
@@ -275,7 +283,13 @@ export function JobOfferEvaluatorModule() {
     }
 
     // Keep the legacy saved value in sync, but never ask for it twice.
-    const finalValues={...offerValues,c_telework:draftRemote};
+    const finalValues:Record<string,number|boolean>={...offerValues,c_telework:draftRemote};
+    // Keep old snapshots and the default commute criterion readable in older versions.
+    const legacyTime=concepts.find(c=>c.id==="c_commute");
+    if(!legacyTime||conceptSource(legacyTime)==="commute_time"){
+      if(routeMinutesToSave===undefined)delete finalValues.c_commute;
+      else finalValues.c_commute=routeMinutesToSave;
+    }
 
     const offerId = editingOffer ? editingOffer.id : `offer_${Date.now()}`;
     const newOffer: JobOffer = {
@@ -300,7 +314,8 @@ export function JobOfferEvaluatorModule() {
       createdAt: editingOffer?.createdAt ?? new Date().toISOString(),
       annualWorkHours: annualWorkHours ?? undefined,
       annualWorkDays: annualWorkDays ?? undefined,
-      commuteKmOneWay: offerCommuteKm === "" ? undefined : Number(offerCommuteKm),
+      commuteKmOneWay:offerCommuteKm===""?undefined:(readAmount(Number(offerCommuteKm))??undefined),
+      commuteMinutesRoundTrip:routeMinutesToSave,
       updatedAt: new Date().toISOString(),
     };
 
@@ -322,7 +337,9 @@ export function JobOfferEvaluatorModule() {
   };
 
   // Live estimated commute cost in modal
-  const liveCommuteCost = useMemo(() => {
+  const routeDraft = useMemo(() => {
+    const values={...offerValues};
+    delete values.c_commute;
     const tempOffer: JobOffer = {
       id: "temp",
       title: "",
@@ -337,11 +354,12 @@ export function JobOfferEvaluatorModule() {
           : offerOfficeDays,
       isCurrent: false,
       status: "received",
-      values: offerValues,
+      values,
       annualWorkDays: readAmount(Number(offerAnnualDays), 366) ?? undefined,
       commuteKmOneWay: offerCommuteKm === "" ? undefined : Number(offerCommuteKm),
+      commuteMinutesRoundTrip:offerRouteMinutes===""?undefined:Number(offerRouteMinutes),
     };
-    return annualFuelCost(tempOffer,fuel);
+    return {fuel:annualFuelCost(tempOffer,fuel),minutes:routeMinutes(tempOffer),distance:routeDistance(tempOffer)};
   }, [
     offerLocation,
     offerWorkModality,
@@ -349,6 +367,7 @@ export function JobOfferEvaluatorModule() {
     offerValues,
     offerAnnualDays,
     offerCommuteKm,
+    offerRouteMinutes,
     fuel,
   ]);
 
@@ -369,7 +388,7 @@ export function JobOfferEvaluatorModule() {
     name: conceptName.trim(), description: conceptDescription, groupId: conceptGroupId,
     unit: scoring.unit ?? "SCORE_10", weight: scoring.weight ?? 5, isPositive: scoring.isPositive ?? true,
     type: !scoring.scoreMode && editingConcept ? editingConcept.type
-      : scoring.scoreMode === "personal" || scoring.objectiveSource === "fuel" ? "weighted_score"
+      : scoring.scoreMode === "personal" || (scoring.objectiveSource && scoring.objectiveSource !== "value") ? "weighted_score"
       : scoring.unit === "EUR_YEAR" || scoring.unit === "EUR_MONTH" ? "monetary_direct"
       : scoring.monetaryEquivalencePerUnit ? "monetary_calculated" : "weighted_score",
   });
@@ -383,7 +402,7 @@ export function JobOfferEvaluatorModule() {
   const validateConceptData=(next:Concept)=>{
     let error="";
     if(!next.name||!groups.some(g=>g.id===next.groupId)) error="Introduce un nombre y elige un grupo.";
-    else if(next.scoreMode!=="personal"&&next.objectiveSource!=="fuel"&&next.unit==="CUSTOM"&&!next.customUnit?.trim()) error="Indica el nombre de la unidad.";
+    else if(next.scoreMode!=="personal"&&conceptSource(next)==="value"&&next.unit==="CUSTOM"&&!next.customUnit?.trim()) error="Indica el nombre de la unidad.";
     if(error){setConceptSection("data");alert(error);}
     return !error;
   };
@@ -487,6 +506,10 @@ export function JobOfferEvaluatorModule() {
 
   const formatValue = (concept: Concept, rawVal: number | boolean | undefined) => {
     if (rawVal === undefined || rawVal === null) return "Sin especificar";
+    const source=conceptSource(concept);
+    if(source==="commute_time")return `${pointsText(Number(rawVal))} min/día`;
+    if(source==="commute_distance")return `${pointsText(Number(rawVal))} km de ida`;
+    if(source==="fuel")return `${formatCurrency(Number(rawVal))}/año`;
     if (concept.unit === "BOOLEAN") return rawVal ? "SÍ (Incluido)" : "NO (No incluido)";
     const num = Number(rawVal);
     if (isNaN(num) || num === 0) {
@@ -506,6 +529,8 @@ export function JobOfferEvaluatorModule() {
         return `${num} días/año`;
       case "DAYS_WEEK":
         return `${num} días/sem`;
+      case "KM":
+        return `${pointsText(num)} km`;
       case "MINUTES_DAY":
         return `${num} min/día`;
       case "SCORE_10":
@@ -518,18 +543,35 @@ export function JobOfferEvaluatorModule() {
   };
 
   const intakeOwners=useMemo(()=>offerInputOwners(groups.flatMap(g=>concepts.filter(c=>c.groupId===g.id))),[groups,concepts]);
-  const carCostText=liveCommuteCost===undefined?"pendiente de kilómetros":`${formatCurrency(liveCommuteCost)}/año`;
+  const carCostText=routeDraft.fuel===undefined?"pendiente de kilómetros":`${formatCurrency(routeDraft.fuel)}/año`;
   const workPatternFields=<WorkPatternFields modality={offerWorkModality} remote={draftRemote}
     onModality={handleModalityChange} onRemote={n=>setOfferOfficeDays(5-n)}/>;
-  const carFields=<div className="space-y-1.5 rounded-lg border border-border/70 bg-muted/45 px-2.5 py-2">
-    <p className="text-xs font-bold">Desplazamiento en coche</p>
-    {draftRemote<5?<label className="block space-y-1 text-xs font-bold">Distancia de ida (km)
-      <input aria-label="Distancia de ida (km)" className={inputStyle} type="number" step="any" min={0} value={offerCommuteKm}
-        onChange={event=>{setOfferCommuteKm(event.target.value);setOfferError("");}}/>
-    </label>:<p className="text-xs text-muted-foreground">Sin trayecto en un puesto 100 % remoto.</p>}
-    <p className="text-xs font-bold text-primary">Combustible estimado: {carCostText}</p>
-    {draftRemote<5&&<p className="text-[11px] text-muted-foreground">Referencia común: {fuelSummary(fuel)}.</p>}
+  const carFields=<div className="space-y-2 rounded-lg border border-border/70 bg-muted/45 px-2.5 py-2">
+    <p className="text-xs font-bold">Ruta al trabajo</p>
+    {draftRemote<5?<div className="grid grid-cols-2 gap-2">
+      <label className="block min-w-0 space-y-1 text-xs font-bold">Distancia de ida
+        <span className="block text-[11px] font-normal text-muted-foreground">km</span>
+        <input aria-label="Distancia de ida (km)" className={inputStyle} type="number" inputMode="decimal" step="any" min={0} placeholder="Ej. 12" value={offerCommuteKm}
+          onChange={event=>{setOfferCommuteKm(event.target.value);setOfferError("");}}/>
+      </label>
+      <label className="block min-w-0 space-y-1 text-xs font-bold">Tiempo total
+        <span className="block text-[11px] font-normal text-muted-foreground">min/día · ida y vuelta</span>
+        <input aria-label="Minutos de ida y vuelta" className={inputStyle} type="number" inputMode="decimal" step="any" min={0} max={1440} placeholder="Ej. 120" value={offerRouteMinutes}
+          onChange={event=>{setOfferRouteMinutes(event.target.value);setOfferError("");}}/>
+      </label>
+    </div>:<p className="text-xs text-muted-foreground">Sin trayecto en un puesto 100 % remoto.</p>}
+    <div className="rounded-md bg-primary/5 px-2 py-1.5">
+      <p className="text-xs font-bold text-primary">Combustible estimado: {carCostText}</p>
+      {draftRemote<5&&<p className="text-[11px] text-muted-foreground">Solo depende de los km y días de oficina ({fuelSummary(fuel)}). El tiempo se puntúa aparte.</p>}
+    </div>
   </div>;
+  const routeValue=(c:Concept)=>{
+    const source=conceptSource(c);
+    if(source==="fuel")return routeDraft.fuel;
+    if(source==="commute_time")return routeDraft.minutes??undefined;
+    if(source==="commute_distance")return routeDraft.distance??undefined;
+    return undefined;
+  };
 
   if (isLoading) {
     return (
@@ -710,23 +752,21 @@ export function JobOfferEvaluatorModule() {
                   const mode=c.scoreMode??"objective";
                   const needsDatum=mode==="objective"||(mode==="both"&&(c.personalWeight??50)<100);
                   const needsOpinion=mode==="personal"||(mode==="both"&&(c.personalWeight??50)>0);
-                  const autoDatum=c.id==="c_telework"||(c.id==="c_commute"&&c.unit==="MINUTES_DAY"&&draftRemote===5);
-                  const missingDatum=c.objectiveSource==="fuel"?liveCommuteCost===undefined:!autoDatum&&offerValues[c.id]===undefined;
+                  const missingDatum=conceptSource(c)!=="value"?routeValue(c)===undefined:c.id!=="c_telework"&&offerValues[c.id]===undefined;
                   return !c.optional&&((needsDatum&&missingDatum)||(needsOpinion&&offerPersonalScores[c.id]===undefined));
                 }).length;
                 return <Fold key={group.id} label={group.name} name="offer-editor" meta={pending?`${pending} sin dato`:undefined}>
 
                   <div className="space-y-2">{criteria.map(c=>{
                     const drivesWork=c.id===intakeOwners.work,drivesCar=c.id===intakeOwners.car;
-                    const measured=offerValues[c.id];
+                    const measured=offerValues[c.id],source=conceptSource(c);
                     return <section aria-label={c.name} key={c.id} className="space-y-2 rounded-xl border border-border bg-card p-2 sm:p-3">
                     <div className="flex flex-wrap items-baseline gap-1.5"><h3 className="font-bold">{c.name}</h3>{c.optional&&<span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">Extra opcional</span>}</div>
                     {c.description&&<p className="text-xs text-muted-foreground">{c.description}</p>}
                     {drivesWork&&workPatternFields}
-                    {c.scoreMode!=="personal"&&(c.objectiveSource==="fuel"?
-                      (!drivesCar&&<p className="rounded-lg bg-muted p-2 text-xs">Combustible estimado: {carCostText}. Se usa la misma distancia.</p>):
+                    {c.scoreMode!=="personal"&&(source!=="value"?
+                      (!drivesCar&&<p className="rounded-lg bg-muted p-2 text-xs">Dato de la ruta: <strong>{formatValue(c,routeValue(c))}</strong></p>):
                       c.id==="c_telework"?null:
-                      c.id==="c_commute"&&c.unit==="MINUTES_DAY"&&draftRemote===5?<p className="text-xs text-muted-foreground">Tiempo de trayecto: 0 min/día en remoto.</p>:
                       c.unit==="SCORE_10"?<RatingScale label="Dato · escala de 0 a 10" accessibleLabel={`Dato de ${c.name}`}
                         value={typeof measured==="number"?measured:undefined}
                         onChange={value=>setOfferValues(previous=>{const next={...previous};if(value===undefined)delete next[c.id];else next[c.id]=value;return next;})}/>:
@@ -750,7 +790,7 @@ export function JobOfferEvaluatorModule() {
                   </section>;})}</div>
                 </Fold>;
               })}
-            {(!intakeOwners.work||!intakeOwners.car)&&<Fold label={!intakeOwners.work?"Modalidad y desplazamiento":"Desplazamiento en coche"} name="offer-editor" meta="Datos de la oferta">
+            {(!intakeOwners.work||!intakeOwners.car)&&<Fold label={!intakeOwners.work?"Modalidad y trayecto":"Ruta al trabajo"} name="offer-editor" meta="Datos de la oferta">
               <div className="space-y-2">{!intakeOwners.work&&workPatternFields}{!intakeOwners.car&&carFields}</div>
             </Fold>}
             <Fold label="Notas de la oferta" name="offer-editor">

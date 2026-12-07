@@ -109,10 +109,28 @@ test('integrated inputs use the selected template once and retain a fallback',()
  const telework={...c,id:'c_telework'}, commute={...c,id:'c_commute',unit:'MINUTES_DAY'};
  const fuel={...c,id:'gas',objectiveSource:'fuel'};
  const alternate={...fuel,id:'gas-alt'};
- assert.deepEqual(offerInputOwners([commute,telework,alternate,fuel]),{work:'c_telework',car:'gas-alt'});
+ assert.deepEqual(offerInputOwners([commute,telework,alternate,fuel]),{work:'c_telework',car:'c_commute'});
  assert.deepEqual(offerInputOwners([telework,commute]),{work:'c_telework',car:'c_commute'});
  assert.deepEqual(offerInputOwners([fuel]),{work:'gas',car:'gas'});
  assert.deepEqual(offerInputOwners([telework]),{work:'c_telework',car:undefined});
  assert.deepEqual(offerInputOwners([]),{work:undefined,car:undefined});
  assert.equal(objectiveValue(commute,{...offer,workModality:'remoto',values:{c_commute:30}}),0);
+});
+
+test('route distance and duration feed independent scores and only fuel affects money',()=>{
+ const time={...c,id:'c_commute',unit:'MINUTES_DAY',type:'monetary_calculated',monetaryEquivalencePerUnit:-25};
+ const alsoTime={...c,id:'time',objectiveSource:'commute_time',scoreZero:120,scoreTen:0};
+ const fuel={...c,id:'gas',objectiveSource:'fuel',scoreZero:1000,scoreTen:0};
+ const distance={...c,id:'distance',objectiveSource:'commute_distance',scoreZero:60,scoreTen:0};
+ const settings={consumptionL100:5,priceEurL:2};
+ const near={...offer,workModality:'presencial',annualWorkDays:200,commuteKmOneWay:10,commuteMinutesRoundTrip:120,values:{c_commute:45}};
+ const quick={...near,commuteMinutesRoundTrip:30};
+ assert.equal(objectiveValue(time,near,settings),120);
+ assert.equal(objectiveValue(alsoTime,near,settings),120);
+ assert.equal(objectiveValue(distance,near,settings),10);
+ assert.equal(objectiveValue(time,{...near,commuteMinutesRoundTrip:undefined},settings),45);
+ assert.equal(conceptScore(alsoTime,near,settings),0);assert.equal(conceptScore(alsoTime,quick,settings),7.5);
+ assert.equal(annualFuelCost(near,settings),400);assert.equal(annualFuelCost(quick,settings),400);
+ assert.equal(evaluateJobOffers([near],[time,fuel],[group],settings)[0].totalMonetaryValue,-400);
+ assert.equal(evaluateJobOffers([quick],[time,fuel],[group],settings)[0].totalMonetaryValue,-400);
 });

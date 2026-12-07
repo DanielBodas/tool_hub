@@ -1,4 +1,4 @@
-import {remoteDaysPerWeek} from "./decisionMetrics.ts";
+import {remoteDaysPerWeek,routeDistance,routeMinutes} from "./decisionMetrics.ts";
 import type {
   ConceptGroup,
   Concept,
@@ -6,6 +6,7 @@ import type {
   EvaluationResult,
   ConceptGroupResult,
   ConceptPoints,
+  ObjectiveSource,
 } from "./types";
 
 export type FuelSettings = Readonly<{
@@ -121,8 +122,8 @@ export const DEFAULT_CONCEPTS: Concept[] = [
     name: "Desplazamiento Diario (Minutos)",
     description: "Minutos de ida y vuelta al lugar de trabajo por día presencial",
     unit: "MINUTES_DAY",
-    type: "monetary_calculated",
-    monetaryEquivalencePerUnit: -25, // Impacto monetario negativo estimado por minuto diario de trayecto
+    type: "weighted_score",
+    objectiveSource: "commute_time",
     weight: 6,
     isPositive: false,
   },
@@ -257,11 +258,17 @@ export const DEFAULT_OFFERS: JobOffer[] = [
   },
 ];
 
-/** Show each shared input once, where its datum is used. */
+export function conceptSource(c:Concept):ObjectiveSource {
+  if(c.objectiveSource&&c.objectiveSource!=="value")return c.objectiveSource;
+  return c.id==="c_commute"&&c.unit==="MINUTES_DAY"?"commute_time":"value";
+}
+export const routeSourceUnit={commute_time:"MINUTES_DAY",commute_distance:"KM",fuel:"EUR_YEAR"} as const;
+
+/** A single input block feeds all route concepts, wherever their groups are. */
 export function offerInputOwners(orderedConcepts:Concept[]){
   const telework=orderedConcepts.find(c=>c.id==="c_telework")?.id;
-  const car=orderedConcepts.find(c=>c.objectiveSource==="fuel"&&c.scoreMode!=="personal")?.id
-    ??orderedConcepts.find(c=>c.id==="c_commute")?.id;
+  const car=orderedConcepts.find(c=>c.id==="c_commute")?.id
+    ??orderedConcepts.find(c=>conceptSource(c)!=="value"&&c.scoreMode!=="personal")?.id;
   return {work:telework??car,car};
 }
 
@@ -269,8 +276,8 @@ export function annualFuelCost(offer: JobOffer,fuel:FuelSettings=DEFAULT_FUEL_SE
 
   const presencialDaysPerWeek=5-(remoteDaysPerWeek(offer)??0);
   if (presencialDaysPerWeek <= 0) return 0;
-  const kmOneWay=offer.commuteKmOneWay;
-  if(typeof kmOneWay!=="number"||!Number.isFinite(kmOneWay)||kmOneWay<0)return undefined;
+  const kmOneWay=routeDistance(offer);
+  if(kmOneWay===null)return undefined;
 
   const workingWeeksPerYear =
     typeof offer.annualWorkDays === "number" && offer.annualWorkDays > 0 && offer.annualWorkDays <= 366
@@ -360,8 +367,10 @@ export function calculateConceptNormalizedScore(
 }
 
 export function scoreScale(concept: Concept): [number, number] {
-  const scale: [number, number] = concept.objectiveSource === "fuel"
-    ? [3000, 0]
+  const source=conceptSource(concept);
+  const scale: [number, number] = source==="fuel" ? [3000,0]
+    : source==="commute_time" ? [concept.id==="c_commute"?90:120,0]
+    : source==="commute_distance" ? [60,0]
     : concept.id === "c_salary_base" ? [40000, 85000]
     : concept.unit === "EUR_MONTH" ? [0, 300]
     : concept.unit === "EUR_YEAR" ? [0, 10000]
@@ -370,14 +379,16 @@ export function scoreScale(concept: Concept): [number, number] {
     : concept.unit === "MINUTES_DAY" ? [0, 90]
     : concept.unit === "BOOLEAN" ? [0, 1]
     : [0, 10];
-  if (concept.objectiveSource !== "fuel" && !concept.isPositive) scale.reverse();
+  if (source==="value" && !concept.isPositive) scale.reverse();
   return [concept.scoreZero ?? scale[0], concept.scoreTen ?? scale[1]];
 }
 
 export function objectiveValue(concept: Concept, offer: JobOffer,fuel:FuelSettings=DEFAULT_FUEL_SETTINGS): number | boolean | undefined {
-  if(concept.objectiveSource==="fuel")return annualFuelCost(offer,fuel);
+  const source=conceptSource(concept);
+  if(source==="fuel")return annualFuelCost(offer,fuel);
+  if(source==="commute_time")return routeMinutes(offer)??undefined;
+  if(source==="commute_distance")return routeDistance(offer)??undefined;
   if(concept.id==="c_telework")return remoteDaysPerWeek(offer)??undefined;
-  if(concept.id==="c_commute"&&concept.unit==="MINUTES_DAY"&&remoteDaysPerWeek(offer)===5)return 0;
   return offer.values[concept.id];
 }
 
@@ -428,7 +439,7 @@ export function evaluateJobOffers(offers: JobOffer[], concepts: Concept[], group
     const groupResults:ConceptGroupResult[]=weights.map(({group,criteria,baseMax})=>{
       let groupMoney=0,groupBase=0,groupExtra=0,recorded=0;
       const contributions=criteria.map(({concept:c,maxPoints}):ConceptPoints=>{
-        if(c.objectiveSource!=="fuel"&&c.scoreMode!=="personal")groupMoney+=calculateConceptMonetaryValue(c,objectiveValue(c,offer,fuel));
+        if(conceptSource(c)==="value"&&c.scoreMode!=="personal")groupMoney+=calculateConceptMonetaryValue(c,objectiveValue(c,offer,fuel));
         const score10=conceptScore(c,offer,fuel);
         let points:number|null=maxPoints===0?0:score10===null?null:score10/10*maxPoints;
         if(c.optional){

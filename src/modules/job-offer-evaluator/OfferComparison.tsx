@@ -3,7 +3,7 @@ import {useState} from "react";
 import {ArrowLeftRight, BriefcaseBusiness, ChevronDown, ChevronRight, ChevronUp, Gauge, List, Wallet} from "lucide-react";
 import {Editor, compactButton, primaryButton} from "./OfferLayout";
 import {ScoreLabel, pointsText} from "./PointsBreakdown";
-import {annualFuelCost, objectiveValue, fuelSummary, calculateConceptMonetaryValue, type FuelSettings} from "./initialData";
+import {annualFuelCost, conceptSource, objectiveValue, fuelSummary, calculateConceptMonetaryValue, type FuelSettings} from "./initialData";
 import {getDecisionMetrics} from "./decisionMetrics";
 import type {Concept,ConceptGroup,ConceptGroupResult,EvaluationResult,JobOffer} from "./types";
 
@@ -74,8 +74,10 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
     {label:"Teletrabajo",a:dA.remote,b:dB.remote,format:remoteFmt,delta:remoteFmt},
     {label:"Vacaciones",a:dA.vacation,b:dB.vacation,format:withUnit("días"),delta:withUnit("días"),hint:"al año"},
   ];
-  if(dA.commuteHours!==null||dB.commuteHours!==null)overview.push({label:"Tiempo de trayecto",a:dA.commuteHours,b:dB.commuteHours,format:hoursFmt,delta:hoursFmt,hint:dA.commuteUsesDefaultDays||dB.commuteUsesDefaultDays?"estimado*":"estimado"});
+  if(dA.commuteMinutes!==null||dB.commuteMinutes!==null)overview.push({label:"Tiempo de trayecto",a:dA.commuteMinutes,b:dB.commuteMinutes,format:withUnit("min/día"),delta:withUnit("min/día"),hint:"ida y vuelta"});
   const more:Row[]=[
+    {label:"Distancia de ida",a:dA.commuteKm,b:dB.commuteKm,format:withUnit("km"),delta:withUnit("km")},
+    {label:"Tiempo de trayecto al año",a:dA.commuteHours,b:dB.commuteHours,format:hoursFmt,delta:hoursFmt,hint:dA.commuteUsesDefaultDays||dB.commuteUsesDefaultDays?"estimado*":"estimado"},
     {label:"Variable estimado",a:dA.bonus,b:dB.bonus,format:money,delta:eurosYear},
     {label:"Fijo + variable estimado",a:dA.cashTotal,b:dB.cashTotal,format:money,delta:eurosYear},
     {label:"Horas de trabajo al año",a:dA.annualHours,b:dB.annualHours,format:hoursFmt,delta:hoursFmt},
@@ -126,7 +128,7 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
     <section id="job-compare-summary" aria-label="Resumen de la comparativa" hidden={view!=="summary"} className="overflow-hidden rounded-xl border border-border bg-card">
       {view==="summary"&&<>
         <ComparisonRows rows={showMore?[...overview,...more]:overview} names={names}/>
-        {(dA.commuteUsesDefaultDays||dB.commuteUsesDefaultDays)&&<p className="px-2.5 py-1 text-[11px] text-muted-foreground">* Trayecto estimado sobre 220 días laborables si falta el calendario.</p>}
+        {showMore&&(dA.commuteUsesDefaultDays||dB.commuteUsesDefaultDays)&&<p className="px-2.5 py-1 text-[11px] text-muted-foreground">* Trayecto estimado sobre 220 días laborables si falta el calendario.</p>}
         {showMore&&<p className="px-2.5 py-1 text-[11px] text-muted-foreground">Combustible: {fuelSummary(fuel)}. El valor estimado incluye beneficios valorados y descuenta ese gasto.</p>}
         <button type="button" aria-expanded={showMore} onClick={()=>{setShowMore(!showMore);if(showMore)window.scrollTo({top:0,behavior:"instant"});}}
           className="flex min-h-11 w-full items-center justify-center gap-1 border-t border-border/70 px-2 text-xs font-bold text-primary hover:bg-muted">
@@ -248,7 +250,7 @@ function GroupBreakdown({group,items,sides,fuel,formatValue}:{
             const value=objectiveValue(c,offer,fuel);
             const score=scores[i]?.criteria.find(x=>x.conceptId===c.id);
             const personal=offer.personalScores?.[c.id],note=offer.conceptNotes?.[c.id];
-            const amount=c.objectiveSource==="fuel"||c.scoreMode==="personal"?0:calculateConceptMonetaryValue(c,value);
+            const amount=conceptSource(c)!=="value"||c.scoreMode==="personal"?0:calculateConceptMonetaryValue(c,value);
             return <div key={offer.id} className={`min-w-0 space-y-0.5 rounded-lg border p-1.5 text-xs ${i?"border-primary/20 bg-primary/5":"border-border bg-muted/40"}`}>
               <span className="sr-only">{offer.title}: </span>
               <strong className="break-words tabular-nums text-primary">{score?.isExtra?`+${pointsText(score.points)} / ${pointsText(score.maxPoints)} pt`:score?.points===null?"Pendiente":score?.maxPoints===0?"Sin peso":`${pointsText(score?.points??null)} / ${pointsText(score?.maxPoints??null)} pt`}</strong>
