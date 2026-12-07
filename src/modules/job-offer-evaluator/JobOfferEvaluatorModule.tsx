@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { DecisionSummary } from "./DecisionSummary";
+import { WeightedComparison } from "./WeightedComparison";
 import { readAmount } from "./decisionMetrics";
 import {
   ConceptGroup,
@@ -907,7 +908,10 @@ export function JobOfferEvaluatorModule() {
           </div>
 
           {selectedOfferA && selectedOfferB && (
-            <DecisionSummary offers={[selectedOfferA, selectedOfferB]} />
+            <>
+              <DecisionSummary offers={[selectedOfferA, selectedOfferB]} />
+              <WeightedComparison offers={[selectedOfferA, selectedOfferB]} concepts={concepts} />
+            </>
           )}
 
           {/* TOP COMPARISON SUMMARY HEADER CARDS (2 COLUMNS) */}
