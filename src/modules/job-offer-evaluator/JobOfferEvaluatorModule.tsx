@@ -581,7 +581,7 @@ export function JobOfferEvaluatorModule() {
   }
 
   return (
-    <div className="w-full max-w-6xl mx-auto space-y-3 pb-5">
+    <div className="w-full max-w-6xl mx-auto space-y-3 pb-5 [color-scheme:light_dark]">
       <div className={`rounded-xl border border-border bg-card p-2.5 shadow-2xs items-center justify-between gap-2 flex-wrap sm:flex ${conflict||canRetry||(statusMessage&&statusMessage!=="Guardado"&&statusMessage!=="Guardando...")?"flex":"hidden"}`}>
         <div className="hidden sm:block">
           <span className="text-[10px] font-black uppercase tracking-widest text-primary">Evaluador de ofertas de empleo</span>

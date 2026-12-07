@@ -6,7 +6,7 @@ import { Fold } from "./OfferLayout";
 import { pointsText } from "./PointsBreakdown";
 import { conceptSource, routeSourceUnit, scoreScale } from "./initialData";
 
-export const inputStyle = "w-full px-3 py-2 rounded-xl border border-border bg-background font-bold text-foreground";
+export const inputStyle = "w-full px-3 py-2 rounded-xl border border-border bg-background font-bold text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary";
 const unitNames: Record<Concept["unit"], string> = {
   EUR_YEAR:"€/año", EUR_MONTH:"€/mes", DAYS_YEAR:"días/año", DAYS_WEEK:"días/semana",
   MINUTES_DAY:"min/día", KM:"km de ida", SCORE_10:"puntos", BOOLEAN:"Sí / No", CUSTOM:"Unidad propia",
