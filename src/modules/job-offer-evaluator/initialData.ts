@@ -1,4 +1,4 @@
-import {
+import type {
   ConceptGroup,
   Concept,
   JobOffer,
@@ -255,7 +255,10 @@ export function calculateCommuteAnnualExpense(offer: JobOffer): number {
 
   if (presencialDaysPerWeek <= 0) return 0;
 
-  const workingWeeksPerYear = 44; // 220 working days / 5 = 44 weeks
+  const workingWeeksPerYear =
+    typeof offer.annualWorkDays === "number" && offer.annualWorkDays > 0 && offer.annualWorkDays <= 366
+      ? offer.annualWorkDays / 5
+      : 44; // Default estimate: 220 working days
   const presencialDaysPerYear = presencialDaysPerWeek * workingWeeksPerYear;
 
   const kmPerYear = presencialDaysPerYear * (kmOneWay * 2);
@@ -321,8 +324,8 @@ export function calculateConceptNormalizedScore(
       score = Math.min(10, Math.max(0, ((val - 20) / 10) * 10));
       break;
     case "MINUTES_DAY":
-      // 0 min -> 10 pts, 60+ min -> 0 pts
-      score = Math.max(0, 10 - (val / 60) * 10);
+      // Normalize in ascending order; isPositive controls direction below.
+      score = Math.min(10, Math.max(0, (val / 60) * 10));
       break;
     case "EUR_YEAR":
     case "EUR_MONTH":

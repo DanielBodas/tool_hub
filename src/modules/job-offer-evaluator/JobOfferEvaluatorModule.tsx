@@ -2,11 +2,12 @@
 
 import React, { useState, useEffect, useMemo } from "react";
 import { LoadingScreen } from "@/components/LoadingScreen";
+import { DecisionSummary } from "./DecisionSummary";
+import { readAmount } from "./decisionMetrics";
 import {
   ConceptGroup,
   Concept,
   JobOffer,
-  EvaluationResult,
   UnitType,
   CalculationType,
   OfferStatus,
@@ -75,6 +76,8 @@ export function JobOfferEvaluatorModule() {
   const [offerLocation, setOfferLocation] = useState<string>("");
   const [offerWorkModality, setOfferWorkModality] = useState<WorkModality>("hibrido");
   const [offerOfficeDays, setOfferOfficeDays] = useState<number>(3);
+  const [offerAnnualHours, setOfferAnnualHours] = useState("");
+  const [offerAnnualDays, setOfferAnnualDays] = useState("");
   const [offerIsCurrent, setOfferIsCurrent] = useState<boolean>(false);
   const [offerStatus, setOfferStatus] = useState<OfferStatus>("received");
   const [offerValues, setOfferValues] = useState<Record<string, number | boolean>>({});
@@ -291,6 +294,8 @@ export function JobOfferEvaluatorModule() {
       setOfferOfficeDays(
         offerToEdit.officeDaysPerWeek !== undefined ? offerToEdit.officeDaysPerWeek : 3
       );
+      setOfferAnnualHours(offerToEdit.annualWorkHours?.toString() ?? "");
+      setOfferAnnualDays(offerToEdit.annualWorkDays?.toString() ?? "");
       setOfferIsCurrent(offerToEdit.isCurrent);
       setOfferStatus(offerToEdit.status);
       setOfferValues(offerToEdit.values || {});
@@ -305,6 +310,8 @@ export function JobOfferEvaluatorModule() {
       setOfferLocation("Madrid");
       setOfferWorkModality("hibrido");
       setOfferOfficeDays(3);
+      setOfferAnnualHours("");
+      setOfferAnnualDays("");
       setOfferIsCurrent(offers.length === 0);
       setOfferStatus("received");
       const initialVals: Record<string, number | boolean> = {
@@ -314,7 +321,7 @@ export function JobOfferEvaluatorModule() {
         if (initialVals[c.id] === undefined) {
           if (c.unit === "BOOLEAN") initialVals[c.id] = false;
           else if (c.unit === "SCORE_10") initialVals[c.id] = 5;
-          else initialVals[c.id] = 0;
+          else if (!["c_salary_base", "c_bonus_annual", "c_vacation", "c_commute"].includes(c.id)) initialVals[c.id] = 0;
         }
       });
       setOfferValues(initialVals);
@@ -358,6 +365,12 @@ export function JobOfferEvaluatorModule() {
       return;
     }
 
+    const annualWorkHours = offerAnnualHours === "" ? undefined : readAmount(Number(offerAnnualHours), 8760);
+    const annualWorkDays = offerAnnualDays === "" ? undefined : readAmount(Number(offerAnnualDays), 366);
+    if ((offerAnnualHours !== "" && !annualWorkHours) || (offerAnnualDays !== "" && (!annualWorkDays || !Number.isInteger(annualWorkDays)))) {
+      alert("Introduce unas horas anuales válidas y entre 1 y 366 días laborables, o déjalos en blanco.");
+      return;
+    }
     let updatedOffers = [...offers];
 
     if (offerIsCurrent) {
@@ -397,6 +410,8 @@ export function JobOfferEvaluatorModule() {
       status: offerIsCurrent ? "current" : offerStatus,
       values: finalValues,
       conceptNotes: offerConceptNotes,
+      annualWorkHours: annualWorkHours ?? undefined,
+      annualWorkDays: annualWorkDays ?? undefined,
       commuteKmOneWay: Number(offerCommuteKm),
       commuteFuelL100: Number(offerCommuteFuelL100),
       fuelPriceEurL: Number(offerFuelPriceEurL),
@@ -437,6 +452,7 @@ export function JobOfferEvaluatorModule() {
       isCurrent: false,
       status: "received",
       values: offerValues,
+      annualWorkDays: readAmount(Number(offerAnnualDays), 366) ?? undefined,
       commuteKmOneWay: Number(offerCommuteKm),
       commuteFuelL100: Number(offerCommuteFuelL100),
       fuelPriceEurL: Number(offerFuelPriceEurL),
@@ -447,6 +463,7 @@ export function JobOfferEvaluatorModule() {
     offerWorkModality,
     offerOfficeDays,
     offerValues,
+    offerAnnualDays,
     offerCommuteKm,
     offerCommuteFuelL100,
     offerFuelPriceEurL,
@@ -889,6 +906,10 @@ export function JobOfferEvaluatorModule() {
             </div>
           </div>
 
+          {selectedOfferA && selectedOfferB && (
+            <DecisionSummary offers={[selectedOfferA, selectedOfferB]} />
+          )}
+
           {/* TOP COMPARISON SUMMARY HEADER CARDS (2 COLUMNS) */}
           <div className="grid grid-cols-2 gap-2 sm:gap-4">
             {/* Position 1 Summary */}
@@ -912,7 +933,7 @@ export function JobOfferEvaluatorModule() {
 
               <div className="bg-muted/40 p-2 sm:p-2.5 rounded-xl border border-border text-center">
                 <span className="text-[8px] sm:text-[9px] font-extrabold uppercase text-muted-foreground block break-words">
-                  Valor Percibido
+                  Valor personal estimado
                 </span>
                 <span className="text-sm sm:text-xl font-black text-foreground block break-words">
                   {formatCurrency(evalResultA?.totalMonetaryValue || 0)}/año
@@ -941,7 +962,7 @@ export function JobOfferEvaluatorModule() {
 
               <div className="bg-muted/40 p-2 sm:p-2.5 rounded-xl border border-border text-center">
                 <span className="text-[8px] sm:text-[9px] font-extrabold uppercase text-muted-foreground block break-words">
-                  Valor Percibido
+                  Valor personal estimado
                 </span>
                 <span className="text-sm sm:text-xl font-black text-foreground block break-words">
                   {formatCurrency(evalResultB?.totalMonetaryValue || 0)}/año
@@ -1244,7 +1265,7 @@ export function JobOfferEvaluatorModule() {
 
                   <div className="bg-muted/40 rounded-xl p-3 border border-border/60 mb-3 text-center">
                     <span className="text-[9px] font-extrabold text-muted-foreground uppercase block">
-                      Valor Percibido Total
+                      Valor personal estimado
                     </span>
                     <div className="text-xl font-black text-foreground mt-0.5">
                       {formatCurrency(result.totalMonetaryValue)}
@@ -1781,6 +1802,24 @@ export function JobOfferEvaluatorModule() {
               </div>
             </div>
 
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="grid gap-1 font-bold">
+                Horas de trabajo al año
+                <input type="number" min={1} max={8760} step="any" placeholder="Opcional"
+                  className="w-full rounded-xl border border-border bg-background px-3 py-2"
+                  value={offerAnnualHours} onChange={(e) => setOfferAnnualHours(e.target.value)} />
+              </label>
+              <label className="grid gap-1 font-bold">
+                Días trabajados al año
+                <input type="number" min={1} max={366} placeholder="Opcional"
+                  className="w-full rounded-xl border border-border bg-background px-3 py-2"
+                  value={offerAnnualDays} onChange={(e) => setOfferAnnualDays(e.target.value)} />
+              </label>
+              <p className="text-[11px] text-muted-foreground sm:col-span-2">
+                Usa el calendario laboral del puesto. No incluyas vacaciones, festivos ni trayectos.
+              </p>
+            </div>
+
             {/* DEDICATED CAR COMMUTE CALCULATOR SECTION */}
             <div className="bg-muted/40 p-3 rounded-xl border border-border space-y-2">
               <div className="flex justify-between items-center">
@@ -1880,12 +1919,15 @@ export function JobOfferEvaluatorModule() {
                               ? Number(offerValues[concept.id])
                               : ""
                           }
-                          onChange={(e) =>
-                            setOfferValues({
-                              ...offerValues,
-                              [concept.id]: Number(e.target.value),
-                            })
-                          }
+                          onChange={(e) => {
+                            const value = e.target.value;
+                            setOfferValues((previous) => {
+                              const next = { ...previous };
+                              if (value === "") delete next[concept.id];
+                              else next[concept.id] = Number(value);
+                              return next;
+                            });
+                          }}
                           className="w-36 px-2.5 py-1 rounded-lg border border-border bg-background font-bold text-foreground text-right"
                         />
                       )}
