@@ -3,7 +3,8 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { DecisionSummary } from "./DecisionSummary";
-import { BriefcaseBusiness, SlidersHorizontal, ArrowLeftRight, Plus } from "lucide-react";
+import { BriefcaseBusiness, SlidersHorizontal, ArrowLeftRight, Plus, ChevronDown } from "lucide-react";
+import { GroupWeightsMixer } from "./GroupWeightsMixer";
 import { Editor, Fold, compactButton, primaryButton } from "./OfferLayout";
 import { PointsBreakdown, ScoreLabel, pointsText } from "./PointsBreakdown";
 import { ScoringFields, inputStyle, scoreModeNames, unitNames } from "./ScoringFields";
@@ -86,12 +87,10 @@ export function JobOfferEvaluatorModule() {
   const [scoring, setScoring] = useState<Partial<Concept>>({});
   const [offerPersonalScores, setOfferPersonalScores] = useState<Record<string, number>>({});
   const [offerNotes, setOfferNotes] = useState("");
-  const [groupWeight, setGroupWeight] = useState(1);
 
   // Group Modal State
   const [showGroupModal, setShowGroupModal] = useState<boolean>(false);
   const [showGroupWeights,setShowGroupWeights]=useState(false);
-  const [weightDraft,setWeightDraft]=useState<Record<string,number>>({});
   const [editingGroup, setEditingGroup] = useState<ConceptGroup | null>(null);
   const [groupName, setGroupName] = useState<string>("");
   const [groupDescription, setGroupDescription] = useState<string>("");
@@ -484,7 +483,6 @@ export function JobOfferEvaluatorModule() {
 
   // Group Management Handlers
   const handleOpenGroupModal = (groupToEdit?: ConceptGroup) => {
-    setGroupWeight(groupToEdit?.weight ?? 1);
     if (groupToEdit) {
       setEditingGroup(groupToEdit);
       setGroupName(groupToEdit.name);
@@ -511,7 +509,8 @@ export function JobOfferEvaluatorModule() {
       name: groupName,
       description: groupDescription,
       color: groupColor,
-      weight: Math.max(0, Math.min(100, groupWeight)),
+      weight: editingGroup ? editingGroup.weight : 0,
+      weightLocked: editingGroup?.weightLocked,
     };
 
     let updatedGroups = [...groups];
@@ -940,37 +939,43 @@ export function JobOfferEvaluatorModule() {
           <div><h2 className="text-sm font-black">Tu plantilla</h2><p className="text-xs text-muted-foreground">Abre un grupo para añadir o editar conceptos.</p></div>
           <button type="button" onClick={()=>handleOpenGroupModal()} className={primaryButton+" shrink-0"}>+ Grupo</button>
         </div>
-        <button type="button" className={compactButton+" w-full justify-between"} onClick={()=>{setWeightDraft(Object.fromEntries(groups.map(g=>[g.id,g.weight??1])));setShowGroupWeights(true);}}>
-          Pesos de grupos <span className="text-muted-foreground">Reparto de 100 pt ›</span>
+        <button type="button" className={compactButton+" w-full justify-between gap-2"} onClick={()=>setShowGroupWeights(true)}>
+          <span className="flex items-center gap-2"><SlidersHorizontal aria-hidden="true" size={16}/> Pesos de grupos</span><span className="text-muted-foreground">Abrir mezclador ›</span>
         </button>
         {groups.map(group=>{
           const open=collapsedSettingsGroups[group.id]===false;
           const list=concepts.filter(c=>c.groupId===group.id);
           const limit=weights.find(w=>w.group.id===group.id);
-          return <div key={group.id} className="overflow-hidden rounded-xl border border-border bg-card">
-            <button type="button" aria-expanded={open} onClick={()=>toggleSettingsGroupCollapse(group.id)} className="min-h-12 w-full flex items-center gap-2 px-3 py-2 text-left hover:bg-muted/60">
+          return <div key={group.id} className={`overflow-hidden rounded-xl border bg-card ${open?"border-primary/30":"border-border"}`}>
+            <button type="button" aria-expanded={open} aria-controls={`group-settings-${group.id}`} onClick={()=>toggleSettingsGroupCollapse(group.id)} className="flex min-h-12 w-full items-center gap-2 px-3 py-2 text-left hover:bg-muted/60 aria-expanded:bg-primary/5">
               <span className="min-w-0 flex-1 break-words text-sm font-bold">{group.name}</span>
-              <span className="shrink-0 text-[11px] text-muted-foreground">{pointsText(limit?.baseMax??0)} % · {list.length}</span>
-              <span className="text-muted-foreground" aria-hidden="true">{open?"▴":"▾"}</span>
+              <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-xs font-bold tabular-nums">{pointsText(limit?.baseMax??0)} %</span>
+              <ChevronDown aria-hidden="true" size={16} className={`shrink-0 text-muted-foreground transition-transform ${open?"rotate-180":""}`}/>
             </button>
-            {open&&<div className="border-t border-border px-3 pb-2">
-              {group.description&&<p className="pt-2 text-xs text-muted-foreground">{group.description}</p>}
-              {!!limit?.innerTotal&&<p className="pt-2 text-xs font-semibold text-muted-foreground">{pointsText(limit.innerTotal)} de peso interno se reparten {pointsText(limit.baseMax)} puntos de la nota base.</p>}
-              <ul className="divide-y divide-border/60">
-                {list.map(c=><li key={c.id} className="flex items-center gap-2 py-1">
-                  <button type="button" aria-label={`Editar ${c.name}`} onClick={()=>handleOpenConceptModal(c)} className="min-h-12 flex-1 min-w-0 text-left hover:text-primary">
-                    <span className="block font-bold text-sm break-words">{c.name}</span>
-                    <span className="block text-xs text-muted-foreground">{scoreModeNames[c.scoreMode??"objective"]} · {c.optional?"Extra":`Peso ${c.weight}/${pointsText(limit?.innerTotal??0)}`}</span>
-                  </button>
-                  <span className="shrink-0 text-xs font-bold text-primary">{c.optional?"+":""}{pointsText(limit?.criteria.find(x=>x.concept.id===c.id)?.maxPoints??0)} pt máx. ›</span>
-                </li>)}
-              </ul>
-              {!list.length&&<p className="py-2 text-xs text-muted-foreground">Este grupo aún no tiene conceptos.</p>}
-              <div className="flex flex-wrap gap-2 pt-2">
-                <button type="button" className={primaryButton} onClick={()=>handleOpenConceptModal(undefined,group.id)}>+ Concepto</button>
-                <button type="button" className={compactButton} onClick={()=>handleOpenGroupModal(group)}>Editar grupo</button>
-              </div>
-            </div>}
+            <div id={`group-settings-${group.id}`} hidden={!open} className="border-t border-border/70 bg-muted/45 px-2 py-2 sm:px-3">
+              {open&&<div className="ml-1 space-y-2 border-l-2 border-primary/25 pl-2 sm:ml-2 sm:pl-3">
+                <div>
+                  <h3 className="text-xs font-bold text-muted-foreground">Conceptos del grupo <span className="tabular-nums">· {list.length}</span></h3>
+                  {group.description&&<p className="mt-1 text-xs text-muted-foreground">{group.description}</p>}
+                  {!!limit?.innerTotal&&<p className="mt-1 text-xs text-muted-foreground">Peso interno {pointsText(limit.innerTotal)} · {pointsText(limit.baseMax)} puntos a repartir</p>}
+                </div>
+                {list.length>0?<ul className="divide-y divide-border/70 overflow-hidden rounded-lg border border-border/70 bg-background/65">
+                  {list.map(c=><li key={c.id}>
+                    <button type="button" aria-label={`Editar ${c.name}`} onClick={()=>handleOpenConceptModal(c)} className="flex min-h-12 w-full items-center gap-2 px-2 py-1.5 text-left hover:bg-muted">
+                      <span className="min-w-0 flex-1">
+                        <span className="block break-words text-sm font-bold">{c.name}</span>
+                        <span className="block text-xs text-muted-foreground">{scoreModeNames[c.scoreMode??"objective"]} · {c.optional?"Extra":`Peso ${c.weight}/${pointsText(limit?.innerTotal??0)}`}</span>
+                      </span>
+                      <span className="shrink-0 text-xs font-bold text-primary">{c.optional?"+":""}{pointsText(limit?.criteria.find(x=>x.concept.id===c.id)?.maxPoints??0)} pt máx. ›</span>
+                    </button>
+                  </li>)}
+                </ul>:<p className="text-xs text-muted-foreground">Este grupo aún no tiene conceptos.</p>}
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className={compactButton+" text-primary"} onClick={()=>handleOpenConceptModal(undefined,group.id)}>+ Concepto</button>
+                  <button type="button" className={compactButton} onClick={()=>handleOpenGroupModal(group)}>Editar grupo</button>
+                </div>
+              </div>}
+            </div>
           </div>;
         })}
       </section>}
@@ -1199,21 +1204,9 @@ export function JobOfferEvaluatorModule() {
       {/* ========================================================================= */}
       {/* MODAL: ADD / EDIT GROUP                                                  */}
       {/* ========================================================================= */}
-      {showGroupWeights&&<Editor title="Pesos de grupos" onClose={()=>setShowGroupWeights(false)} footer={<>
-        <button type="button" className={compactButton+" flex-1 sm:flex-none"} onClick={()=>setShowGroupWeights(false)}>Cancelar</button>
-        <button type="button" className={primaryButton+" flex-1 sm:flex-none"} onClick={()=>{saveData(offers,concepts,groups.map(g=>({...g,weight:weightDraft[g.id]??g.weight??1})));setShowGroupWeights(false);}}>Guardar pesos</button>
-      </>}>
-        <p className="text-xs text-muted-foreground">El porcentaje se calcula sobre la suma de pesos. Si suman 100, un peso de 20 equivale al 20 %. Los extras van aparte.</p>
-        <div className="rounded-xl border border-border divide-y divide-border">
-          {templateWeights(concepts,groups.map(g=>({...g,weight:weightDraft[g.id]??g.weight??1}))).map(({group,baseMax,innerTotal})=><div key={group.id} className="flex items-center gap-2 p-2.5">
-            <label className="grid min-w-0 flex-1 grid-cols-[minmax(0,1fr)_4.1rem] items-center gap-2">
-              <span className="break-words font-bold text-sm">{group.name}<span className="block text-xs font-normal text-muted-foreground">{innerTotal>0?"Peso relativo":"Sin conceptos de base"}</span></span>
-              <input aria-label={`Peso de ${group.name}`} inputMode="decimal" type="number" step="any" min={0} max={100} className={inputStyle+" px-1 text-center"} value={weightDraft[group.id]??group.weight??1} onChange={e=>setWeightDraft(d=>({...d,[group.id]:Math.max(0,Math.min(100,Number(e.target.value)))}))}/>
-            </label>
-            <strong className="w-14 shrink-0 text-right text-xs text-primary">{pointsText(baseMax)} %</strong>
-          </div>)}
-        </div>
-      </Editor>}
+      {showGroupWeights&&<GroupWeightsMixer groups={groups} concepts={concepts}
+        onClose={()=>setShowGroupWeights(false)}
+        onSave={next=>{saveData(offers,concepts,next);setShowGroupWeights(false);}}/>}
 
       {showGroupModal&&<Editor title={editingGroup?"Editar grupo":"Nuevo grupo"} onClose={()=>setShowGroupModal(false)} footer={<><button type="button" onClick={()=>setShowGroupModal(false)} className={compactButton+" flex-1 sm:flex-none"}>Cancelar</button>
           <button type="button" onClick={handleSaveGroup} className={primaryButton+" flex-1 sm:flex-none"}>Guardar grupo</button></>}>
@@ -1232,19 +1225,12 @@ export function JobOfferEvaluatorModule() {
               </div>
 
             </div>
-            <Fold label="Detalles del grupo" meta={`Peso ${groupWeight}`}>
-              <div className="space-y-3">
-                <label className="block space-y-1">Descripción (opcional)
-                  <input value={groupDescription} className={inputStyle} onChange={e=>setGroupDescription(e.target.value)}/>
-                </label>
-                <label className="block space-y-1">Peso relativo del grupo (0–100)
-                  <input className={inputStyle} type="number" min={0} max={100} value={groupWeight} onChange={e=>setGroupWeight(Number(e.target.value))}/>
-                </label>
-                <p className="text-xs text-muted-foreground">0 excluye el grupo de la nota base. El porcentaje real se reparte entre los grupos.</p>
-              </div>
-            </Fold>
-            {editingGroup&&<details className="border-t border-border pt-2 text-xs">
-              <summary className="cursor-pointer text-muted-foreground">Más opciones</summary>
+            <label className="block space-y-1">Descripción (opcional)
+              <input value={groupDescription} className={inputStyle} onChange={e=>setGroupDescription(e.target.value)}/>
+            </label>
+            <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">El porcentaje se ajusta junto a los demás en «Pesos de grupos».</p>
+            {editingGroup&&<details className="rounded-lg border border-border/70 bg-muted/45 px-2.5 text-xs">
+              <summary className="min-h-11 cursor-pointer py-3 text-muted-foreground">Más opciones</summary>
               <button type="button" className="mt-2 min-h-10 font-bold text-rose-600 dark:text-rose-400" onClick={()=>{handleDeleteGroup(editingGroup.id);setShowGroupModal(false);}}>Eliminar grupo</button>
             </details>}
       </Editor>}
@@ -1292,7 +1278,7 @@ export function JobOfferEvaluatorModule() {
                 />
               </div>
 
-              <Fold label="Descripción (opcional)">
+              <Fold label="Descripción (opcional)" nested>
                 <input aria-label="Descripción del concepto" className={inputStyle} value={conceptDescription} onChange={e=>setConceptDescription(e.target.value)} />
               </Fold>
 
@@ -1301,8 +1287,8 @@ export function JobOfferEvaluatorModule() {
             {conceptSection==="points"&&<section aria-label="Puntuación del concepto" className="space-y-3">
               <ScoringFields section="points" concept={makeConcept()} update={patch=>setScoring(current=>({...current,...patch}))} />
             </section>}
-            {editingConcept&&conceptSection==="data"&&<details className="border-t border-border pt-2 text-xs">
-              <summary className="cursor-pointer text-muted-foreground">Más opciones</summary>
+            {editingConcept&&conceptSection==="data"&&<details className="rounded-lg border border-border/70 bg-muted/45 px-2.5 text-xs">
+              <summary className="min-h-11 cursor-pointer py-3 text-muted-foreground">Más opciones</summary>
               <button type="button" className="mt-2 min-h-10 font-bold text-rose-600 dark:text-rose-400" onClick={()=>{handleDeleteConcept(editingConcept.id);setShowConceptModal(false);}}>Eliminar concepto</button>
             </details>}
       </Editor>}

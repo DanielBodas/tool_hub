@@ -16,6 +16,7 @@ export interface ConceptGroup {
   description: string;
   color: string;
   weight?: number;
+  weightLocked?: boolean;
 }
 
 export type ScoreMode = "objective" | "personal" | "both";
