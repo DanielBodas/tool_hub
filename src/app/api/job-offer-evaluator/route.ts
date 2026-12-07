@@ -6,14 +6,14 @@ import { authOptions } from "@/lib/auth";
 import { cookies } from "next/headers";
 import { loadAllToolEnvs } from "@/lib/env";
 import { isUserAllowedForTool } from "@/lib/toolAccess";
-import { DEFAULT_OFFERS, DEFAULT_CONCEPTS, DEFAULT_GROUPS } from "@/modules/job-offer-evaluator/initialData";
+import { DEFAULT_OFFERS, DEFAULT_CONCEPTS, DEFAULT_GROUPS, DEFAULT_FUEL_SETTINGS, isFuelSettings, readFuelSettings, type FuelSettings } from "@/modules/job-offer-evaluator/initialData";
 import type { Concept, ConceptGroup, JobOffer } from "@/modules/job-offer-evaluator/types";
 
 loadAllToolEnvs();
 const TOOL = "job-offer-evaluator";
 const ID = "comparison-workspace";
-type Workspace = {offers:JobOffer[]; concepts:Concept[]; groups:ConceptGroup[]};
-const defaults: Workspace = {offers:DEFAULT_OFFERS, concepts:DEFAULT_CONCEPTS, groups:DEFAULT_GROUPS};
+type Workspace = {offers:JobOffer[]; concepts:Concept[]; groups:ConceptGroup[];fuel:FuelSettings};
+const defaults: Workspace = {offers:DEFAULT_OFFERS, concepts:DEFAULT_CONCEPTS, groups:DEFAULT_GROUPS,fuel:DEFAULT_FUEL_SETTINGS};
 type Snapshot = Workspace & {_id:string; revision:string};
 async function canAccess() {
   const session=await getServerSession(authOptions);
@@ -49,7 +49,7 @@ export async function GET(){
   try{
     const db=await database();
     const saved:Snapshot|null=await collection(db).findOne({_id:ID});
-    if(saved) return reply({offers:saved.offers,concepts:saved.concepts,groups:saved.groups,revision:saved.revision});
+    if(saved) return reply({offers:saved.offers,concepts:saved.concepts,groups:saved.groups,fuel:readFuelSettings(saved.fuel),revision:saved.revision});
     // Read existing records without modifying the original collections.
     const [offers,concepts,groups]=await Promise.all(
       ["offers","concepts","groups"].map(name=>db.collection(name).find({}).toArray())
@@ -57,7 +57,7 @@ export async function GET(){
     const clean=(rows:Array<Record<string,unknown>>)=>rows.map(row=>Object.fromEntries(Object.entries(row).filter(([k])=>k!=="_id")));
     const legacyExists=offers.length>0||concepts.length>0||groups.length>0;
     return legacyExists
-      ? reply({offers:clean(offers),concepts:clean(concepts),groups:groups.length?clean(groups):defaults.groups,revision:null})
+      ? reply({offers:clean(offers),concepts:clean(concepts),groups:groups.length?clean(groups):defaults.groups,fuel:DEFAULT_FUEL_SETTINGS,revision:null})
       : reply({...defaults,revision:null});
   }catch(error){
     console.error("GET job-offer workspace:",error);
@@ -70,10 +70,10 @@ export async function POST(request:Request){
     const json=await request.text();
     if(json.length>1_500_000)return reply({error:"Ficha demasiado grande"},413);
     const data=JSON.parse(json) as Record<string,unknown>;
-    if(!data||data.type!=="full_sync"||!validWorkspace(data)||(data.revision!==null&&typeof data.revision!=="string"))return reply({error:"Datos no válidos"},400);
+    if(!data||data.type!=="full_sync"||!validWorkspace(data)||(data.fuel!==undefined&&!isFuelSettings(data.fuel))||(data.revision!==null&&typeof data.revision!=="string"))return reply({error:"Datos no válidos"},400);
     const store=collection(await database());
     const revision=randomUUID();
-    const snapshot={offers:data.offers,concepts:data.concepts,groups:data.groups,revision};
+    const snapshot={offers:data.offers,concepts:data.concepts,groups:data.groups,revision,...(data.fuel===undefined?{}:{fuel:readFuelSettings(data.fuel)})};
     if(data.revision===null){
       const existing=await store.findOne({_id:ID});
       if(existing)return reply({error:"Conflicto de versión"},409);

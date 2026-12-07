@@ -1,6 +1,6 @@
 "use client";
 import type { Concept, EvaluationResult, JobOffer } from "./types";
-import { objectiveValue } from "./initialData";
+import { objectiveValue,type FuelSettings } from "./initialData";
 import { Fold } from "./OfferLayout";
 
 export const pointsText=(n:number|null)=>n===null?"—":new Intl.NumberFormat("es-ES",{maximumFractionDigits:2}).format(n);
@@ -13,8 +13,8 @@ export function ScoreLabel({result}:{result?:EvaluationResult}){
   </>;
 }
 
-export function PointsBreakdown({result,offer,concepts,formatValue,formatCurrency}:{
-  result:EvaluationResult;offer:JobOffer;concepts:Concept[];formatValue:(c:Concept,v:number|boolean|undefined)=>string;formatCurrency:(v:number)=>string;
+export function PointsBreakdown({result,offer,concepts,fuel,formatValue,formatCurrency}:{
+  result:EvaluationResult;offer:JobOffer;concepts:Concept[];fuel:FuelSettings;formatValue:(c:Concept,v:number|boolean|undefined)=>string;formatCurrency:(v:number)=>string;
 }){
   return <div className="space-y-1.5">
     {result.groupResults.filter(g=>g.criteria.length>0).map(g=><Fold nested key={g.groupId} name={`points-${offer.id}`} label={g.groupName}
@@ -22,7 +22,7 @@ export function PointsBreakdown({result,offer,concepts,formatValue,formatCurrenc
       <ul className="divide-y divide-border">
         {g.criteria.map(item=>{
           const c=concepts.find(x=>x.id===item.conceptId);if(!c)return null;
-          const v=objectiveValue(c,offer);
+          const v=objectiveValue(c,offer,fuel);
           const entered=offer.values[c.id],personal=offer.personalScores?.[c.id];
           return <li key={c.id} className="py-2 space-y-1">
             <div className="flex items-start justify-between gap-2">
@@ -33,7 +33,7 @@ export function PointsBreakdown({result,offer,concepts,formatValue,formatCurrenc
             </div>
             <p className="text-muted-foreground">
               {c.scoreMode!=="personal"&&(c.objectiveSource==="fuel"
-                ?`${offer.commuteKmOneWay??"—"} km de ida · ${typeof v==="number"?formatCurrency(v)+"/año":"coste pendiente"}`
+                ?`${offer.workModality==="remoto"||offer.officeDaysPerWeek===0?"Sin desplazamiento":offer.commuteKmOneWay===undefined?"Sin distancia":offer.commuteKmOneWay+" km de ida"} · ${typeof v==="number"?formatCurrency(v)+"/año":"coste pendiente"}`
                 :formatValue(c,entered))}
               {c.scoreMode==="both"?" · ":""}
               {c.scoreMode && c.scoreMode!=="objective"?`Opinión: ${pointsText(personal??null)}/10`:""}

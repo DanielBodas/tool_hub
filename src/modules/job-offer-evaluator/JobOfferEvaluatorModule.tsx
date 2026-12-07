@@ -3,7 +3,8 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { DecisionSummary } from "./DecisionSummary";
-import { BriefcaseBusiness, SlidersHorizontal, ArrowLeftRight, Plus, Pencil, Gauge } from "lucide-react";
+import { BriefcaseBusiness, SlidersHorizontal, ArrowLeftRight, Plus, Pencil, Gauge, Fuel } from "lucide-react";
+import { FuelSettingsEditor } from "./FuelSettingsEditor";
 import { GroupWeightsMixer } from "./GroupWeightsMixer";
 import { Editor, Fold, compactButton, primaryButton } from "./OfferLayout";
 import { PointsBreakdown, ScoreLabel, pointsText } from "./PointsBreakdown";
@@ -20,9 +21,13 @@ import {
   DEFAULT_GROUPS,
   DEFAULT_CONCEPTS,
   DEFAULT_OFFERS,
+  DEFAULT_FUEL_SETTINGS,
+  readFuelSettings,
+  fuelSummary,
+  type FuelSettings,
   evaluateJobOffers,
   calculateConceptMonetaryValue,
-  calculateCommuteAnnualExpense,
+  annualFuelCost,
   objectiveValue,
   conceptScore,
   scoreScale,
@@ -36,6 +41,8 @@ export function JobOfferEvaluatorModule() {
   const [groups, setGroups] = useState<ConceptGroup[]>(DEFAULT_GROUPS);
   const [concepts, setConcepts] = useState<Concept[]>(DEFAULT_CONCEPTS);
   const [offers, setOffers] = useState<JobOffer[]>(DEFAULT_OFFERS);
+  const [fuel,setFuel]=useState<FuelSettings>(DEFAULT_FUEL_SETTINGS);
+  const [showFuelSettings,setShowFuelSettings]=useState(false);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>("offers_crud");
   const [isLoading, setIsLoading] = useState<boolean>(true);
@@ -71,8 +78,6 @@ export function JobOfferEvaluatorModule() {
 
   // Commute Car Inputs
   const [offerCommuteKm, setOfferCommuteKm] = useState("");
-  const [offerCommuteFuelL100, setOfferCommuteFuelL100] = useState<number>(6.5);
-  const [offerFuelPriceEurL, setOfferFuelPriceEurL] = useState<number>(1.55);
 
   // Concept Modal State
   const [showConceptModal, setShowConceptModal] = useState<boolean>(false);
@@ -98,11 +103,11 @@ export function JobOfferEvaluatorModule() {
     window.scrollTo({top:0,behavior:"instant"});
   };
   useEffect(()=>{
-    if(!showOfferModal&&!showConceptModal&&!showGroupModal&&!showGroupWeights)return;
+    if(!showOfferModal&&!showConceptModal&&!showGroupModal&&!showGroupWeights&&!showFuelSettings)return;
     const before=document.body.style.overflow;
     document.body.style.overflow="hidden";
     return ()=>{document.body.style.overflow=before;};
-  },[showOfferModal,showConceptModal,showGroupModal,showGroupWeights]);
+  },[showOfferModal,showConceptModal,showGroupModal,showGroupWeights,showFuelSettings]);
 
   const revision = useRef<string|null>(null);
   const pendingWrite = useRef(Promise.resolve());
@@ -112,7 +117,7 @@ export function JobOfferEvaluatorModule() {
   useEffect(() => {
     let disposed = false;
     async function loadData() {
-      let draft: {offers:JobOffer[];concepts:Concept[];groups:ConceptGroup[];revision:string|null} | null = null;
+      let draft: {offers:JobOffer[];concepts:Concept[];groups:ConceptGroup[];fuel?:FuelSettings;revision:string|null} | null = null;
       try {draft=JSON.parse(localStorage.getItem(localKey)??"null");} catch {}
       try {
         const res=await fetch("/api/job-offer-evaluator",{cache:"no-store"});
@@ -121,15 +126,15 @@ export function JobOfferEvaluatorModule() {
         if(disposed)return;
         if(!data.isFallback)revision.current=data.revision;
         if(draft && (data.isFallback||draft.revision===data.revision)){
-          setOffers(draft.offers);setConcepts(draft.concepts);setGroups(draft.groups);revision.current=draft.revision;setCanRetry(true);setStatusMessage("Cambios pendientes de sincronizar");
+          setOffers(draft.offers);setConcepts(draft.concepts);setGroups(draft.groups);setFuel(readFuelSettings(draft.fuel??data.fuel));revision.current=draft.revision;setCanRetry(true);setStatusMessage("Cambios pendientes de sincronizar");
         }else{
-          setOffers(data.offers);setConcepts(data.concepts);setGroups(data.groups);
+          setOffers(data.offers);setConcepts(data.concepts);setGroups(data.groups);setFuel(readFuelSettings(data.fuel));
           if(draft){setConflict(true);setStatusMessage("Hay un borrador local y una versión más reciente en la nube");}
           else if(data.isFallback)setStatusMessage("Nube no disponible");
         }
       } catch {
         if(disposed)return;
-        if(draft){setOffers(draft.offers);setConcepts(draft.concepts);setGroups(draft.groups);revision.current=draft.revision;setCanRetry(true);}
+        if(draft){setOffers(draft.offers);setConcepts(draft.concepts);setGroups(draft.groups);setFuel(readFuelSettings(draft.fuel));revision.current=draft.revision;setCanRetry(true);}
         setStatusMessage("Nube no disponible");
       } finally {if(!disposed)setIsLoading(false);}
     }
@@ -145,11 +150,11 @@ export function JobOfferEvaluatorModule() {
     if(!offers.some(o=>o.id===offerIdB))setOfferIdB(other.id);
   },[offers,offerIdA,offerIdB]);
 
-  function saveData(nextOffers:JobOffer[],nextConcepts:Concept[],nextGroups:ConceptGroup[]) {
+  function saveData(nextOffers:JobOffer[],nextConcepts:Concept[],nextGroups:ConceptGroup[],nextFuel:FuelSettings=fuel) {
     if(conflict){alert("Descarga el borrador y vuelve a cargar la versión de la nube antes de editar.");return;}
-    setOffers(nextOffers);setConcepts(nextConcepts);setGroups(nextGroups);
+    setOffers(nextOffers);setConcepts(nextConcepts);setGroups(nextGroups);setFuel(nextFuel);
     setStatusMessage("Guardando...");
-    const snapshot={offers:nextOffers,concepts:nextConcepts,groups:nextGroups};
+    const snapshot={offers:nextOffers,concepts:nextConcepts,groups:nextGroups,fuel:nextFuel};
     const saveDraft=()=>{try{localStorage.setItem(localKey,JSON.stringify({...snapshot,revision:revision.current}));return true;}catch{return false;}};
     saveDraft();
     pendingWrite.current=pendingWrite.current.then(async ()=>{
@@ -174,8 +179,8 @@ export function JobOfferEvaluatorModule() {
 
   const weights = useMemo(()=>templateWeights(concepts,groups),[concepts,groups]);
   const evaluationResults = useMemo(() => {
-    return evaluateJobOffers(offers, concepts, groups);
-  }, [offers, concepts, groups]);
+    return evaluateJobOffers(offers, concepts, groups,fuel);
+  }, [offers, concepts, groups,fuel]);
 
   const selectedOfferA = useMemo(() => {
     return offers.find((o) => o.id === offerIdA) || offers[0];
@@ -193,14 +198,8 @@ export function JobOfferEvaluatorModule() {
     return evaluationResults.find((r) => r.offerId === offerIdB);
   }, [evaluationResults, offerIdB]);
 
-  // Commute cost computations
-  const commuteCostA = useMemo(() => {
-    return selectedOfferA ? calculateCommuteAnnualExpense(selectedOfferA) : 0;
-  }, [selectedOfferA]);
-
-  const commuteCostB = useMemo(() => {
-    return selectedOfferB ? calculateCommuteAnnualExpense(selectedOfferB) : 0;
-  }, [selectedOfferB]);
+  const commuteCostA=selectedOfferA?annualFuelCost(selectedOfferA,fuel):undefined;
+  const commuteCostB=selectedOfferB?annualFuelCost(selectedOfferB,fuel):undefined;
 
   // Filter concepts based on selection scope
   const filteredConcepts = useMemo(() => {
@@ -269,8 +268,6 @@ export function JobOfferEvaluatorModule() {
       setOfferCommuteKm(offerToEdit.commuteKmOneWay?.toString() ?? "");
       setOfferPersonalScores(offerToEdit.personalScores ?? {});
       setOfferNotes(offerToEdit.notes ?? "");
-      setOfferCommuteFuelL100(offerToEdit.commuteFuelL100 || 6.5);
-      setOfferFuelPriceEurL(offerToEdit.fuelPriceEurL || 1.55);
     } else {
       setEditingOffer(null);
       setOfferTitle("");
@@ -287,8 +284,6 @@ export function JobOfferEvaluatorModule() {
       setOfferNotes("");
       setOfferConceptNotes({});
       setOfferCommuteKm("");
-      setOfferCommuteFuelL100(6.5);
-      setOfferFuelPriceEurL(1.55);
     }
     setShowOfferModal(true);
   };
@@ -359,6 +354,7 @@ export function JobOfferEvaluatorModule() {
 
     const offerId = editingOffer ? editingOffer.id : `offer_${Date.now()}`;
     const newOffer: JobOffer = {
+      ...editingOffer,
       id: offerId,
       title: offerTitle,
       company: offerCompany,
@@ -380,8 +376,6 @@ export function JobOfferEvaluatorModule() {
       annualWorkHours: annualWorkHours ?? undefined,
       annualWorkDays: annualWorkDays ?? undefined,
       commuteKmOneWay: offerCommuteKm === "" ? undefined : Number(offerCommuteKm),
-      commuteFuelL100: Number(offerCommuteFuelL100),
-      fuelPriceEurL: Number(offerFuelPriceEurL),
       updatedAt: new Date().toISOString(),
     };
 
@@ -421,10 +415,8 @@ export function JobOfferEvaluatorModule() {
       values: offerValues,
       annualWorkDays: readAmount(Number(offerAnnualDays), 366) ?? undefined,
       commuteKmOneWay: offerCommuteKm === "" ? undefined : Number(offerCommuteKm),
-      commuteFuelL100: Number(offerCommuteFuelL100),
-      fuelPriceEurL: Number(offerFuelPriceEurL),
     };
-    return calculateCommuteAnnualExpense(tempOffer);
+    return annualFuelCost(tempOffer,fuel);
   }, [
     offerLocation,
     offerWorkModality,
@@ -432,8 +424,7 @@ export function JobOfferEvaluatorModule() {
     offerValues,
     offerAnnualDays,
     offerCommuteKm,
-    offerCommuteFuelL100,
-    offerFuelPriceEurL,
+    fuel,
   ]);
 
   // Concept Modal Handlers
@@ -696,11 +687,11 @@ export function JobOfferEvaluatorModule() {
                 meta={<>{pointsText(pointsA?.basePoints??null)} · {pointsText(pointsB?.basePoints??null)} / {pointsText(pointsA?.baseMax??pointsB?.baseMax??null)}</>}>
                 <div className="divide-y divide-border/60 rounded-lg border border-border/70 bg-background/65">
                   {groupConcepts.map((concept) => {
-                    const valA = selectedOfferA ? objectiveValue(concept, selectedOfferA) : undefined;
+                    const valA = selectedOfferA ? objectiveValue(concept, selectedOfferA,fuel) : undefined;
                     const noteA = selectedOfferA?.conceptNotes?.[concept.id];
                     const monA = calculateConceptMonetaryValue(concept, valA);
 
-                    const valB = selectedOfferB ? objectiveValue(concept, selectedOfferB) : undefined;
+                    const valB = selectedOfferB ? objectiveValue(concept, selectedOfferB,fuel) : undefined;
                     const noteB = selectedOfferB?.conceptNotes?.[concept.id];
                     const monB = calculateConceptMonetaryValue(concept, valB);
 
@@ -708,7 +699,7 @@ export function JobOfferEvaluatorModule() {
                     const contributions=[pointsA,pointsB].map(g=>g?.criteria.find(c=>c.conceptId===concept.id));
 
                     return (
-                      <div key={concept.id} className="p-4 space-y-2">
+                      <div key={concept.id} className="p-2 space-y-2 sm:p-4">
                         {/* Row Header: Concept Title & Description */}
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 pb-1">
                           <div className="flex items-center gap-2">
@@ -756,7 +747,7 @@ export function JobOfferEvaluatorModule() {
                             </div>
 
                             {concept.scoreMode && concept.scoreMode!=="objective" && <div>Opinión: {selectedOfferA?.personalScores?.[concept.id] ?? "—"} / 10</div>}
-                            {selectedOfferA && <div className="text-muted-foreground">Nota: {conceptScore(concept,selectedOfferA)?.toFixed(1) ?? (concept.optional?"No puntúa":"Pendiente")}</div>}
+                            {selectedOfferA && <div className="text-muted-foreground">Nota: {conceptScore(concept,selectedOfferA,fuel)?.toFixed(1) ?? (concept.optional?"No puntúa":"Pendiente")}</div>}
                             {contributions[0]&&<div className="text-xs font-bold text-primary">Aporta: {contributions[0].isExtra ? "+"+pointsText(contributions[0].points)+" extra" : pointsText(contributions[0].points)+" / "+pointsText(contributions[0].maxPoints)+" pt"}</div>}
 
                             {monA > 0 && concept.unit !== "EUR_YEAR" && (
@@ -804,7 +795,7 @@ export function JobOfferEvaluatorModule() {
                             </div>
 
                             {concept.scoreMode && concept.scoreMode!=="objective" && <div>Opinión: {selectedOfferB?.personalScores?.[concept.id] ?? "—"} / 10</div>}
-                            {selectedOfferB && <div className="text-muted-foreground">Nota: {conceptScore(concept,selectedOfferB)?.toFixed(1) ?? (concept.optional?"No puntúa":"Pendiente")}</div>}
+                            {selectedOfferB && <div className="text-muted-foreground">Nota: {conceptScore(concept,selectedOfferB,fuel)?.toFixed(1) ?? (concept.optional?"No puntúa":"Pendiente")}</div>}
                             {contributions[1]&&<div className="text-xs font-bold text-primary">Aporta: {contributions[1].isExtra ? "+"+pointsText(contributions[1].points)+" extra" : pointsText(contributions[1].points)+" / "+pointsText(contributions[1].maxPoints)+" pt"}</div>}
 
                             {monB > 0 && concept.unit !== "EUR_YEAR" && (
@@ -848,36 +839,16 @@ export function JobOfferEvaluatorModule() {
             );
             })}
 
-            {/* Commute Car Expense Comparison Item */}
-            {(commuteCostA > 0 || commuteCostB > 0) && (
-              <Fold label="Coste de combustible" meta="Desglose">
-                <div className="grid grid-cols-2 gap-2 sm:gap-3 text-xs">
-                  <div className="bg-rose-500/10 p-2 sm:p-3 rounded-xl border border-rose-500/20 space-y-1">
-                    <div className="font-extrabold uppercase text-[9px] text-muted-foreground">
-                      {selectedOfferA?.title}:
-                    </div>
-                    <div className="text-base font-black text-rose-600 dark:text-rose-400">
-                      -{formatCurrency(commuteCostA)}/año
-                    </div>
-                    <span className="text-[10px] text-muted-foreground font-semibold block">
-                      {selectedOfferA?.commuteKmOneWay || 0} km ida • {selectedOfferA?.commuteFuelL100 || 0} L/100km @ {selectedOfferA?.fuelPriceEurL || 0} €/L
-                    </span>
-                  </div>
-
-                  <div className="bg-rose-500/10 p-2 sm:p-3 rounded-xl border border-rose-500/20 space-y-1">
-                    <div className="font-extrabold uppercase text-[9px] text-muted-foreground">
-                      {selectedOfferB?.title}:
-                    </div>
-                    <div className="text-base font-black text-rose-600 dark:text-rose-400">
-                      -{formatCurrency(commuteCostB)}/año
-                    </div>
-                    <span className="text-[10px] text-muted-foreground font-semibold block">
-                      {selectedOfferB?.commuteKmOneWay || 0} km ida • {selectedOfferB?.commuteFuelL100 || 0} L/100km @ {selectedOfferB?.fuelPriceEurL || 0} €/L
-                    </span>
-                  </div>
-                </div>
-              </Fold>
-            )}
+            {selectedOfferA&&selectedOfferB&&<Fold label="Coste de combustible">
+              <p className="mb-2 text-xs text-muted-foreground">Misma referencia para ambas: {fuelSummary(fuel)}</p>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                {[{offer:selectedOfferA,cost:commuteCostA},{offer:selectedOfferB,cost:commuteCostB}].map(({offer,cost},i)=><div key={i} className="min-w-0 rounded-lg border border-border bg-background p-2">
+                  <p className="break-words font-bold">{offer.title}</p>
+                  <p className="font-bold tabular-nums text-primary">{cost===undefined?"Pendiente":`${formatCurrency(cost)}/año`}</p>
+                  <p className="text-muted-foreground">{offer.workModality==="remoto"||offer.officeDaysPerWeek===0?"Sin desplazamiento":offer.commuteKmOneWay===undefined?"Faltan kilómetros":`${offer.commuteKmOneWay} km de ida`}</p>
+                </div>)}
+              </div>
+            </Fold>}
           </div>
         </div>
       )}
@@ -918,7 +889,7 @@ export function JobOfferEvaluatorModule() {
                   <p>Valor estimado: <strong>{formatCurrency(result.totalMonetaryValue)}/año</strong></p>
                   {result.missingRequired>0&&<p>Pendientes: {result.missingRequired}</p>}
                   {result.missingOptional>0&&<p>Extras sin dato: {result.missingOptional}</p>}
-                  <PointsBreakdown result={result} offer={offer} concepts={concepts} formatValue={formatValue} formatCurrency={formatCurrency}/>
+                  <PointsBreakdown result={result} offer={offer} concepts={concepts} fuel={fuel} formatValue={formatValue} formatCurrency={formatCurrency}/>
                   {offer.notes&&<p className="break-words text-muted-foreground">{offer.notes}</p>}
                   {!offer.isCurrent&&<button type="button" className="min-h-10 text-rose-600 dark:text-rose-400 font-bold" onClick={()=>handleDeleteOffer(offer.id)}>Eliminar oferta</button>}
                 </div>
@@ -938,6 +909,11 @@ export function JobOfferEvaluatorModule() {
         </div>
         <button type="button" className={compactButton+" w-full justify-between gap-2"} onClick={()=>setShowGroupWeights(true)}>
           <span className="flex items-center gap-2"><SlidersHorizontal aria-hidden="true" size={16}/> Pesos de grupos</span><span className="text-muted-foreground">Abrir mezclador ›</span>
+        </button>
+        <button type="button" className={compactButton+" w-full justify-start gap-2 py-2 text-left"} onClick={()=>setShowFuelSettings(true)}>
+          <Fuel aria-hidden="true" size={16} className="shrink-0"/>
+          <span className="min-w-0 flex-1">Combustible del coche<span className="block font-normal text-muted-foreground">{fuelSummary(fuel)} · común a todas las ofertas</span></span>
+          <span className="shrink-0 text-muted-foreground">Editar ›</span>
         </button>
         {groups.map(group=>{
           const open=collapsedSettingsGroups[group.id]===false;
@@ -1103,60 +1079,14 @@ export function JobOfferEvaluatorModule() {
 
             </Fold>
             <Fold label="Desplazamiento en coche" name="offer-editor" meta={offerCommuteKm?offerCommuteKm+" km de ida":undefined}>
-            {/* DEDICATED CAR COMMUTE CALCULATOR SECTION */}
-            <div className="bg-muted/40 p-3 rounded-xl border border-border space-y-2">
-              <div className="flex justify-between items-center">
-                {liveCommuteCost > 0 && (
-                  <span className="text-xs font-black text-rose-500 bg-rose-500/10 px-2 py-0.5 rounded-md border border-rose-500/20">
-                    Gasto Combustible: -{formatCurrency(liveCommuteCost)}/año
-                  </span>
-                )}
+              <div className="space-y-2 rounded-xl border border-border bg-card p-2 sm:p-3">
+                <label className="block space-y-1">Distancia de ida (km)
+                  <input aria-label="Distancia de ida (km)" className={inputStyle} type="number" step="any" min={0} value={offerCommuteKm}
+                    onChange={event=>setOfferCommuteKm(event.target.value)}/>
+                </label>
+                <p className="text-xs text-muted-foreground">Referencia de Configuración: {fuelSummary(fuel)}.</p>
+                <p className="text-sm font-bold text-primary">Combustible estimado: {liveCommuteCost===undefined?"pendiente de kilómetros":`${formatCurrency(liveCommuteCost)}/año`}</p>
               </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                <div>
-                  <label className="block text-[10px] font-bold text-muted-foreground uppercase mb-0.5">
-                    Distancia Ida (km)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={offerCommuteKm}
-                    onChange={(e) => setOfferCommuteKm(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background font-bold text-foreground text-xs"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[10px] font-bold text-muted-foreground uppercase mb-0.5">
-                    Consumo (L/100km)
-                  </label>
-                  <input
-                    type="number"
-                    step={0.1}
-                    min={0}
-                    value={offerCommuteFuelL100}
-                    onChange={(e) => setOfferCommuteFuelL100(Number(e.target.value))}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background font-bold text-foreground text-xs"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[10px] font-bold text-muted-foreground uppercase mb-0.5">
-                    Precio Combustible (€/L)
-                  </label>
-                  <input
-                    type="number"
-                    step={0.01}
-                    min={0}
-                    value={offerFuelPriceEurL}
-                    onChange={(e) => setOfferFuelPriceEurL(Number(e.target.value))}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background font-bold text-foreground text-xs"
-                  />
-                </div>
-              </div>
-            </div>
-
             </Fold>
             <p className="text-xs font-black text-muted-foreground uppercase tracking-wide pt-1">Evaluación por grupos</p>
               {groups.map((group) => {
@@ -1164,12 +1094,12 @@ export function JobOfferEvaluatorModule() {
                 if (!criteria.length) return null;
                 return <Fold key={group.id} label={group.name} name="offer-editor" meta={criteria.length}>
 
-                  <div className="space-y-2 pt-2">{criteria.map(c=><div key={c.id} className="bg-card rounded-xl border border-border p-3 space-y-2">
+                  <div className="space-y-2 pt-2">{criteria.map(c=><div key={c.id} className="bg-card rounded-xl border border-border p-2 space-y-2 sm:p-3">
                     <div><strong>{c.name}</strong>{c.optional&&<span className="ml-2 text-muted-foreground">Extra opcional</span>}</div>
                     {c.description&&<p className="text-muted-foreground">{c.description}</p>}
                     <div className="grid gap-2 sm:grid-cols-2">
                       {c.scoreMode!=="personal"&&(c.objectiveSource==="fuel"?
-                        <p className="rounded-lg bg-muted p-2">Combustible: {offerWorkModality==="remoto"||offerOfficeDays===0? "0 €/año":offerCommuteKm===""?"Pendiente de kilómetros":formatCurrency(liveCommuteCost)+" /año"}</p>:
+                        <p className="rounded-lg bg-muted p-2">Combustible: {liveCommuteCost===undefined?"Pendiente de kilómetros":formatCurrency(liveCommuteCost)+"/año"}</p>:
                         <label className="block space-y-1"><span>{c.name} ({c.unit==="CUSTOM"?c.customUnit:unitNames[c.unit]})</span>
                           {c.unit==="BOOLEAN"?<select className={inputStyle} value={offerValues[c.id]===undefined?"":String(!!offerValues[c.id])} onChange={e=>{
                             const v=e.target.value;setOfferValues(previous=>{const next={...previous};if(v==="")delete next[c.id];else next[c.id]=v==="true";return next});
@@ -1200,6 +1130,8 @@ export function JobOfferEvaluatorModule() {
       {/* ========================================================================= */}
       {/* MODAL: ADD / EDIT GROUP                                                  */}
       {/* ========================================================================= */}
+      {showFuelSettings&&<FuelSettingsEditor fuel={fuel} onClose={()=>setShowFuelSettings(false)}
+        onSave={next=>{saveData(offers,concepts,groups,next);setShowFuelSettings(false);}}/>}
       {showGroupWeights&&<GroupWeightsMixer groups={groups} concepts={concepts}
         onClose={()=>setShowGroupWeights(false)}
         onSave={next=>{saveData(offers,concepts,next);setShowGroupWeights(false);}}/>}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_OFFERS, conceptScore, evaluateJobOffers, objectiveValue } from '../src/modules/job-offer-evaluator/initialData.ts';
+import { DEFAULT_OFFERS, DEFAULT_FUEL_SETTINGS, annualFuelCost, isFuelSettings, readFuelSettings, conceptScore, evaluateJobOffers, objectiveValue } from '../src/modules/job-offer-evaluator/initialData.ts';
 const group = {id:'wellbeing',name:'Bienestar',description:'',color:'emerald'};
 const c={id:'vac',name:'Vacaciones',groupId:group.id,description:'',type:'weighted_score',unit:'DAYS_YEAR',weight:5,isPositive:true};
 const offer={...DEFAULT_OFFERS[0],values:{vac:25},personalScores:{vac:9}};
@@ -59,9 +59,20 @@ test('a perfect base can exceed 100 with an extra, with rank by total',()=>{
 test('fuel plus opinion are scored separately, and unknown kilometres are not free',()=>{
  const fuel={...c,id:'drive',objectiveSource:'fuel',scoreMode:'both',scoreZero:1000,scoreTen:0};
  const car={...offer,commuteKmOneWay:10,annualWorkDays:200,workModality:'hibrido',officeDaysPerWeek:5,commuteFuelL100:5,fuelPriceEurL:2,personalScores:{drive:4}};
- assert.equal(objectiveValue(fuel,car),400);assert.equal(conceptScore(fuel,car),5);
- assert.equal(objectiveValue(fuel,{...car,commuteKmOneWay:undefined}),undefined);
- assert.equal(objectiveValue(fuel,{...car,workModality:'remoto'}),0);
+ const settings={consumptionL100:5,priceEurL:2};
+ assert.equal(annualFuelCost(car),403);
+ assert.equal(objectiveValue(fuel,car,settings),400);assert.equal(conceptScore(fuel,car,settings),5);
+ assert.equal(annualFuelCost({...car,commuteFuelL100:99,fuelPriceEurL:10},settings),400);
+ assert.equal(objectiveValue(fuel,{...car,commuteKmOneWay:undefined},settings),undefined);
+ assert.equal(objectiveValue(fuel,{...car,commuteKmOneWay:undefined,workModality:'remoto'},settings),0);
+ assert.equal(annualFuelCost({...car,officeDaysPerWeek:2},settings),160);
+ assert.equal(annualFuelCost({...car,commuteKmOneWay:0},settings),0);
+ assert.equal(annualFuelCost({...car,commuteKmOneWay:-1},settings),undefined);
+ assert.equal(annualFuelCost(car,{...settings,priceEurL:0}),0);
+ const [base]=evaluateJobOffers([car],[fuel],[group],settings);
+ const [higher]=evaluateJobOffers([car],[fuel],[group],{...settings,priceEurL:3});
+ assert.equal(base.totalMonetaryValue,-400);assert.equal(base.compositeScore,50);
+ assert.equal(higher.totalMonetaryValue,-600);assert.equal(higher.compositeScore,40);
 });
 test('group weights apply to group averages, and adding a poor offer does not rebase scores',()=>{
  const other={...group,id:'other',weight:3};
@@ -71,4 +82,12 @@ test('group weights apply to group averages, and adding a poor offer does not re
  assert.equal(r.compositeScore,87.5);
  const many=evaluateJobOffers([a,{...a,id:'another',values:{vac:20},personalScores:{growth:0}}],[c,growth],[group,other]);
  assert.equal(many.find(x=>x.offerId===a.id).compositeScore,87.5);
+});
+
+test('fuel settings accept finite numeric values and load old snapshots with shared defaults',()=>{
+ assert.deepEqual(readFuelSettings(undefined),DEFAULT_FUEL_SETTINGS);
+ assert.equal(isFuelSettings({consumptionL100:6,priceEurL:'1.55'}),false);
+ assert.equal(isFuelSettings({consumptionL100:-1,priceEurL:1.55}),false);
+ assert.equal(isFuelSettings({consumptionL100:6,priceEurL:NaN}),false);
+ assert.equal(isFuelSettings({consumptionL100:0,priceEurL:0}),true);
 });

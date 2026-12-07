@@ -20,8 +20,8 @@ export function Fold({label,meta,name,children,defaultOpen,nested,inset,expanded
     {meta!=null&&<span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-muted-foreground">{meta}</span>}
     <ChevronDown aria-hidden="true" size={16} className="shrink-0 text-muted-foreground motion-safe:transition-transform group-open/fold:rotate-180 group-data-[expanded=true]/fold:rotate-180"/>
   </>;
-  const body=<div className="min-w-0 border-t border-border/70 bg-muted/50 px-2 py-2 sm:px-3">
-    <div className="ml-1 min-w-0 border-l-2 border-primary/25 pl-2 sm:ml-2 sm:pl-3">{children}</div>
+  const body=<div className="relative min-w-0 border-t border-border/70 bg-muted/50 px-1.5 py-2 before:pointer-events-none before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-primary/25 sm:px-3 sm:before:left-2">
+    <div className="min-w-0 sm:pl-2">{children}</div>
   </div>;
   const shell=foldShell+(inset?" rounded-b-xl border-t":" rounded-xl border")+(nested?" bg-background":" bg-card");
   if(expanded!==undefined) return <div data-expanded={expanded} className={shell+" data-[expanded=true]:border-primary/30"}>

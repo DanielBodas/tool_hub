@@ -67,8 +67,8 @@ export interface JobOffer {
   annualWorkHours?: number;              // Contractual working time, not including travel
   annualWorkDays?: number;               // Actual working days excluding leave and holidays
   commuteKmOneWay?: number;               // Distance in km (one-way)
-  commuteFuelL100?: number;              // Car fuel consumption in L/100km
-  fuelPriceEurL?: number;                // Fuel price in €/L
+  commuteFuelL100?: number;              // Legacy: shared fuel settings now drive calculations
+  fuelPriceEurL?: number;                // Legacy: shared fuel settings now drive calculations
   createdAt?: string;
   updatedAt?: string;
 }

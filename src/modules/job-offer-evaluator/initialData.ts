@@ -7,6 +7,32 @@ import type {
   ConceptPoints,
 } from "./types";
 
+export type FuelSettings = Readonly<{
+  consumptionL100: number;
+  priceEurL: number;
+}>;
+
+// Editable estimates, not current market prices. Older workspaces had no shared values.
+export const DEFAULT_FUEL_SETTINGS: FuelSettings = Object.freeze({consumptionL100:6.5,priceEurL:1.55});
+export const MAX_CONSUMPTION = 100;
+export const MAX_FUEL_PRICE = 20;
+
+export function isFuelSettings(value:unknown):value is FuelSettings {
+  if(!value||typeof value!=="object")return false;
+  const {consumptionL100,priceEurL}=value as Partial<FuelSettings>;
+  return typeof consumptionL100==="number"&&Number.isFinite(consumptionL100)&&consumptionL100>=0&&consumptionL100<=MAX_CONSUMPTION&&
+    typeof priceEurL==="number"&&Number.isFinite(priceEurL)&&priceEurL>=0&&priceEurL<=MAX_FUEL_PRICE;
+}
+
+export function readFuelSettings(value:unknown):FuelSettings {
+  return isFuelSettings(value)?{consumptionL100:value.consumptionL100,priceEurL:value.priceEurL}:DEFAULT_FUEL_SETTINGS;
+}
+
+export const fuelSummary=(fuel:FuelSettings)=>{
+  const fmt=new Intl.NumberFormat("es-ES",{maximumFractionDigits:4});
+  return `${fmt.format(fuel.consumptionL100)} L/100 km · ${fmt.format(fuel.priceEurL)} €/L`;
+};
+
 export const DEFAULT_GROUPS: ConceptGroup[] = [
   {
     id: "g_direct",
@@ -164,8 +190,6 @@ export const DEFAULT_OFFERS: JobOffer[] = [
     status: "current",
     notes: "Mi posición actual. Conozco el equipo y los procesos.",
     commuteKmOneWay: 25,
-    commuteFuelL100: 6.8,
-    fuelPriceEurL: 1.55,
     values: {
       c_salary_base: 45000,
       c_bonus_annual: 3000,
@@ -191,8 +215,6 @@ export const DEFAULT_OFFERS: JobOffer[] = [
     status: "received",
     notes: "Oferta formal recibida. 100% en remoto, excelente paquete de beneficios.",
     commuteKmOneWay: 0,
-    commuteFuelL100: 6.5,
-    fuelPriceEurL: 1.55,
     values: {
       c_salary_base: 58000,
       c_bonus_annual: 6000,
@@ -218,8 +240,6 @@ export const DEFAULT_OFFERS: JobOffer[] = [
     status: "negotiating",
     notes: "Segunda ronda finalizada. Salario base más alto, requiere presencia física.",
     commuteKmOneWay: 18,
-    commuteFuelL100: 7.2,
-    fuelPriceEurL: 1.55,
     values: {
       c_salary_base: 64000,
       c_bonus_annual: 8000,
@@ -236,9 +256,7 @@ export const DEFAULT_OFFERS: JobOffer[] = [
   },
 ];
 
-export function calculateCommuteAnnualExpense(offer: JobOffer): number {
-  const kmOneWay = offer.commuteKmOneWay || 0;
-  if (kmOneWay <= 0) return 0;
+export function annualFuelCost(offer: JobOffer,fuel:FuelSettings=DEFAULT_FUEL_SETTINGS): number | undefined {
 
   // Determine presencial office days per week
   let presencialDaysPerWeek = 0;
@@ -255,6 +273,8 @@ export function calculateCommuteAnnualExpense(offer: JobOffer): number {
   }
 
   if (presencialDaysPerWeek <= 0) return 0;
+  const kmOneWay=offer.commuteKmOneWay;
+  if(typeof kmOneWay!=="number"||!Number.isFinite(kmOneWay)||kmOneWay<0)return undefined;
 
   const workingWeeksPerYear =
     typeof offer.annualWorkDays === "number" && offer.annualWorkDays > 0 && offer.annualWorkDays <= 366
@@ -263,13 +283,11 @@ export function calculateCommuteAnnualExpense(offer: JobOffer): number {
   const presencialDaysPerYear = presencialDaysPerWeek * workingWeeksPerYear;
 
   const kmPerYear = presencialDaysPerYear * (kmOneWay * 2);
-  const fuelL100 = offer.commuteFuelL100 ?? 6.5;
-  const fuelPriceEurL = offer.fuelPriceEurL ?? 1.55;
+  return Math.round((kmPerYear / 100) * fuel.consumptionL100 * fuel.priceEurL);
+}
 
-  const totalLitres = (kmPerYear / 100) * fuelL100;
-  const annualCost = totalLitres * fuelPriceEurL;
-
-  return Math.round(annualCost);
+export function calculateCommuteAnnualExpense(offer:JobOffer,fuel:FuelSettings=DEFAULT_FUEL_SETTINGS):number {
+  return annualFuelCost(offer,fuel)??0;
 }
 
 export function calculateConceptMonetaryValue(
@@ -360,19 +378,16 @@ export function scoreScale(concept: Concept): [number, number] {
   return [concept.scoreZero ?? scale[0], concept.scoreTen ?? scale[1]];
 }
 
-export function objectiveValue(concept: Concept, offer: JobOffer): number | boolean | undefined {
-  if (concept.objectiveSource !== "fuel") return offer.values[concept.id];
-  if (offer.workModality === "remoto" || offer.officeDaysPerWeek === 0) return 0;
-  if (typeof offer.commuteKmOneWay !== "number" || !Number.isFinite(offer.commuteKmOneWay) || offer.commuteKmOneWay < 0) return undefined;
-  return calculateCommuteAnnualExpense(offer);
+export function objectiveValue(concept: Concept, offer: JobOffer,fuel:FuelSettings=DEFAULT_FUEL_SETTINGS): number | boolean | undefined {
+  return concept.objectiveSource==="fuel"?annualFuelCost(offer,fuel):offer.values[concept.id];
 }
 
-export function conceptScore(concept: Concept, offer: JobOffer): number | null {
+export function conceptScore(concept: Concept, offer: JobOffer,fuel:FuelSettings=DEFAULT_FUEL_SETTINGS): number | null {
   const mode = concept.scoreMode ?? "objective";
   const personal = offer.personalScores?.[concept.id];
   const opinion = typeof personal === "number" && Number.isFinite(personal) && personal >= 0 && personal <= 10 ? personal : null;
   if (mode === "personal") return opinion;
-  const raw = objectiveValue(concept, offer);
+  const raw = objectiveValue(concept, offer,fuel);
   const x = typeof raw === "boolean" ? Number(raw) : raw;
   const [zero, ten] = scoreScale(concept);
   const objective = typeof x === "number" && Number.isFinite(x) && zero !== ten
@@ -405,17 +420,17 @@ export function templateWeights(concepts: Concept[], groups: ConceptGroup[]) {
   });
 }
 
-export function evaluateJobOffers(offers: JobOffer[], concepts: Concept[], groups: ConceptGroup[]): EvaluationResult[] {
+export function evaluateJobOffers(offers: JobOffer[], concepts: Concept[], groups: ConceptGroup[],fuel:FuelSettings=DEFAULT_FUEL_SETTINGS): EvaluationResult[] {
   const currentOffer = offers.find(o => o.isCurrent) ?? offers[0];
   const weights=templateWeights(concepts,groups);
   const raw = offers.map(offer => {
     let money=0,missingRequired=0,missingOptional=0,base=0,extra=0,basePresent=0;
-    const cost=calculateCommuteAnnualExpense(offer);
+    const cost=calculateCommuteAnnualExpense(offer,fuel);
     const groupResults:ConceptGroupResult[]=weights.map(({group,criteria,baseMax})=>{
       let groupMoney=0,groupBase=0,groupExtra=0,recorded=0;
       const contributions=criteria.map(({concept:c,maxPoints}):ConceptPoints=>{
         if(c.objectiveSource!=="fuel"&&c.scoreMode!=="personal")groupMoney+=calculateConceptMonetaryValue(c,offer.values[c.id]);
-        const score10=conceptScore(c,offer);
+        const score10=conceptScore(c,offer,fuel);
         let points:number|null=maxPoints===0?0:score10===null?null:score10/10*maxPoints;
         if(c.optional){
           if(score10===null&&maxPoints>0)missingOptional++;
