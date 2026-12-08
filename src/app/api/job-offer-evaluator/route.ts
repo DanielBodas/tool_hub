@@ -1,204 +1,137 @@
 import { NextResponse } from "next/server";
+import { randomUUID } from "node:crypto";
 import clientPromise from "@/lib/mongodb";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { cookies } from "next/headers";
 import { loadAllToolEnvs } from "@/lib/env";
 import { isUserAllowedForTool } from "@/lib/toolAccess";
-import {
-  DEFAULT_OFFERS,
-  DEFAULT_CONCEPTS,
-  DEFAULT_GROUPS,
-} from "@/modules/job-offer-evaluator/initialData";
+import { DEFAULT_CONCEPTS, isFuelSettings, normalizeOfferConcept, readFuelSettings, type FuelSettings } from "@/modules/job-offer-evaluator/initialData";
+import { isScoreFunction, validScorePoints } from "@/modules/job-offer-evaluator/scoreCurves";
+import { createDecisionPreset, copyOffersForDecisionPreset } from "@/modules/job-offer-evaluator/decisionPreset";
+import { applyMarketCurve, MARKET_ANCHORS, refreshMarketDefault } from "@/modules/job-offer-evaluator/marketBenchmark";
+import { initializeConceptGates, isDecisionGates, readDecisionGates, type DecisionGates } from "@/modules/job-offer-evaluator/decisionGates";
+import {compensationLabel,isMealSaving,mealLabel,readMealSaving,validateBenefitValues} from "@/modules/job-offer-evaluator/offerBenefits";
+import {upgradeDevelopmentDefaults} from "@/modules/job-offer-evaluator/developmentRubric";
+import {addTeamClimateDefault,renameClimateDefault} from "@/modules/job-offer-evaluator/teamClimate";
+import {isWorkHoursPerDay} from "@/modules/job-offer-evaluator/workCalendar";
+import {annualizeGrossSalary} from "@/modules/job-offer-evaluator/bonusAmount";
+import type { Concept, ConceptGroup, JobOffer } from "@/modules/job-offer-evaluator/types";
 
 loadAllToolEnvs();
-
-const TOOL_ID = "job-offer-evaluator";
-
-async function replaceCollectionData(db: any, collectionName: string, items: any[]) {
-  try {
-    const col = db.collection(collectionName);
-    if (typeof col.deleteMany === "function") {
-      await col.deleteMany({});
-    } else if (typeof col.deleteOne === "function") {
-      const existing = await col.find({}).toArray();
-      for (const doc of existing) {
-        if (doc._id) await col.deleteOne({ _id: doc._id });
-        else if (doc.id) await col.deleteOne({ id: doc.id });
-      }
+const TOOL = "job-offer-evaluator";
+// Isolate the new scoring model from the original workspace, even if preview and production share MongoDB.
+const ID = "decision-workspace";
+const LEGACY_ID = "comparison-workspace";
+type Workspace = {offers:JobOffer[]; concepts:Concept[]; groups:ConceptGroup[];fuel:FuelSettings;mealSaving?:number;gates:DecisionGates};
+type Snapshot = Workspace & {_id:string; revision:string;teamClimateIntroduced?:true};
+async function canAccess() {
+  const session=await getServerSession(authOptions);
+  if (session && isUserAllowedForTool(TOOL,session.user?.email,session.user?.role)) return true;
+  return (await cookies()).get(`auth_tool_${TOOL}`)?.value==="true";
+}
+async function database(){
+  if(process.env.VERCEL && !process.env.MONGODB_URI) throw Error("Missing database configuration");
+  return (await clientPromise).db(process.env.JOB_OFFER_EVALUATOR_DB_NAME || TOOL);
+}
+function collection(db:Awaited<ReturnType<typeof database>>) {
+  return db.collection("workspace_v2");
+}
+function reply(body:object, status=200) {return NextResponse.json(body,{status,headers:{"Cache-Control":"no-store"}});}
+function validItems(value:unknown,limit:number):value is Record<string,unknown>[] {
+  if(!Array.isArray(value)||value.length>limit)return false;
+  const ids=new Set();
+  return value.every(item=>{
+    if(!item||typeof item!=="object"||typeof item.id!=="string"||!item.id||item.id.length>120||ids.has(item.id))return false;
+    ids.add(item.id);return true;
+  });
+}
+function object(v:unknown):v is Record<string,unknown>{return !!v&&typeof v==="object"&&!Array.isArray(v);}
+const number=(v:unknown,min=-Infinity,max=Infinity)=>typeof v==="number"&&Number.isFinite(v)&&v>=min&&v<=max;
+const optional=(v:unknown,valid:(v:unknown)=>boolean)=>v===undefined||valid(v);
+const text=(v:unknown)=>typeof v==="string";
+function records(v:unknown,valid:(v:unknown)=>boolean){
+  return object(v)&&Object.values(v).every(valid);
+}
+function validWorkspace(data:Record<string,unknown>){
+  if(!validItems(data.groups,150)||!validItems(data.concepts,500)||!validItems(data.offers,500))return false;
+  const groups=new Set(data.groups.map(g=>g.id));
+  return data.groups.every(g=>text(g.name)&&text(g.color)&&optional(g.weight,v=>number(v,0)))&&
+    data.concepts.every(c=>groups.has(c.groupId)&&text(c.name)&&number(c.weight,0)&&
+      optional(c.scoreFunction,isScoreFunction)&&
+      ((c.scoreFunction==="curve"||c.scoreFunction==="steps")
+        ? validScorePoints(c.scorePoints,...(c.id==="c_telework"?[0,5] as const:[] as const))
+        : optional(c.scorePoints,validScorePoints))&&
+      optional(c.scoreZero,number)&&optional(c.scoreTen,number)&&optional(c.bonusPoints,v=>number(v,0,20))&&
+      optional(c.personalWeight,v=>number(v,0,100))&&optional(c.monetaryEquivalencePerUnit,number))&&
+    data.offers.every(o=>text(o.title)&&text(o.company)&&records(o.values,v=>typeof v==="boolean"||number(v))&&validateBenefitValues(o.values as JobOffer["values"])&&
+      optional(o.annualBonusPercent,v=>v===null||number(v,0))&&
+      optional(o.personalScores,v=>records(v,n=>number(n,0,10)))&&optional(o.conceptNotes,v=>records(v,text))&&
+      optional(o.commuteKmOneWay,v=>number(v,0))&&optional(o.commuteMinutesRoundTrip,v=>number(v,0,1440))&&
+      optional(o.officeDaysPerWeek,v=>number(v,0,5))&&optional(o.annualWorkDays,v=>number(v,1,366))&&optional(o.workHoursPerDay,isWorkHoursPerDay)&&
+      optional(o.annualWorkHours,v=>number(v,0,8760)));
+}
+const workspaceGates=(value:unknown,offers:JobOffer[],concepts:Concept[])=>{
+  const current=offers.find(o=>o.isCurrent);
+  return initializeConceptGates(value,concepts,current?annualizeGrossSalary(current.values,concepts):null);
+};
+export async function GET(){
+  if(!await canAccess())return reply({error:"Unauthorized"},401);
+  try{
+    const db=await database();
+    const saved:Snapshot|null=await collection(db).findOne({_id:ID});
+    if(saved){
+      const concepts=upgradeDevelopmentDefaults(addTeamClimateDefault(refreshMarketDefault(saved.concepts.map(normalizeOfferConcept)).map(c=>renameClimateDefault({...c,name:mealLabel(c)})),saved.groups,saved.teamClimateIntroduced));
+      return reply({offers:saved.offers,concepts,groups:saved.groups.map(g=>({...g,name:compensationLabel(g)})),fuel:readFuelSettings(saved.fuel),mealSaving:readMealSaving(saved.mealSaving),gates:workspaceGates(saved.gates,saved.offers,concepts),revision:saved.revision});
     }
-
-    if (items && items.length > 0) {
-      if (typeof col.insertMany === "function") {
-        await col.insertMany(items);
-      } else if (typeof col.updateOne === "function") {
-        for (const item of items) {
-          const idKey = item._id || item.id || crypto.randomUUID();
-          await col.updateOne({ id: idKey }, { $set: item }, { upsert: true });
-        }
-      }
+    // Reading the initial workspace never writes anything. The first explicit save creates the new record.
+    const previous:Snapshot|null=await collection(db).findOne({_id:LEGACY_ID});
+    let sourceOffers:JobOffer[],sourceConcepts:Concept[];
+    if(previous){
+      sourceOffers=previous.offers;
+      sourceConcepts=previous.concepts.map(normalizeOfferConcept);
+    }else{
+      const [offers,concepts]=await Promise.all(
+        ["offers","concepts"].map(name=>db.collection(name).find({}).toArray())
+      );
+      const clean=<T,>(rows:Array<Record<string,unknown>>)=>rows.map(({_id,...rest})=>{void _id;return rest as T;});
+      sourceOffers=clean<JobOffer>(offers);
+      sourceConcepts=(concepts.length?clean<Concept>(concepts):DEFAULT_CONCEPTS).map(normalizeOfferConcept);
     }
-  } catch (err) {
-    console.warn(`replaceCollectionData warning for ${collectionName}:`, err);
+    const template=createDecisionPreset();
+    const concepts=applyMarketCurve(template.concepts,[...MARKET_ANCHORS])??template.concepts;
+    const offers=copyOffersForDecisionPreset(sourceOffers,sourceConcepts);
+    return reply({...template,concepts,offers,
+      fuel:readFuelSettings(previous?.fuel),mealSaving:readMealSaving(previous?.mealSaving),gates:workspaceGates(undefined,offers,concepts),revision:null});
+  }catch(error){
+    console.error("GET job-offer workspace:",error);
+    return reply({error:"No se pudieron cargar las ofertas"},503);
   }
 }
-
-async function isAuthorized(): Promise<boolean> {
-  const session = await getServerSession(authOptions);
-  if (session) {
-    const isAllowed = isUserAllowedForTool(
-      TOOL_ID,
-      session.user?.email,
-      session.user?.role
-    );
-    if (isAllowed) return true;
-  }
-
-  const cookieStore = await cookies();
-  const isUnlocked =
-    cookieStore.get(`auth_tool_${TOOL_ID}`)?.value === "true" ||
-    cookieStore.get("auth_dashboard")?.value === "true";
-
-  return isUnlocked;
-}
-
-export async function GET() {
-  try {
-    const authorized = await isAuthorized();
-    if (!authorized) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+export async function POST(request:Request){
+  if(!await canAccess())return reply({error:"Unauthorized"},401);
+  try{
+    const json=await request.text();
+    if(json.length>1_500_000)return reply({error:"Ficha demasiado grande"},413);
+    const data=JSON.parse(json) as Record<string,unknown>;
+    if(!data||data.type!=="full_sync"||!validWorkspace(data)||!isDecisionGates(data.gates)||(data.fuel!==undefined&&!isFuelSettings(data.fuel))||(data.mealSaving!==undefined&&!isMealSaving(data.mealSaving))||(data.revision!==null&&typeof data.revision!=="string"))return reply({error:"Datos no válidos"},400);
+    const store=collection(await database());
+    const revision=randomUUID();
+    const snapshot={teamClimateIntroduced:true,offers:data.offers,concepts:data.concepts,groups:data.groups,gates:readDecisionGates(data.gates),revision,...(data.fuel===undefined?{}:{fuel:readFuelSettings(data.fuel)}),...(data.mealSaving===undefined?{}:{mealSaving:data.mealSaving})};
+    if(data.revision===null){
+      const existing=await store.findOne({_id:ID});
+      if(existing)return reply({error:"Conflicto de versión"},409);
+      const inserted=await store.updateOne({_id:ID,revision:null},{$set:snapshot},{upsert:true});
+      if(inserted.upsertedCount!==1)return reply({error:"Conflicto de versión"},409);
+    }else{
+      const changed=await store.updateOne({_id:ID,revision:data.revision},{$set:snapshot});
+      if(changed.modifiedCount!==1)return reply({error:"Conflicto de versión"},409);
     }
-
-    const client = await clientPromise;
-    const db = client.db(
-      process.env.JOB_OFFER_EVALUATOR_DB_NAME || "job-offer-evaluator"
-    );
-
-    let offers = await db.collection("offers").find({}).toArray();
-    let concepts = await db.collection("concepts").find({}).toArray();
-    let groups = await db.collection("groups").find({}).toArray();
-
-    // Auto-seed defaults if database collections are empty
-    if (offers.length === 0) {
-      await replaceCollectionData(db, "offers", DEFAULT_OFFERS);
-      offers = DEFAULT_OFFERS as any[];
-    }
-
-    if (concepts.length === 0) {
-      await replaceCollectionData(db, "concepts", DEFAULT_CONCEPTS);
-      concepts = DEFAULT_CONCEPTS as any[];
-    }
-
-    if (groups.length === 0) {
-      await replaceCollectionData(db, "groups", DEFAULT_GROUPS);
-      groups = DEFAULT_GROUPS as any[];
-    }
-
-    // Sanitize MongoDB `_id` objects for JSON serialization
-    const cleanOffers = offers.map((doc: any) => {
-      const { _id, ...rest } = doc;
-      return rest;
-    });
-    const cleanConcepts = concepts.map((doc: any) => {
-      const { _id, ...rest } = doc;
-      return rest;
-    });
-    const cleanGroups = groups.map((doc: any) => {
-      const { _id, ...rest } = doc;
-      return rest;
-    });
-
-    return NextResponse.json({
-      offers: cleanOffers,
-      concepts: cleanConcepts,
-      groups: cleanGroups,
-    });
-  } catch (e) {
-    console.error("GET job-offer-evaluator error:", e);
-    // Return fallback defaults on database error
-    return NextResponse.json({
-      offers: DEFAULT_OFFERS,
-      concepts: DEFAULT_CONCEPTS,
-      groups: DEFAULT_GROUPS,
-      isFallback: true,
-    });
-  }
-}
-
-export async function POST(request: Request) {
-  try {
-    const authorized = await isAuthorized();
-    if (!authorized) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const body = await request.json();
-    const client = await clientPromise;
-    const db = client.db(
-      process.env.JOB_OFFER_EVALUATOR_DB_NAME || "job-offer-evaluator"
-    );
-
-    const { type, payload } = body;
-
-    if (type === "offers" && Array.isArray(payload)) {
-      await replaceCollectionData(db, "offers", payload);
-      return NextResponse.json({ success: true });
-    }
-
-    if (type === "concepts" && Array.isArray(payload)) {
-      await replaceCollectionData(db, "concepts", payload);
-      return NextResponse.json({ success: true });
-    }
-
-    if (type === "groups" && Array.isArray(payload)) {
-      await replaceCollectionData(db, "groups", payload);
-      return NextResponse.json({ success: true });
-    }
-
-    if (type === "full_sync") {
-      if (Array.isArray(body.offers)) {
-        await replaceCollectionData(db, "offers", body.offers);
-      }
-      if (Array.isArray(body.concepts)) {
-        await replaceCollectionData(db, "concepts", body.concepts);
-      }
-      if (Array.isArray(body.groups)) {
-        await replaceCollectionData(db, "groups", body.groups);
-      }
-      return NextResponse.json({ success: true });
-    }
-
-    return NextResponse.json({ error: "Invalid action type" }, { status: 400 });
-  } catch (e) {
-    console.error("POST job-offer-evaluator error:", e);
-    return NextResponse.json({ error: "Failed to save data" }, { status: 500 });
-  }
-}
-
-export async function DELETE(request: Request) {
-  try {
-    const authorized = await isAuthorized();
-    if (!authorized) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const { searchParams } = new URL(request.url);
-    const offerId = searchParams.get("id");
-
-    if (!offerId) {
-      return NextResponse.json({ error: "Missing offer ID" }, { status: 400 });
-    }
-
-    const client = await clientPromise;
-    const db = client.db(
-      process.env.JOB_OFFER_EVALUATOR_DB_NAME || "job-offer-evaluator"
-    );
-
-    await db.collection("offers").deleteOne({ id: offerId });
-
-    return NextResponse.json({ success: true });
-  } catch (e) {
-    console.error("DELETE job-offer-evaluator error:", e);
-    return NextResponse.json({ error: "Failed to delete offer" }, { status: 500 });
+    return reply({success:true,revision});
+  }catch(error){
+    if(error && typeof error==="object" && "code" in error && error.code===11000)return reply({error:"Conflicto de versión"},409);
+    if(error instanceof SyntaxError)return reply({error:"Datos no válidos"},400);
+    console.error("POST job-offer workspace:",error);
+    return reply({error:"No se pudo guardar en la nube"},503);
   }
 }

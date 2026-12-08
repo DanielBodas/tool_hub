@@ -1,3 +1,4 @@
+import type { Viewport } from "next";
 import { ToolBaseLayout } from "@/components/ToolBaseLayout";
 import { JobOfferEvaluatorModule } from "@/modules/job-offer-evaluator/JobOfferEvaluatorModule";
 import { ToolSecurityGate } from "@/components/ToolSecurityGate";
@@ -8,6 +9,8 @@ import { loadAllToolEnvs } from "@/lib/env";
 import { isUserAllowedForTool } from "@/lib/toolAccess";
 
 loadAllToolEnvs();
+
+export const viewport:Viewport={width:"device-width",initialScale:1,maximumScale:5,userScalable:true,viewportFit:"cover",themeColor:"#090d16"};
 
 export default async function JobOfferEvaluatorPage() {
   const session = await getServerSession(authOptions);
@@ -32,7 +35,7 @@ export default async function JobOfferEvaluatorPage() {
   }
 
   return (
-    <ToolBaseLayout toolName="Evaluador de Ofertas de Empleo">
+    <ToolBaseLayout toolName="Evaluador de Ofertas de Empleo" shortName="Ofertas de empleo" deviceInsets>
       <JobOfferEvaluatorModule />
     </ToolBaseLayout>
   );
