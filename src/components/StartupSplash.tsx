@@ -18,14 +18,17 @@ export function SplashArtwork() {
   );
 }
 
-/** Only the first document: wait for actual route content, not a 250ms timer. */
+const MIN_SPLASH_MS = 3000;
+
+/** First document only: show the brand for at least 3s and wait for route readiness. */
 export function StartupSplash() {
   const [visible, setVisible] = useState(true);
   useEffect(() => {
     const workspace = document.getElementById("app-workspace");
     if (!workspace) return;
     let firstFrame = 0, secondFrame = 0, timer = 0;
-    const began = performance.now();
+    let paintFrame = 0, paintedFrame = 0;
+    let began: number | null = null;
     const isPending = () =>
       !workspace.firstElementChild ||
       Array.from(workspace.querySelectorAll<HTMLElement>("[data-route-pending]"))
@@ -37,20 +40,32 @@ export function StartupSplash() {
     };
     const check = () => {
       cancel();
-      if (isPending()) return;
+      if (began === null || isPending()) return;
       timer = window.setTimeout(() => {
         firstFrame = requestAnimationFrame(() => {
           secondFrame = requestAnimationFrame(() => {
             if (!isPending()) setVisible(false);
           });
         });
-      }, Math.max(0, 350 - (performance.now() - began)));
+      }, Math.max(0, MIN_SPLASH_MS - (performance.now() - began)));
     };
     const observer = new MutationObserver(check);
     observer.observe(workspace, { childList: true, subtree: true, attributes: true, attributeFilter: ["hidden", "style", "class"] });
-    check();
+    // Count from a rendered frame rather than from the start of hydration.
+    paintFrame = requestAnimationFrame(() => {
+      paintedFrame = requestAnimationFrame(() => {
+        began = performance.now();
+        check();
+      });
+    });
     const failsafe = window.setTimeout(() => setVisible(false), 20000);
-    return () => { observer.disconnect(); cancel(); clearTimeout(failsafe); };
+    return () => {
+      observer.disconnect();
+      cancel();
+      cancelAnimationFrame(paintFrame);
+      cancelAnimationFrame(paintedFrame);
+      clearTimeout(failsafe);
+    };
   }, []);
   return visible ? <SplashArtwork /> : null;
 }
