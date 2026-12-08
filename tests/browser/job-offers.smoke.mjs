@@ -73,8 +73,26 @@ try{
    await form.getByRole('textbox',{name:'Empresa'}).fill(company);
    await form.getByRole('button',{name:'Evaluación',exact:true}).click();
    await form.getByRole('heading',{name:'Datos y valoraciones'}).waitFor();
+   await form.locator('summary').filter({hasText:'Retribución Directa'}).click();
+   await form.getByRole('spinbutton',{name:'Salario Base Bruto',exact:true}).fill('60000');
+   if(company==='Empresa Sur'){
+     await form.locator('label').filter({has:p.getByRole('radio',{name:'Porcentaje del bruto'})}).click();
+     await form.getByRole('spinbutton',{name:'Bonus (% del bruto fijo)',exact:true}).fill('10');
+     await form.getByText(/6[.\s]?000\s*€\/año/).waitFor();
+     await form.getByRole('spinbutton',{name:'Salario Base Bruto',exact:true}).fill('66000');
+     await form.getByText(/6[.\s]?600\s*€\/año/).waitFor();
+   }else{
+     await form.getByRole('spinbutton',{name:'Bonus (€/año)',exact:true}).fill('4000');
+   }
+
    if(company==='Empresa Sur'){
      await form.locator('summary').filter({hasText:'Flexibilidad y Conciliación'}).click();
+     await form.locator('label').filter({has:p.getByRole('radio',{name:'3 días de teletrabajo'})}).click();
+     const route=form.getByRole('region',{name:'Trayecto al trabajo'});
+     await route.getByRole('spinbutton',{name:'Distancia de ida (km)'}).fill('12');
+     await route.getByRole('spinbutton',{name:'Tiempo de ida (min)'}).fill('60');
+     await route.getByText('120 min al día · 240 min/semana').waitFor();
+     await route.getByRole('slider',{name:'Mi valoración de Trayecto al trabajo'}).press('End');
      assert.deepEqual(await frame(form),initialFrame);
      const days=form.getByRole('spinbutton',{name:'Días de Vacaciones / Año',exact:true});
      await days.fill('24');
@@ -100,7 +118,12 @@ try{
  };
  await create(title,'Empresa Norte');
  await create('Oferta Sur','Empresa Sur');
- const savedValues=(await (await context.request.get(api)).json()).offers.find(offer=>offer.title==='Oferta Sur').values;
+ const savedOffer=(await (await context.request.get(api)).json()).offers.find(offer=>offer.title==='Oferta Sur');
+ const savedValues=savedOffer.values;
+ assert.equal(savedOffer.annualBonusPercent,10);assert.equal(savedValues.c_bonus_annual,undefined);
+ const north=(await (await context.request.get(api)).json()).offers.find(offer=>offer.company==='Empresa Norte');
+ assert.equal(north.annualBonusPercent,undefined);assert.equal(north.values.c_bonus_annual,4000);
+ assert.equal(savedOffer.commuteKmOneWay,12);assert.equal(savedOffer.commuteMinutesRoundTrip,120);assert.equal(savedOffer.personalScores.c_commute,10);
  assert.equal(savedValues.c_vacation,25);assert.equal(savedValues.c_health,true);
  await nav('Comparar').click();await p.getByRole('region',{name:'Puestos comparados'}).getByText('Oferta Sur',{exact:true}).waitFor();await checkOverflow();
  assert.doesNotMatch(await p.locator('meta[name=viewport]').getAttribute('content'), /user-scalable=no|maximum-scale=1/);
@@ -121,6 +144,23 @@ try{
  popup=p.getByRole('dialog');await frame(popup);
  await popup.getByRole('button',{name:'Volver a puntuación'}).click();
  await nav('Configuración').click();
+ const flexibility=p.getByRole('region',{name:'Configuración de la plantilla'}).getByRole('button',{name:/^Flexibilidad y Conciliación/});
+ await flexibility.click();
+ await p.getByRole('button',{name:/^Editar datos de Días de Teletrabajo/}).click();
+ let scoring=p.getByRole('dialog',{name:'Editar concepto'});
+ await scoring.getByRole('button',{name:'Puntuación',exact:true}).click();
+ scoring=p.getByRole('dialog',{name:'Editar puntuación'});
+ await scoring.locator('label').filter({has:p.getByRole('radio',{name:'Por tramos'})}).click();
+ await scoring.getByRole('button',{name:'Ejemplo: 3 días es mi ideal'}).click();
+ const middle=scoring.getByRole('spinbutton',{name:'Dato del punto 2'});
+ await middle.fill('5');
+ await scoring.getByRole('button',{name:'Guardar puntuación'}).click();
+ await scoring.getByRole('alert').getByText(/Usa días distintos/).waitFor();
+ await middle.fill('3');
+ let scoringSave=post();
+ await scoring.getByRole('button',{name:'Guardar puntuación'}).click();assert.equal((await scoringSave).status(),200);
+ const teleworkCurve=(await (await context.request.get(api)).json()).concepts.find(c=>c.id==='c_telework');
+ assert.equal(teleworkCurve.scoreFunction,'curve');assert.deepEqual(teleworkCurve.scorePoints,[{value:0,score:0},{value:3,score:10},{value:5,score:5}]);
  await p.getByRole('button',{name:/^Combustible/}).click();
  popup=p.getByRole('dialog',{name:'Combustible del coche'});await frame(popup);
  await popup.getByRole('button',{name:'Cancelar',exact:true}).click();
@@ -158,6 +198,14 @@ try{
    const card=page.getByRole('article').filter({has:page.getByRole('heading',{name:offer,exact:true})});
    await card.getByRole('button',{name:'Editar'}).click();
    const form=page.getByRole('dialog',{name:'Editar oferta'});
+   if(offer==='Oferta Sur'){
+     await form.getByRole('button',{name:'Evaluación',exact:true}).click();
+     await form.locator('summary').filter({hasText:'Flexibilidad y Conciliación'}).click();
+     assert.equal(await form.getByRole('spinbutton',{name:'Tiempo de ida (min)'}).inputValue(),'60');
+     await form.locator('summary').filter({hasText:'Retribución Directa'}).click();
+     assert.equal(await form.getByRole('spinbutton',{name:'Bonus (% del bruto fijo)'}).inputValue(),'10');
+     await form.getByRole('button',{name:'Puesto',exact:true}).click();
+   }
    await form.getByRole('textbox',{name:'Título del puesto'}).fill(next);
    const response=post(page);await form.getByRole('button',{name:'Guardar oferta'}).click();return (await response).status();
  };
@@ -180,6 +228,9 @@ try{
  await candidate.getByRole('button',{name:'Ver detalle',exact:true}).click();
  const offerDetails=p.getByRole('dialog',{name:'Edición sin conexión'});
  const detailFrame=await frame(offerDetails);
+ await offerDetails.getByText('Flexibilidad y Conciliación',{exact:true}).click();
+ await offerDetails.getByRole('listitem').filter({hasText:'Días de Teletrabajo / Semana'}).getByText(/Nota del concepto: 10\/10/).waitFor();
+ await offerDetails.getByText('12 km · 60 min de ida',{exact:true}).waitFor();
  await offerDetails.getByText('Más información',{exact:true}).click();
  assert.deepEqual(await frame(offerDetails),detailFrame);
  const detailBody=offerDetails.locator('[data-editor-body]');
@@ -197,26 +248,28 @@ try{
  await mixer.getByRole('group',{name:'Reparto de pesos en directo'}).waitFor();
  const sliders=mixer.getByRole('slider');
  const slider=sliders.first(),lockedSlider=sliders.nth(1);
- const prior=Number(await slider.inputValue());await slider.press('ArrowRight');assert.equal(Number(await slider.inputValue()),prior+100);
+ const prior=Number(await slider.inputValue());await slider.press('ArrowRight');assert.equal(Number(await slider.inputValue()),prior+1);
  const numeric=mixer.getByRole('textbox',{name:/^Porcentaje exacto de /});
  const exact=numeric.first(),locked=numeric.nth(1),lockedValue=await locked.inputValue();
  const lock=mixer.getByRole('button',{name:/^Bloquear /}).nth(1);
  await lock.click();assert.equal(await locked.isDisabled(),true);
  assert.equal(await lockedSlider.isDisabled(),true);
- await exact.fill('27,35');assert.equal(await slider.inputValue(),'2735');
- await exact.press('Enter');assert.equal(await exact.inputValue(),'27,35');
+ await exact.fill('27,35');await exact.press('Enter');
+ await mixer.getByRole('alert').getByText(/sin decimales/).waitFor();
+ await exact.fill('27');assert.equal(await slider.inputValue(),'27');
+ await exact.press('Enter');assert.equal(await exact.inputValue(),'27');
  assert.equal(await locked.inputValue(),lockedValue);
- assert.equal(await sliders.evaluateAll(els=>els.reduce((sum,e)=>sum+Number(e.value),0)),10000);
+ assert.equal(await sliders.evaluateAll(els=>els.reduce((sum,e)=>sum+Number(e.value),0)),100);
  await exact.fill('100');await exact.press('Enter');
- await mixer.getByRole('alert').getByText(/hasta dos decimales/).waitFor();
- assert.equal(await slider.inputValue(),'2735','A number above the lock-adjusted limit is not applied');
- await exact.fill('26.8');assert.equal(await slider.inputValue(),'2680');
+ await mixer.getByRole('alert').getByText(/sin decimales/).waitFor();
+ assert.equal(await slider.inputValue(),'27','A number above the lock-adjusted limit is not applied');
+ await exact.fill('26');assert.equal(await slider.inputValue(),'26');
  await checkOverflow();
  response=post();await mixer.getByRole('button',{name:'Guardar pesos'}).click();assert.equal((await response).status(),200);
  data=await (await context.request.get(api)).json();const total=data.groups.reduce((n,g)=>n+(g.weight??0),0);assert.ok(Math.abs(total-100)<1e-8);
- assert.ok(data.groups.some(g=>g.weight===26.8&&!g.weightLocked));
+ assert.ok(data.groups.some(g=>g.weight===26&&!g.weightLocked));
  await p.getByRole('button',{name:/Pesos de grupos/}).click();
- assert.equal(await exact.inputValue(),'26,8');assert.equal(await locked.inputValue(),lockedValue);assert.equal(await locked.isDisabled(),true);
+ assert.equal(await exact.inputValue(),'26');assert.equal(await locked.inputValue(),lockedValue);assert.equal(await locked.isDisabled(),true);
  assert.deepEqual(errors,[]);
- console.log('PASS: PIN and unauthorized, failed load/retry and empty state, create/edit/delete/persist offers, configuration, phone layout, offline and conflict recovery, invalid numeric data rejection, uniform, stable dialog frames, exact group weights, lock limits, and mixer via keyboard.');
+ console.log('PASS: PIN and unauthorized, failed load/retry and empty state, create/edit/delete/persist offers, configuration, phone layout, offline and conflict recovery, invalid numeric data rejection, uniform, stable dialog frames, one-way route, non-monotone scoring, whole group weights, lock limits and monetary/percentage bonus.');
 }finally{await browser.close();}

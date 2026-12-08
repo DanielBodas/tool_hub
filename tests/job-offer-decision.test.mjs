@@ -33,7 +33,7 @@ test("Distinguishes unknown values, zero bonus and fully remote", () => {
 });
 
 test("A longer commute cannot improve the default commute score", () => {
-  const commute = DEFAULT_CONCEPTS.find((c) => c.id === "c_commute");
+  const commute = {...DEFAULT_CONCEPTS.find((c) => c.id === "c_commute"),scoreMode:"objective"};
   assert.equal(conceptScore(commute,{...offer,commuteMinutesRoundTrip:0}), 10);
   assert.equal(conceptScore(commute,{...offer,commuteMinutesRoundTrip:45}), 5);
   assert.equal(conceptScore(commute,{...offer,commuteMinutesRoundTrip:120}), 0);

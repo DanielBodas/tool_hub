@@ -1,10 +1,11 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
 import {ArrowLeftRight, BriefcaseBusiness, ChevronDown, ChevronRight, ChevronUp, Gauge, List, Wallet, CalendarDays, Route, Laptop, type LucideIcon} from "lucide-react";
+import {isMonetaryBonus} from "./bonusAmount";
 import {Editor, compactButton, primaryButton} from "./OfferLayout";
 import {Meter} from "./VisualControls";
 import {ScoreLabel, pointsText} from "./PointsBreakdown";
-import {annualFuelCost, conceptSource, objectiveValue, fuelSummary, calculateConceptMonetaryValue, templateWeights, type FuelSettings} from "./initialData";
+import {annualFuelCost, conceptSource, objectiveValue,personalOpinion, fuelSummary, calculateConceptMonetaryValue, templateWeights, type FuelSettings} from "./initialData";
 import {getDecisionMetrics} from "./decisionMetrics";
 import type {Concept,ConceptGroup,ConceptGroupResult,EvaluationResult,JobOffer} from "./types";
 
@@ -96,7 +97,7 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
     {label:"Teletrabajo",a:dA.remote,b:dB.remote,format:remoteFmt,delta:remoteFmt,icon:Laptop},
     {label:"Vacaciones",a:dA.vacation,b:dB.vacation,format:withUnit("días"),delta:withUnit("días"),icon:CalendarDays,hint:"al año"},
   ];
-  if(dA.commuteMinutes!==null||dB.commuteMinutes!==null)overview.push({label:"Tiempo de trayecto",a:dA.commuteMinutes,b:dB.commuteMinutes,format:withUnit("min/día"),delta:withUnit("min/día"),icon:Route,hint:"ida y vuelta"});
+  if(dA.commuteMinutes!==null||dB.commuteMinutes!==null)overview.push({label:"Tiempo de ida",a:dA.commuteMinutes===null?null:dA.commuteMinutes/2,b:dB.commuteMinutes===null?null:dB.commuteMinutes/2,format:withUnit("min"),delta:withUnit("min"),icon:Route});
   const more:Row[]=[
     {label:"Distancia de ida",a:dA.commuteKm,b:dB.commuteKm,format:withUnit("km"),delta:withUnit("km")},
     {label:"Tiempo de trayecto al año",a:dA.commuteHours,b:dB.commuteHours,format:hoursFmt,delta:hoursFmt,hint:dA.commuteUsesDefaultDays||dB.commuteUsesDefaultDays?"estimado*":"estimado"},
@@ -175,7 +176,7 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
 
     {view==="score"&&selected&&<Editor title={selected.group.name} onClose={closeGroup}
       footer={<button type="button" className={primaryButton+" w-full sm:w-auto"} onClick={closeGroup}>Volver a puntuación</button>}>
-      <GroupBreakdown group={selected.group} items={selected.items} sides={sides} fuel={fuel} formatValue={formatValue}/>
+      <GroupBreakdown group={selected.group} items={selected.items} concepts={concepts} sides={sides} fuel={fuel} formatValue={formatValue}/>
     </Editor>}
     {picker!==null&&<Editor title="Cambiar puesto" onClose={()=>setPicker(null)} footer={<button type="button" className={compactButton+" w-full sm:w-auto"} onClick={()=>setPicker(null)}>Cancelar</button>}>
       <div className="grid gap-1.5">
@@ -256,8 +257,8 @@ function ScoreGroups({groups,sides,onOpen}:{groups:ConceptGroup[];sides:[Side,Si
   </div>;
 }
 
-function GroupBreakdown({group,items,sides,fuel,formatValue}:{
-  group:ConceptGroup;items:Concept[];sides:[Side,Side];fuel:FuelSettings;formatValue:(c:Concept,v:number|boolean|undefined)=>string;
+function GroupBreakdown({group,items,concepts,sides,fuel,formatValue}:{
+  group:ConceptGroup;items:Concept[];concepts:Concept[];sides:[Side,Side];fuel:FuelSettings;formatValue:(c:Concept,v:number|boolean|undefined)=>string;
 }){
   const scores=sides.map(side=>groupScore(side,group.id));
   const max=scores[0]?.baseMax??scores[1]?.baseMax??0;
@@ -275,15 +276,16 @@ function GroupBreakdown({group,items,sides,fuel,formatValue}:{
         {c.description&&<p className="break-words text-xs text-muted-foreground">{c.description}</p>}
         <div className="grid grid-cols-2 gap-2">
           {sides.map(({offer},i)=>{
-            const value=objectiveValue(c,offer,fuel);
+            const value=objectiveValue(c,offer,fuel,concepts);
             const score=scores[i]?.criteria.find(x=>x.conceptId===c.id);
-            const personal=offer.personalScores?.[c.id],note=offer.conceptNotes?.[c.id];
+            const personal=personalOpinion(c,offer),note=offer.conceptNotes?.[c.id];
             const amount=conceptSource(c)!=="value"||c.scoreMode==="personal"?0:calculateConceptMonetaryValue(c,value);
             return <div key={offer.id} className={`min-w-0 space-y-0.5 rounded-lg border p-1.5 text-xs ${i?"border-primary/20 bg-primary/5":"border-border bg-muted/40"}`}>
               <span className="sr-only">{offer.title}: </span>
               <strong className="break-words tabular-nums text-primary">{score?.maxPoints===0?"Sin peso":score?.isExtra?`+${pointsText(score.points)} / ${pointsText(score.maxPoints)} pt`:score?.points===null?"Pendiente":`${pointsText(score?.points??null)} / ${pointsText(score?.maxPoints??null)} pt`}</strong>
               {score&&score.maxPoints>0&&<div className="pb-0.5 pt-1"><Meter value={score.points} max={score.maxPoints} tone={i?"bg-primary":"bg-muted-foreground/65"} height="h-1"/></div>}
               {c.scoreMode!=="personal"&&<p className="break-words"><span className="text-muted-foreground">Dato: </span><strong>{c.objectiveSource==="fuel"&&typeof value==="number"?withUnit("€/año")(value):formatValue(c,value)}</strong></p>}
+              {isMonetaryBonus(c)&&typeof offer.annualBonusPercent==="number"&&<p className="break-words text-muted-foreground">{pointsText(offer.annualBonusPercent)} % del bruto fijo</p>}
               {(c.scoreMode==="personal"||c.scoreMode==="both")&&<p className="break-words">Valoración: {pointsText(personal??null)}/10</p>}
               {amount!==0&&c.unit!=="EUR_YEAR"&&<p className="break-words text-muted-foreground">Valor: {withUnit("€/año")(amount)}</p>}
               {score?.score10!=null&&c.scoreMode!=="personal"&&<p className="text-muted-foreground">Nota del concepto: {pointsText(score.score10)}/10</p>}

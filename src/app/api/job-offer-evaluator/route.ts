@@ -7,6 +7,7 @@ import { cookies } from "next/headers";
 import { loadAllToolEnvs } from "@/lib/env";
 import { isUserAllowedForTool } from "@/lib/toolAccess";
 import { DEFAULT_CONCEPTS, DEFAULT_GROUPS, DEFAULT_FUEL_SETTINGS, isFuelSettings, normalizeOfferConcept, readFuelSettings, type FuelSettings } from "@/modules/job-offer-evaluator/initialData";
+import { isScoreFunction, validScorePoints } from "@/modules/job-offer-evaluator/scoreCurves";
 import type { Concept, ConceptGroup, JobOffer } from "@/modules/job-offer-evaluator/types";
 
 loadAllToolEnvs();
@@ -48,9 +49,14 @@ function validWorkspace(data:Record<string,unknown>){
   const groups=new Set(data.groups.map(g=>g.id));
   return data.groups.every(g=>text(g.name)&&text(g.color)&&optional(g.weight,v=>number(v,0)))&&
     data.concepts.every(c=>groups.has(c.groupId)&&text(c.name)&&number(c.weight,0)&&
+      optional(c.scoreFunction,isScoreFunction)&&
+      ((c.scoreFunction==="curve"||c.scoreFunction==="steps")
+        ? validScorePoints(c.scorePoints,...(c.id==="c_telework"?[0,5] as const:[] as const))
+        : optional(c.scorePoints,validScorePoints))&&
       optional(c.scoreZero,number)&&optional(c.scoreTen,number)&&optional(c.bonusPoints,v=>number(v,0,20))&&
       optional(c.personalWeight,v=>number(v,0,100))&&optional(c.monetaryEquivalencePerUnit,number))&&
     data.offers.every(o=>text(o.title)&&text(o.company)&&records(o.values,v=>typeof v==="boolean"||number(v))&&
+      optional(o.annualBonusPercent,v=>v===null||number(v,0))&&
       optional(o.personalScores,v=>records(v,n=>number(n,0,10)))&&optional(o.conceptNotes,v=>records(v,text))&&
       optional(o.commuteKmOneWay,v=>number(v,0))&&optional(o.commuteMinutesRoundTrip,v=>number(v,0,1440))&&
       optional(o.officeDaysPerWeek,v=>number(v,0,5))&&optional(o.annualWorkDays,v=>number(v,1,366))&&

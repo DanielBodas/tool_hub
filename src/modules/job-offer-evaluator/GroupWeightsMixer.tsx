@@ -42,7 +42,7 @@ export function GroupWeightsMixer({groups,concepts,onClose,onSave}:{
     const byId=new Map(displayed.map(r=>[r.id,r]));
     onSave(groups.map(group=>{
       const row=byId.get(group.id);
-      return row?{...group,weight:row.units/100,weightLocked:row.locked}:group;
+      return row?{...group,weight:row.units,weightLocked:row.locked}:group;
     }));
   };
 
@@ -54,14 +54,14 @@ export function GroupWeightsMixer({groups,concepts,onClose,onSave}:{
       <div className="flex items-center justify-between gap-2">
         <h3 className="flex items-center gap-2 font-bold"><SlidersHorizontal aria-hidden="true" size={16}/> Reparto de la nota base</h3>
         <span className="shrink-0 rounded-lg bg-primary/10 px-2 py-1 font-bold tabular-nums text-primary">
-          {pointsText(displayed.reduce((sum,r)=>sum+r.units,0)/100)} %
+          {pointsText(displayed.reduce((sum,r)=>sum+r.units,0))} %
         </span>
       </div>
       <div className="mt-2"><SegmentStrip label="Reparto de pesos en directo" parts={limits.map(w=>({
-        name:w.group.name,value:(displayed.find(r=>r.id===w.group.id)?.units??0)/100,
+        name:w.group.name,value:(displayed.find(r=>r.id===w.group.id)?.units??0),
       }))}/></div>
     </div>
-    {mix.some(r=>sliderBounds(mix,r.id).min!==sliderBounds(mix,r.id).max)&&<p className="px-1 text-xs text-muted-foreground">Desliza la barra o toca el porcentaje para escribirlo.</p>}
+    {mix.some(r=>sliderBounds(mix,r.id).min!==sliderBounds(mix,r.id).max)&&<p className="px-1 text-xs text-muted-foreground">Desliza la barra o escribe un porcentaje entero.</p>}
 
     {mix.length===0&&<p className="py-2 text-sm text-muted-foreground">Añade un concepto con peso a la nota base para empezar.</p>}
     {mix.length>0&&eligible.every(w=>w.baseMax===0)&&<p className="rounded-lg bg-muted/50 p-2 text-xs">No había un reparto activo. La propuesta inicial reparte el peso a partes iguales.</p>}
@@ -74,7 +74,7 @@ export function GroupWeightsMixer({groups,concepts,onClose,onSave}:{
         const {min,max}=sliderBounds(displayed,row.id);
         const labelId="group-weight-"+i;
         const color=groupTone(limits.findIndex(w=>w.group.id===row.id));
-        const percent=pointsText(row.units/100);
+        const percent=pointsText(row.units);
         const currentDraft=draft?.id===row.id?draft:null;
         const invalid=!!currentDraft?.reveal&&!valid;
         return <li key={row.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-2">
@@ -82,7 +82,7 @@ export function GroupWeightsMixer({groups,concepts,onClose,onSave}:{
             <div className="flex items-center justify-between gap-2">
               <label htmlFor={labelId+"-slider"} className="flex min-w-0 items-center gap-1.5 font-bold"><i className={`size-2 shrink-0 rounded-sm ${color}`} aria-hidden="true"/><span className="min-w-0 [overflow-wrap:anywhere]">{group.name}</span></label>
               <div className="relative w-[5.25rem] shrink-0">
-                <input type="text" inputMode="decimal" autoComplete="off" disabled={min===max}
+                <input type="text" inputMode="numeric" autoComplete="off" disabled={min===max}
                   aria-label={`Porcentaje exacto de ${group.name}`} aria-invalid={invalid} aria-describedby={invalid?labelId+"-error":undefined}
                   className="block min-h-11 w-full rounded-lg border border-border bg-background pl-1 pr-6 text-right font-black tabular-nums text-primary focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-primary/50 aria-invalid:border-rose-500 disabled:bg-muted/50 disabled:text-muted-foreground"
                   value={currentDraft?.text??percent}
@@ -96,17 +96,17 @@ export function GroupWeightsMixer({groups,concepts,onClose,onSave}:{
               </div>
             </div>
             <input id={labelId+"-slider"} type="range" min={0} max={BUDGET} value={row.units} step={1} disabled={min===max}
-              aria-label={`Peso de ${group.name}`} aria-valuetext={`${percent} por ciento${row.locked?", bloqueado":min!==max&&max<BUDGET?`, máximo ${pointsText(max/100)} por ciento`:""}`}
+              aria-label={`Peso de ${group.name}`} aria-valuetext={`${percent} por ciento${row.locked?", bloqueado":min!==max&&max<BUDGET?`, máximo ${pointsText(max)} por ciento`:""}`}
               className="block h-8 w-full cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-45 [&]:min-h-8"
               onPointerDown={()=>{baseline.current={id:row.id,rows:displayed};}}
               onBlur={()=>{baseline.current=null;}}
               onKeyDown={e=>{
-                const delta=e.key==="ArrowRight"||e.key==="ArrowUp"?100:e.key==="ArrowLeft"||e.key==="ArrowDown"?-100:0;
+                const delta=e.key==="ArrowRight"||e.key==="ArrowUp"?1:e.key==="ArrowLeft"||e.key==="ArrowDown"?-1:0;
                 if(delta){e.preventDefault();adjust(row.id,row.units+delta);}
               }}
               onChange={e=>adjust(row.id,Number(e.target.value))}/>
             {invalid&&<p id={labelId+"-error"} role="alert" className="text-xs font-medium text-rose-700 dark:text-rose-400">
-              Introduce de {pointsText(min/100)} a {pointsText(max/100)} %, con hasta dos decimales.
+              Introduce de {pointsText(min)} a {pointsText(max)} %, sin decimales.
             </p>}
           </div>
           <button type="button" aria-label={`Bloquear ${group.name}`} aria-pressed={row.locked} title={row.locked?"Desbloquear peso":"Bloquear peso"}

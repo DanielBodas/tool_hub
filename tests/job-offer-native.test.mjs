@@ -138,7 +138,7 @@ test('route distance and duration feed independent scores and only fuel affects 
 test('the legacy commute criterion survives without its duplicate field or missing unit',()=>{
  const old={...c,id:'c_commute',name:'Desplazamiento Diario (Minutos)',description:'Minutos de ida y vuelta al lugar de trabajo por día presencial',unit:'CUSTOM',customUnit:undefined,objectiveSource:'value',weight:7,scoreZero:120,scoreTen:20};
  const normalized=normalizeOfferConcept(old);
- assert.equal(normalized.id,old.id);assert.equal(normalized.name,'Tiempo de trayecto');assert.equal(normalized.description,'');
+ assert.equal(normalized.id,old.id);assert.equal(normalized.name,'Trayecto al trabajo');assert.equal(normalized.description,'');
  assert.equal(normalized.unit,'MINUTES_DAY');assert.equal(normalized.objectiveSource,'commute_time');
  assert.equal(normalized.weight,7);assert.equal(normalized.scoreZero,120);assert.equal(normalized.scoreTen,20);
  assert.equal(objectiveValue(normalized,{...offer,workModality:'presencial',values:{c_commute:65}}),65);
@@ -165,4 +165,22 @@ test("standard monthly and annual salary give the same base score",()=>{
  const pay={...c,id:"c_salary_base",unit:"EUR_YEAR"};
  assert.equal(conceptScore(pay,{...offer,values:{c_salary_base:54000}}),
    conceptScore({...pay,unit:"EUR_MONTH"},{...offer,values:{c_salary_base:4500}}));
+});
+
+test('hybrid peak interpolates between controls and can alternatively use thresholds',()=>{
+ const t={...c,id:'c_telework',unit:'DAYS_WEEK',scoreFunction:'curve',scorePoints:[{value:5,score:5},{value:0,score:0},{value:3,score:10}]};
+ const hybrid=n=>({...offer,officeDaysPerWeek:5-n});
+ assert.equal(conceptScore(t,hybrid(0)),0);
+ assert.equal(conceptScore(t,hybrid(3)),10);
+ assert.equal(conceptScore(t,hybrid(4)),7.5);
+ assert.equal(conceptScore(t,hybrid(5)),5);
+ assert.equal(conceptScore({...t,scoreFunction:'steps'},hybrid(2)),0);
+ assert.equal(conceptScore({...t,scoreFunction:'steps'},hybrid(4)),10);
+ assert.equal(conceptScore({...t,scorePoints:[{value:3,score:5},{value:3,score:10}]},hybrid(3)),null);
+});
+test('a remote offer needs no route opinion, and a hybrid can weigh its journey separately',()=>{
+ const trip={...c,id:'c_commute',unit:'MINUTES_DAY',scoreMode:'both',personalWeight:50,scoreZero:120,scoreTen:0};
+ assert.equal(conceptScore(trip,{...offer,workModality:'remoto'}),10);
+ assert.equal(conceptScore(trip,{...offer,commuteMinutesRoundTrip:60,personalScores:{c_commute:3}}),4);
+ assert.equal(conceptScore(trip,{...offer,commuteMinutesRoundTrip:60}),null);
 });

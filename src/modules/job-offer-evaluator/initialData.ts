@@ -1,4 +1,6 @@
+import {percentBonusForConcept, isMonetaryBonus} from "./bonusAmount.ts";
 import {remoteDaysPerWeek,routeDistance,routeMinutes} from "./decisionMetrics.ts";
+import {isScoreFunction, scoreAt, validScorePoints} from "./scoreCurves.ts";
 import type {
   ConceptGroup,
   Concept,
@@ -121,11 +123,12 @@ export const DEFAULT_CONCEPTS: Concept[] = [
   {
     id: "c_commute",
     groupId: "g_flexibility",
-    name: "Tiempo de trayecto",
+    name: "Trayecto al trabajo",
     description: "",
     unit: "MINUTES_DAY",
     type: "weighted_score",
     objectiveSource: "commute_time",
+    scoreMode: "both",
     weight: 6,
     isPositive: false,
   },
@@ -201,15 +204,18 @@ export const routeSourceUnit={commute_time:"MINUTES_DAY",commute_distance:"KM",f
 /** Keep saved ids, weights, notes and anchors; upgrade only deprecated form metadata. */
 export function normalizeOfferConcept(concept:Concept):Concept {
   const source=conceptSource(concept);
-  const alias=source==="fuel"?"Coste de combustible":source==="commute_distance"?"Distancia de ida":"Tiempo de trayecto";
+  const route=concept.id==="c_commute"||matchesOldCommute(concept.name);
+  const alias=route?"Trayecto al trabajo":source==="fuel"?"Coste de combustible":source==="commute_distance"?"Distancia de ida":"Trayecto al trabajo";
   const description=typeof concept.description==="string"?concept.description:"";
   const telework=concept.id==="c_telework";
   const oldTeleworkEstimate=telework&&concept.monetaryEquivalencePerUnit===900;
   return {
     ...concept,
-    name:matchesOldCommute(concept.name)?alias:concept.name||"Concepto sin nombre",
+    name:matchesOldCommute(concept.name)||(route&&/^tiempo de trayecto$/i.test(concept.name?.trim()))?alias:concept.name||"Concepto sin nombre",
     description:source!=="value"&&oldCommuteHelp.test(description.trim())?"":description,
     objectiveSource:source,
+    scoreFunction:isScoreFunction(concept.scoreFunction)?concept.scoreFunction:undefined,
+    scorePoints:validScorePoints(concept.scorePoints,...(telework?[0,5] as const:[] as const))?concept.scorePoints:undefined,
     scoreMode:concept.scoreMode==="personal"||concept.scoreMode==="both"?concept.scoreMode:"objective",
     unit:telework?"DAYS_WEEK":source!=="value"?routeSourceUnit[source]:validUnits.has(concept.unit)?concept.unit:"CUSTOM",
     type:source!=="value"||oldTeleworkEstimate?"weighted_score":concept.type,
@@ -291,25 +297,34 @@ export function scoreScale(concept: Concept): [number, number] {
   return [concept.scoreZero ?? scale[0], concept.scoreTen ?? scale[1]];
 }
 
-export function objectiveValue(concept: Concept, offer: JobOffer,fuel:FuelSettings=DEFAULT_FUEL_SETTINGS): number | boolean | undefined {
+export function objectiveValue(concept: Concept, offer: JobOffer,fuel:FuelSettings=DEFAULT_FUEL_SETTINGS,concepts?:Concept[]): number | boolean | undefined {
   const source=conceptSource(concept);
   if(source==="fuel")return annualFuelCost(offer,fuel);
   if(source==="commute_time")return routeMinutes(offer)??undefined;
   if(source==="commute_distance")return routeDistance(offer)??undefined;
   if(concept.id==="c_telework")return remoteDaysPerWeek(offer)??undefined;
+  if(isMonetaryBonus(concept)&&offer.annualBonusPercent!==undefined)return percentBonusForConcept(offer,concept,concepts);
   return offer.values[concept.id];
 }
 
-export function conceptScore(concept: Concept, offer: JobOffer,fuel:FuelSettings=DEFAULT_FUEL_SETTINGS): number | null {
+export function personalOpinion(concept:Concept,offer:JobOffer):number|null {
+  if(concept.id==="c_commute"&&remoteDaysPerWeek(offer)===5)return 10;
+  const personal=offer.personalScores?.[concept.id];
+  return typeof personal==="number"&&Number.isFinite(personal)&&personal>=0&&personal<=10?personal:null;
+}
+
+export function conceptScore(concept: Concept, offer: JobOffer,fuel:FuelSettings=DEFAULT_FUEL_SETTINGS,concepts?:Concept[]): number | null {
   const mode = concept.scoreMode ?? "objective";
-  const personal = offer.personalScores?.[concept.id];
-  const opinion = typeof personal === "number" && Number.isFinite(personal) && personal >= 0 && personal <= 10 ? personal : null;
+  const opinion = personalOpinion(concept,offer);
   if (mode === "personal") return opinion;
-  const raw = objectiveValue(concept, offer,fuel);
+  const raw = objectiveValue(concept, offer,fuel,concepts);
   const x = typeof raw === "boolean" ? Number(raw) : raw;
   const [zero, ten] = scoreScale(concept);
-  const objective = typeof x === "number" && Number.isFinite(x) && Number.isFinite(zero) && Number.isFinite(ten) && zero !== ten
-    ? Math.max(0, Math.min(10, (x-zero)/(ten-zero)*10)) : null;
+  const fit=concept.scoreFunction;
+  const curved=(fit==="curve"||fit==="steps")&&!(conceptSource(concept)==="value"&&concept.unit==="BOOLEAN");
+  const objective=typeof x!=="number"||!Number.isFinite(x)?null
+    :curved?(validScorePoints(concept.scorePoints,...(concept.id==="c_telework"?[0,5] as const:[] as const))?scoreAt(x,concept.scorePoints,fit):null)
+    :Number.isFinite(zero)&&Number.isFinite(ten)&&zero!==ten?Math.max(0,Math.min(10,(x-zero)/(ten-zero)*10)):null;
   if (mode === "objective") return objective;
   const weight = Math.max(0, Math.min(100, concept.personalWeight ?? 50)) / 100;
   if ((weight < 1 && objective === null) || (weight > 0 && opinion === null)) return null;
@@ -346,8 +361,8 @@ export function evaluateJobOffers(offers: JobOffer[], concepts: Concept[], group
     const groupResults:ConceptGroupResult[]=weights.map(({group,criteria,baseMax})=>{
       let groupMoney=0,groupBase=0,groupExtra=0;
       const contributions=criteria.map(({concept:c,maxPoints}):ConceptPoints=>{
-        if(conceptSource(c)==="value"&&c.scoreMode!=="personal")groupMoney+=calculateConceptMonetaryValue(c,objectiveValue(c,offer,fuel));
-        const score10=conceptScore(c,offer,fuel);
+        if(conceptSource(c)==="value"&&c.scoreMode!=="personal")groupMoney+=calculateConceptMonetaryValue(c,objectiveValue(c,offer,fuel,concepts));
+        const score10=conceptScore(c,offer,fuel,concepts);
         let points:number|null=maxPoints===0?0:score10===null?null:score10/10*maxPoints;
         if(c.optional){
           if(score10===null&&maxPoints>0)missingOptional++;

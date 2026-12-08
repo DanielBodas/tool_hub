@@ -24,6 +24,9 @@ export type ScoreMode = "objective" | "personal" | "both";
 
 export type ObjectiveSource = "value" | "fuel" | "commute_time" | "commute_distance";
 
+export type ScoreFunction = "linear" | "curve" | "steps";
+export type ScorePoint = {value:number; score:number};
+
 export interface Concept {
   id: string;
   groupId: string;
@@ -38,6 +41,8 @@ export interface Concept {
   scoreMode?: ScoreMode;
   objectiveSource?: ObjectiveSource;
   customUnit?: string;
+  scoreFunction?: ScoreFunction;
+  scorePoints?: ScorePoint[];
   scoreZero?: number;
   scoreTen?: number;
   personalWeight?: number;
@@ -65,6 +70,7 @@ export interface JobOffer {
   status: OfferStatus;
   notes?: string;
   values: Record<string, number | boolean>;
+  annualBonusPercent?: number | null;      // Absent: amount in values; null: percentage selected, not yet supplied
   personalScores?: Record<string, number>;
   conceptNotes?: Record<string, string>; // Justification / notes per concept value
   annualWorkHours?: number;              // Contractual working time, not including travel

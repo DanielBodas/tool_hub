@@ -1,6 +1,8 @@
 "use client";
 import type { Concept, EvaluationResult, JobOffer } from "./types";
-import { objectiveValue,type FuelSettings } from "./initialData";
+import { objectiveValue,personalOpinion,type FuelSettings } from "./initialData";
+import { routeDistance,routeMinutes } from "./decisionMetrics";
+import { isMonetaryBonus } from "./bonusAmount";
 import { Fold } from "./OfferLayout";
 
 export const pointsText=(n:number|null)=>n===null?"—":new Intl.NumberFormat("es-ES",{maximumFractionDigits:2}).format(n);
@@ -22,8 +24,10 @@ export function PointsBreakdown({result,offer,concepts,fuel,formatValue,formatCu
       <ul className="divide-y divide-border">
         {g.criteria.map(item=>{
           const c=concepts.find(x=>x.id===item.conceptId);if(!c)return null;
-          const v=objectiveValue(c,offer,fuel);
-          const personal=offer.personalScores?.[c.id];
+          const v=objectiveValue(c,offer,fuel,concepts);
+          const personal=personalOpinion(c,offer);
+          const km=c.id==="c_commute"?routeDistance(offer):null;
+          const time=c.id==="c_commute"?routeMinutes(offer):null;
           return <li key={c.id} className="py-2 space-y-1">
             <div className="flex items-start justify-between gap-2">
               <strong className="min-w-0 break-words">{c.name}</strong>
@@ -31,6 +35,9 @@ export function PointsBreakdown({result,offer,concepts,fuel,formatValue,formatCu
                 {item.maxPoints===0?"Sin peso":item.isExtra?`+${pointsText(item.points)} extra`:`${pointsText(item.points)} / ${pointsText(item.maxPoints)} pt`}
               </span>
             </div>
+            {c.id==="c_commute"&&(km!==null||time!==null)&&<p className="text-xs text-muted-foreground">
+              {[km===null?null:`${pointsText(km)} km`,time===null?null:`${pointsText(time/2)} min`].filter(Boolean).join(" · ")} de ida
+            </p>}
             <p className="text-muted-foreground">
               {c.scoreMode!=="personal"&&(c.objectiveSource==="fuel"
                 ?`${offer.workModality==="remoto"||offer.officeDaysPerWeek===0?"Sin desplazamiento":offer.commuteKmOneWay===undefined?"Sin distancia":offer.commuteKmOneWay+" km de ida"} · ${typeof v==="number"?formatCurrency(v)+"/año":"coste pendiente"}`
@@ -38,6 +45,7 @@ export function PointsBreakdown({result,offer,concepts,fuel,formatValue,formatCu
               {c.scoreMode==="both"?" · ":""}
               {c.scoreMode && c.scoreMode!=="objective"?`Opinión: ${pointsText(personal??null)}/10`:""}
             </p>
+            {isMonetaryBonus(c)&&typeof offer.annualBonusPercent==="number"&&<p className="text-xs text-muted-foreground">{pointsText(offer.annualBonusPercent)} % del bruto fijo</p>}
             <p className="text-muted-foreground">{item.maxPoints===0?"No cuenta en la nota":item.score10===null
               ?item.isExtra?"Sin dato · no penaliza":"Pendiente"
               :`Nota del concepto: ${pointsText(item.score10)}/10${item.isExtra?` · máximo +${pointsText(item.maxPoints)} pt`:""}`}</p>

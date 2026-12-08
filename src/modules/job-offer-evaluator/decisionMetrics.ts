@@ -1,3 +1,4 @@
+import {annualBonusAmount} from "./bonusAmount.ts";
 import type { Concept, JobOffer } from "./types";
 
 export function readAmount(value: unknown, max = Infinity): number | null {
@@ -36,7 +37,7 @@ export function getDecisionMetrics(offer: JobOffer,concepts?:Concept[]) {
     return unit==="EUR_YEAR"&&concept.unit==="EUR_MONTH"&&value!==null?value*12:null;
   };
   const fixed = manualValue("c_salary_base","EUR_YEAR");
-  const bonus = manualValue("c_bonus_annual","EUR_YEAR");
+  const bonus = annualBonusAmount(offer,concepts);
   const annualHours = readAmount(offer.annualWorkHours, 8760) || null;
   const annualDays = readAmount(offer.annualWorkDays, 366) || null;
   const vacation = manualValue("c_vacation","DAYS_YEAR",366);
