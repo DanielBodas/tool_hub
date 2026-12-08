@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { LoadingScreen } from "@/components/LoadingScreen";
+import { Meter, NumberStepper, SegmentStrip, YesNo, groupTone } from "./VisualControls";
 import { OfferComparison } from "./OfferComparison";
 import { RatingScale } from "./RatingScale";
 import { WorkCalendarFields, WorkPatternFields } from "./WorkPatternFields";
@@ -210,6 +211,7 @@ export function JobOfferEvaluatorModule() {
   }
 
   const weights = useMemo(()=>templateWeights(concepts,groups),[concepts,groups]);
+  const weightSegments=weights.map(({group,baseMax})=>({name:group.name,value:baseMax}));
   const evaluationResults = useMemo(() => {
     return evaluateJobOffers(offers, concepts, groups,fuel);
   }, [offers, concepts, groups,fuel]);
@@ -715,6 +717,7 @@ export function JobOfferEvaluatorModule() {
                   {!!result.missingRequired&&<p className="text-[11px] text-muted-foreground">Provisional</p>}
                 </div>
               </div>
+              <div className="px-3.5 pb-3"><Meter value={result.compositeScore} tone={result.missingRequired?"bg-primary/55":"bg-primary"}/></div>
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-stretch border-t border-border/70">
                 <button type="button" aria-haspopup="dialog" onClick={()=>setOfferDetailId(offer.id)} className="flex min-h-11 items-center gap-2 px-3.5 text-left text-xs font-bold text-primary hover:bg-muted/50">
                   Ver detalle <ChevronRight size={14} aria-hidden="true"/>
@@ -747,7 +750,7 @@ export function JobOfferEvaluatorModule() {
         <div className="px-1 pt-2"><h2 className="text-xl font-black tracking-tight">Configuración</h2></div>
         <div className="grid grid-cols-2 gap-2.5">
           <button type="button" disabled={mutationsBlocked} onClick={()=>setShowGroupWeights(true)} className="grid min-w-0 gap-2 rounded-xl border border-border bg-card p-3 text-left hover:bg-muted/50 disabled:opacity-40">
-            <SlidersHorizontal aria-hidden="true" className="text-primary" size={19}/><span className="text-sm font-bold leading-tight">Pesos de grupos</span><span className="text-xs text-muted-foreground">Reparte el 100 %</span>
+            <SlidersHorizontal aria-hidden="true" className="text-primary" size={19}/><span className="text-sm font-bold leading-tight">Pesos de grupos</span><SegmentStrip label="Reparto de la nota base" parts={weightSegments}/>
           </button>
           <button type="button" disabled={mutationsBlocked} onClick={()=>setShowFuelSettings(true)} className="grid min-w-0 gap-2 rounded-xl border border-border bg-card p-3 text-left hover:bg-muted/50 disabled:opacity-40">
             <Fuel aria-hidden="true" className="text-primary" size={19}/><span className="text-sm font-bold leading-tight">Combustible</span><span className="text-xs text-muted-foreground">{fuelSummary(fuel)}</span>
@@ -758,11 +761,11 @@ export function JobOfferEvaluatorModule() {
             <h3 className="flex items-center gap-2 text-sm font-black"><Layers size={16} aria-hidden="true" className="text-primary"/> Grupos y conceptos</h3>
             <button type="button" disabled={mutationsBlocked} onClick={()=>handleOpenGroupModal()} className={compactButton+" shrink-0"}>+ Grupo</button>
           </div>
-          {groups.map(group=>{
+          {groups.map((group,index)=>{
             const open=collapsedSettingsGroups[group.id]===false;
             const list=concepts.filter(c=>c.groupId===group.id);
             const limit=weights.find(w=>w.group.id===group.id);
-            return <Fold key={group.id} label={group.name} meta={`${pointsText(limit?.baseMax??0)} %`}
+            return <Fold key={group.id} label={group.name} meta={<span className="flex items-center gap-1.5"><i className={`size-2 shrink-0 rounded-sm ${groupTone(index)}`} aria-hidden="true"/>{pointsText(limit?.baseMax??0)} %</span>}
               expanded={open} onToggle={()=>toggleSettingsGroupCollapse(group.id)}>
               <div className="space-y-2">
                 {list.length>0?<ul className="divide-y divide-border/70 rounded-lg border border-border/70 bg-card">
@@ -794,7 +797,7 @@ export function JobOfferEvaluatorModule() {
             </div>
             {offerError&&<p role="alert" className="rounded-lg border border-rose-500/30 bg-card px-3 py-2 text-sm font-bold text-rose-700 dark:text-rose-400">{offerError}</p>}
             <div hidden={offerSection!=="position"}>
-            <Fold label="Puesto y empresa" name="offer-editor" defaultOpen meta={offerTitle.trim()&&offerCompany.trim()?"Completo":"2 obligatorios"}>
+            <Fold label="Puesto y empresa" defaultOpen meta={offerTitle.trim()&&offerCompany.trim()?"Completo":"2 obligatorios"}>
               <div className="grid gap-2 sm:grid-cols-2">
                 <label className="block min-w-0 space-y-1 text-xs font-bold">Título del puesto *
                   <input aria-label="Título del puesto" className={inputStyle} placeholder="Ej. Product Owner" value={offerTitle} onChange={e=>{setOfferTitle(e.target.value);setOfferError("");setInvalidOfferField("");}}/>
@@ -825,6 +828,7 @@ export function JobOfferEvaluatorModule() {
                 const criteria=concepts.filter(c=>c.groupId===group.id);
                 if(!criteria.length)return null;
                 const pointLimits=weights.find(w=>w.group.id===group.id)?.criteria;
+                const eligible=pointLimits?.filter(entry=>entry.maxPoints>0&&!entry.concept.optional).length??0;
                 const pending=criteria.filter(c=>{
                   if(!pointLimits?.some(entry=>entry.concept.id===c.id&&entry.maxPoints>0))return false;
                   const mode=c.scoreMode??"objective";
@@ -833,7 +837,10 @@ export function JobOfferEvaluatorModule() {
                   const missingDatum=conceptSource(c)!=="value"?routeValue(c)===undefined:c.id!=="c_telework"&&offerValues[c.id]===undefined;
                   return !c.optional&&((needsDatum&&missingDatum)||(needsOpinion&&offerPersonalScores[c.id]===undefined));
                 }).length;
-                return <Fold key={group.id} label={group.name} name="offer-editor" meta={pending?`${pending} sin dato`:undefined}>
+                return <Fold key={group.id} label={group.name} name="offer-editor" meta={eligible>0?<span className="block min-w-10 space-y-0.5">
+                    <span><span className="sr-only">Conceptos completados: </span>{eligible-pending}/{eligible}</span>
+                    <Meter value={eligible-pending} max={eligible} tone={pending?"bg-primary":"bg-teal-600 dark:bg-teal-400"} height="h-1"/>
+                  </span>:undefined}>
 
                   <div className="rounded-xl border border-border/70 bg-card">{criteria.map(c=>{
                     const drivesWork=c.id===intakeOwners.work,drivesCar=c.id===intakeOwners.car;
@@ -851,14 +858,17 @@ export function JobOfferEvaluatorModule() {
                       c.unit==="SCORE_10"?<RatingScale label="Valor (0 a 10)" accessibleLabel={`Dato de ${c.name}`}
                         value={typeof measured==="number"?measured:undefined}
                         onChange={value=>setOfferValues(previous=>{const next={...previous};if(value===undefined)delete next[c.id];else next[c.id]=value;return next;})}/>:
-                      <label className="block min-w-0 space-y-1 text-xs font-bold">
-                        {c.unit!=="BOOLEAN"&&unit&&<span className="text-xs font-normal text-muted-foreground">{unit}</span>}
-                        {c.unit==="BOOLEAN"?<select aria-label={c.name} className={inputStyle} value={measured===undefined?"":String(!!measured)} onChange={e=>{
-                          const v=e.target.value;setOfferValues(previous=>{const next={...previous};if(v==="")delete next[c.id];else next[c.id]=v==="true";return next});
-                        }}><option value="">Sin dato</option><option value="true">Sí</option><option value="false">No</option></select>:
-                        <input aria-label={c.name} className={inputStyle} type="number" step="any" value={typeof measured==="number"?measured:""} onChange={e=>{
+                      c.unit==="BOOLEAN"?<YesNo label={c.name} value={measured===undefined?undefined:!!measured} onChange={value=>{
+                        setOfferValues(previous=>{const next={...previous};if(value===undefined)delete next[c.id];else next[c.id]=value;return next;});
+                      }}/>:
+                      (c.unit==="DAYS_YEAR"||c.unit==="DAYS_WEEK")?<NumberStepper label={c.name} unit={unit} max={c.unit==="DAYS_WEEK"?7:366}
+                        value={typeof measured==="number"?String(measured):""} onChange={value=>{
+                          setOfferValues(previous=>{const next={...previous};if(value==="")delete next[c.id];else next[c.id]=Number(value);return next;});
+                        }}/>:<label className="block min-w-0 space-y-1 text-xs font-bold">
+                        {unit&&<span className="text-xs font-normal text-muted-foreground">{unit}</span>}
+                        <input aria-label={c.name} className={inputStyle} type="number" inputMode="decimal" step="any" value={typeof measured==="number"?measured:""} onChange={e=>{
                           const v=e.target.value;setOfferValues(previous=>{const next={...previous};if(v==="")delete next[c.id];else next[c.id]=Number(v);return next});
-                        }}/>}
+                        }}/>
                       </label>)}
                     {drivesCar&&renderRouteFields(!routeTitle)}
                     {c.scoreMode&&c.scoreMode!=="objective"&&<RatingScale label="Mi valoración" accessibleLabel={`Mi valoración de ${c.name}`}

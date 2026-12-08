@@ -2,6 +2,7 @@
 import {useId} from "react";
 import {Hash, Heart, Layers, Gauge, Gift, ArrowRight} from "lucide-react";
 import type { Concept, ObjectiveSource, ScoreMode } from "./types";
+import {Meter} from "./VisualControls";
 import { Fold } from "./OfferLayout";
 import { pointsText } from "./PointsBreakdown";
 import { conceptSource, routeSourceUnit, scoreScale } from "./initialData";
@@ -128,10 +129,13 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
       {concept.optional
         ?<SliderField label="Máximo de puntos extra" value={concept.bonusPoints??3} max={20} unit="pt" onChange={bonusPoints=>update({bonusPoints})}/>
         :<SliderField label="Peso dentro del grupo" value={concept.weight} max={10} unit="/ 10" onChange={weight=>update({weight})}/>}
-      <p className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 rounded-lg bg-primary/10 px-2.5 py-1.5 text-xs">
+      <div className="space-y-1.5 rounded-lg bg-primary/5 px-2.5 py-2">
+      <p className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-xs">
         <span>{concept.optional?"Tope de puntos extra":"Tope de puntos en la nota base"}</span>
         <strong className="text-sm tabular-nums text-primary">{concept.optional?"+":""}{pointsText(ceiling)} pt</strong>
       </p>
+      <Meter value={ceiling} max={concept.optional?20:100}/>
+      </div>
     </section>
     <section className={sectionStyle} aria-label="Cómo se convierte a una nota">
       <h3 className="font-bold">2. Cómo se convierte a una nota</h3>
@@ -157,7 +161,17 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
             </div>
           ))}
         </div>
-        <div className="h-1.5 rounded-full bg-linear-to-r from-primary/20 to-primary" aria-hidden="true"/>
+        {zero!==ten&&<div className="space-y-1 rounded-xl border border-border bg-card p-2.5" role="img"
+          aria-label={ten<zero?"Al subir el valor, la nota baja":"Al subir el valor, la nota sube"}>
+          <svg aria-hidden="true" className="block h-12 w-full text-primary" viewBox="0 0 240 50" preserveAspectRatio="none">
+            <path d="M4 5H236M4 25H236M4 45H236" stroke="currentColor" strokeOpacity=".16" fill="none" vectorEffect="non-scaling-stroke"/>
+            <path d={ten<zero?"M8 6L232 44":"M8 44L232 6"} stroke="currentColor" strokeWidth="2.5" fill="none" vectorEffect="non-scaling-stroke"/>
+            <path d={ten<zero?"M8 6L232 44V48H8Z":"M8 44L232 6V48H8Z"} fill="currentColor" opacity=".10"/>
+          </svg>
+          <div className="flex justify-between gap-2 text-[11px] font-semibold text-muted-foreground" aria-hidden="true">
+            <span>{pointsText(Math.min(zero,ten))} → {ten<zero?"10":"0"}/10</span><span>{pointsText(Math.max(zero,ten))} → {ten<zero?"0":"10"}/10</span>
+          </div>
+        </div>}
         {zero!==ten&&<p className="break-words text-xs text-muted-foreground">
           Ejemplo: <strong className="text-foreground">{pointsText(zero/2+ten/2)} {unit}</strong> ≈ <strong className="text-foreground">5/10</strong>{mode==="both"?" en el dato":""}.
           {ten<zero?" Aquí menos puntúa mejor.":""}

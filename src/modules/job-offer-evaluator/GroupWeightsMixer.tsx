@@ -3,6 +3,7 @@
 import {useRef,useState} from "react";
 import {LockKeyhole,LockKeyholeOpen,SlidersHorizontal} from "lucide-react";
 import {compactButton,Editor,primaryButton} from "./OfferLayout";
+import {SegmentStrip, groupTone} from "./VisualControls";
 import {pointsText} from "./PointsBreakdown";
 import {templateWeights} from "./initialData";
 import {BUDGET,moveSlider,sliderBounds,startMix,type MixerRow} from "./groupWeightMixer";
@@ -43,7 +44,9 @@ export function GroupWeightsMixer({groups,concepts,onClose,onSave}:{
           {pointsText(mix.reduce((sum,r)=>sum+r.units,0)/100)} %
         </span>
       </div>
-      <p className="mt-1 text-xs text-muted-foreground">Al mover una barra, los demás grupos sin candado se ajustan. Los extras van aparte.</p>
+      <div className="mt-2"><SegmentStrip label="Reparto de pesos en directo" parts={limits.map(w=>({
+        name:w.group.name,value:(mix.find(r=>r.id===w.group.id)?.units??0)/100,
+      }))}/></div>
     </div>
 
     {mix.length===0&&<p className="py-2 text-sm text-muted-foreground">Añade un concepto con peso a la nota base para empezar.</p>}
@@ -56,11 +59,12 @@ export function GroupWeightsMixer({groups,concepts,onClose,onSave}:{
         const row=mix[i];
         const {min,max}=sliderBounds(mix,row.id);
         const labelId="group-weight-"+i;
+        const color=groupTone(limits.findIndex(w=>w.group.id===row.id));
         const percent=pointsText(row.units/100);
         return <li key={row.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 py-2">
           <div className="min-w-0">
             <div className="flex items-baseline justify-between gap-2">
-              <label id={labelId} htmlFor={labelId+"-slider"} className="min-w-0 break-words font-bold">{group.name}</label>
+              <label id={labelId} htmlFor={labelId+"-slider"} className="flex min-w-0 items-center gap-1.5 break-words font-bold"><i className={`size-2 shrink-0 rounded-sm ${color}`} aria-hidden="true"/>{group.name}</label>
               <span className="shrink-0 text-base font-black tabular-nums text-primary">{percent} %</span>
             </div>
             <input id={labelId+"-slider"} type="range" min={0} max={BUDGET} value={row.units} step={1} disabled={min===max}

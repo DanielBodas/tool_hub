@@ -46,6 +46,21 @@ try{
    await form.getByRole('textbox',{name:'Empresa'}).fill(company);
    await form.getByRole('button',{name:'Evaluación',exact:true}).click();
    await form.getByRole('heading',{name:'Datos y valoraciones'}).waitFor();
+   if(company==='Empresa Sur'){
+     await form.locator('summary').filter({hasText:'Flexibilidad y Conciliación'}).click();
+     const days=form.getByRole('spinbutton',{name:'Días de Vacaciones / Año',exact:true});
+     await days.fill('24');
+     await form.getByRole('button',{name:'Aumentar Días de Vacaciones / Año',exact:true}).click();
+     assert.equal(await days.inputValue(),'25');
+     await form.locator('summary').filter({hasText:'Beneficios y Salud'}).click();
+     const benefit=form.getByRole('group',{name:'Seguro Médico Privado'});
+     const no=benefit.getByRole('button',{name:'No',exact:true});
+     await no.click();assert.equal(await no.getAttribute('aria-pressed'),'true');
+     const none=benefit.getByRole('button',{name:'Sin dato',exact:true});
+     await none.click();assert.equal(await none.getAttribute('aria-pressed'),'true');
+     await benefit.getByRole('button',{name:'Sí',exact:true}).click();
+     await checkOverflow();
+   }
    assert.equal(await form.getByRole('textbox',{name:'Título del puesto'}).isVisible(),false);
    await form.getByRole('button',{name:'Puesto',exact:true}).click();
    assert.equal(await form.getByRole('textbox',{name:'Título del puesto'}).inputValue(),name);
@@ -54,6 +69,8 @@ try{
  };
  await create(title,'Empresa Norte');
  await create('Oferta Sur','Empresa Sur');
+ const savedValues=(await (await context.request.get(api)).json()).offers.find(offer=>offer.title==='Oferta Sur').values;
+ assert.equal(savedValues.c_vacation,25);assert.equal(savedValues.c_health,true);
  await nav('Comparar').click();await p.getByRole('region',{name:'Puestos comparados'}).getByText('Oferta Sur',{exact:true}).waitFor();await checkOverflow();
  assert.doesNotMatch(await p.locator('meta[name=viewport]').getAttribute('content'), /user-scalable=no|maximum-scale=1/);
  const comparable=p.getByRole('region',{name:'Resumen de la comparativa'});
@@ -122,6 +139,7 @@ try{
  if(!safari)await p.setViewportSize({width:390,height:844});
  await p.emulateMedia({colorScheme:'dark'});await nav('Configuración').click();
  await p.getByRole('button',{name:/Pesos de grupos/}).click();const mixer=p.getByRole('dialog',{name:'Pesos de grupos'});
+ await mixer.getByRole('group',{name:'Reparto de pesos en directo'}).waitFor();
  const slider=mixer.getByRole('slider').first();const prior=Number(await slider.inputValue());await slider.press('ArrowRight');assert.equal(Number(await slider.inputValue()),prior+100);
  response=post();await mixer.getByRole('button',{name:'Guardar pesos'}).click();assert.equal((await response).status(),200);
  data=await (await context.request.get(api)).json();const total=data.groups.reduce((n,g)=>n+(g.weight??0),0);assert.ok(Math.abs(total-100)<1e-8);

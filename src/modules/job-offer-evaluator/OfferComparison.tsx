@@ -2,6 +2,7 @@
 import {useEffect,useRef,useState} from "react";
 import {ArrowLeftRight, BriefcaseBusiness, ChevronDown, ChevronRight, ChevronUp, Gauge, List, Wallet, CalendarDays, Route, Laptop, type LucideIcon} from "lucide-react";
 import {Editor, compactButton, primaryButton} from "./OfferLayout";
+import {Meter} from "./VisualControls";
 import {ScoreLabel, pointsText} from "./PointsBreakdown";
 import {annualFuelCost, conceptSource, objectiveValue, fuelSummary, calculateConceptMonetaryValue, templateWeights, type FuelSettings} from "./initialData";
 import {getDecisionMetrics} from "./decisionMetrics";
@@ -22,6 +23,7 @@ function ComparisonRows({rows,names}:{rows:Row[];names:[string,string]}){
   return <dl className="divide-y divide-border/70">
     {rows.map(({label,a,b,format,delta,hint,icon:Icon})=>{
       const difference=a!==null&&b!==null?b-a:null;
+      const scale=a!==null&&b!==null&&a>=0&&b>=0?Math.max(a,b):0;
       return <div key={label} className="px-3 py-2.5">
         <dt className="flex items-center justify-between gap-2 text-xs font-bold">
           <span className="flex min-w-0 items-center gap-1.5">
@@ -36,6 +38,7 @@ function ComparisonRows({rows,names}:{rows:Row[];names:[string,string]}){
           {[a,b].map((value,i)=><div key={i} className={`min-w-0 break-words ${i?"border-l border-border/70 pl-3":""}`}>
             <span className="sr-only">{names[i]}: </span>
             {value===null?<span className="text-sm font-normal text-muted-foreground"><span aria-hidden="true">—</span><span className="sr-only">Sin dato</span></span>:format(value)}
+            {Icon&&scale>0&&<div className="mt-1.5"><Meter value={value} max={scale} tone={i?"bg-primary":"bg-muted-foreground/65"} height="h-1"/></div>}
           </div>)}
         </dd>
       </div>;
@@ -128,7 +131,7 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
           </button>
           <div className="mt-auto space-y-1 px-2 pb-2">
             <div className={`break-words leading-tight ${hasExtras?"min-h-12":""}`}><ScoreLabel result={result}/></div>
-            <div className="h-1 overflow-hidden rounded-full bg-muted" aria-hidden="true"><div className={`h-full ${i?"bg-primary":"bg-muted-foreground/60"}`} style={{width:`${result?.compositeScore??0}%`}}/></div>
+            <Meter value={result?.compositeScore} tone={i?"bg-primary":"bg-muted-foreground/60"} height="h-1"/>
             <span className="block min-h-4 break-words text-[11px] leading-tight text-muted-foreground">{result?.missingRequired?`Provisional · ${result.missingRequired} sin dato`:offer.isCurrent?"Puesto actual":" "}</span>
           </div>
         </div>)}
@@ -233,7 +236,6 @@ function ScoreGroups({groups,sides,onOpen}:{groups:ConceptGroup[];sides:[Side,Si
                 const pending=groupPending(result);
                 const n=extrasOnly?result?.extraPoints??0:result?.basePoints??0;
                 const max=extrasOnly?extrasCap:cap;
-                const percent=max?Math.min(100,Math.max(0,n/max*100)):0;
                 const lead=difference!==null&&((i===0&&difference<0)||(i===1&&difference>0));
                 return <span key={i} className="block min-w-0 space-y-0.5">
                   <span className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 text-xs tabular-nums">
@@ -241,9 +243,7 @@ function ScoreGroups({groups,sides,onOpen}:{groups:ConceptGroup[];sides:[Side,Si
                     {!extrasOnly&&!!result?.extraPoints&&<span className="font-bold text-emerald-700 dark:text-emerald-400">+{pointsText(result.extraPoints)} extra</span>}
                     {pending&&<span className="text-[11px] text-muted-foreground">Provisional</span>}
                   </span>
-                  {max>0&&<span className="block h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-                    <span className={`block h-full rounded-full ${i?"bg-primary":"bg-muted-foreground/65"} ${pending?"opacity-45":""}`} style={{width:`${percent}%`}} />
-                  </span>}
+                  {max>0&&<Meter value={n} max={max} height="h-2" tone={i?(pending?"bg-primary/45":"bg-primary"):(pending?"bg-muted-foreground/35":"bg-muted-foreground/65")}/>}
                   {lead&&<span className="block text-[11px] font-bold text-primary">+{pointsText(Math.abs(difference))} pt de diferencia</span>}
                 </span>;
               })}
@@ -282,6 +282,7 @@ function GroupBreakdown({group,items,sides,fuel,formatValue}:{
             return <div key={offer.id} className={`min-w-0 space-y-0.5 rounded-lg border p-1.5 text-xs ${i?"border-primary/20 bg-primary/5":"border-border bg-muted/40"}`}>
               <span className="sr-only">{offer.title}: </span>
               <strong className="break-words tabular-nums text-primary">{score?.maxPoints===0?"Sin peso":score?.isExtra?`+${pointsText(score.points)} / ${pointsText(score.maxPoints)} pt`:score?.points===null?"Pendiente":`${pointsText(score?.points??null)} / ${pointsText(score?.maxPoints??null)} pt`}</strong>
+              {score&&score.maxPoints>0&&<div className="pb-0.5 pt-1"><Meter value={score.points} max={score.maxPoints} tone={i?"bg-primary":"bg-muted-foreground/65"} height="h-1"/></div>}
               {c.scoreMode!=="personal"&&<p className="break-words"><span className="text-muted-foreground">Dato: </span><strong>{c.objectiveSource==="fuel"&&typeof value==="number"?withUnit("€/año")(value):formatValue(c,value)}</strong></p>}
               {(c.scoreMode==="personal"||c.scoreMode==="both")&&<p className="break-words">Valoración: {pointsText(personal??null)}/10</p>}
               {amount!==0&&c.unit!=="EUR_YEAR"&&<p className="break-words text-muted-foreground">Valor: {withUnit("€/año")(amount)}</p>}
