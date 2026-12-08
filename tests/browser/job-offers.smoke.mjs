@@ -383,7 +383,10 @@ try{
  await hero.getByText('Nota base',{exact:true}).waitFor();
  await hero.getByText(/datos pendientes/).waitFor();
  const mid = box => box.x+box.width/2;
- assert.ok(Math.abs(mid(await hero.boundingBox())-mid(await hero.getByText('Nota base',{exact:true}).boundingBox()))<2);
+ const heroBox=await hero.boundingBox();
+ const scoreLine=await hero.getByText('Nota base',{exact:true}).locator('..').boundingBox();
+ assert.ok(Math.abs(mid(heroBox)-mid(scoreLine))<2,'Score line should remain centered');
+ assert.ok(heroBox.height<145,`Expected compact summary, found ${heroBox.height}px`);
  await offerDetails.getByText('Imprescindibles',{exact:true}).click();
  await offerDetails.getByText(/no cumple · 4 h\/semana/).waitFor();
  await offerDetails.getByText('Tiempo y conciliación',{exact:true}).click();

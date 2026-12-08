@@ -284,13 +284,14 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
   };
 
   // Modality helper formatter
-  const formatModalityText = (offer?: JobOffer) => {
+  const formatModalityText = (offer?: JobOffer, compact=false) => {
     if (!offer) return "";
     const city = offer.location ? `${offer.location} • ` : "";
     const office=confirmedOfficeDaysPerWeek(offer);
     if (office===0) return `${city}100% Remoto`;
-    if (office===5) return `${city}100% Presencial (5d oficina)`;
+    if (office===5) return `${city}${compact?"Presencial":"100% Presencial (5d oficina)"}`;
     if (office!==null&&office>0&&office<5) {
+      if(compact)return `${city}Híbrido (${office}d oficina)`;
       const remote = Math.max(0, 5 - office);
       return `${city}Híbrido (${office}d oficina / ${remote}d teletrabajo)`;
     }
@@ -867,8 +868,8 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
 
       {selectedDetail&&selectedResult&&detailGateResult&&<Editor title={selectedDetail.title} onClose={()=>setOfferDetailId("")}
         footer={<button className={primaryButton+" w-full sm:w-auto"} type="button" onClick={()=>compareFrom(selectedDetail)}><ArrowLeftRight size={15} aria-hidden="true" className="mr-2"/> Comparar este puesto</button>}>
-        <OfferDetailSummary offer={selectedDetail} result={selectedResult} modality={formatModalityText(selectedDetail)} gates={detailGateResult}/>
-        {detailGateResult.checks.length>0&&<Fold quiet label="Imprescindibles" meta={<GatePill state={detailGateResult.state}/>}>
+        <OfferDetailSummary offer={selectedDetail} result={selectedResult} modality={formatModalityText(selectedDetail,true)} gates={detailGateResult}/>
+        {detailGateResult.checks.length>0&&<Fold quiet label="Imprescindibles" meta={<GatePill state={detailGateResult.state} compact/>}>
           <ul className="divide-y divide-border/60 px-1 text-xs">{detailGateResult.checks.map(check=><li key={check.id} className="py-1.5">
             <strong>{check.label}:</strong> {check.state==="passes"?"cumple":check.state==="fails"?"no cumple":"pendiente"} · {check.detail}
           </li>)}</ul>

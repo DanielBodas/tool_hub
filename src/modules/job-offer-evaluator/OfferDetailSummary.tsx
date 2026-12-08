@@ -2,6 +2,7 @@
 import {Clock3,ShieldCheck} from "lucide-react";
 import {GatePill} from "./DecisionComparisonCards";
 import {pointsText} from "./PointsBreakdown";
+import {Meter} from "./VisualControls";
 import type {DecisionGateResult} from "./decisionGates";
 import type {EvaluationResult,JobOffer} from "./types";
 
@@ -9,27 +10,25 @@ export function OfferDetailSummary({offer,result,modality,gates}:{offer:JobOffer
   const base=result.compositeScore;
   const hasExtras=result.extraPoints>0;
   const missing=result.missingRequired;
-  return <section aria-label="Resumen de la oferta" className="grid min-w-0 justify-items-center gap-2 rounded-2xl border border-primary/15 bg-gradient-to-b from-primary/8 to-card px-3 py-3 text-center">
+  return <section aria-label="Resumen de la oferta" className="grid min-w-0 justify-items-center gap-1 rounded-xl border border-primary/15 bg-gradient-to-b from-primary/8 to-card px-2.5 py-2 text-center">
     <div className="min-w-0 max-w-full">
-      <h3 className="break-words text-base font-black">{offer.company}</h3>
-      <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{modality}</p>
+      <h3 className="break-words text-sm font-black leading-tight">{offer.company}</h3>
+      <p className="text-xs leading-tight text-muted-foreground [overflow-wrap:anywhere]">{modality}</p>
     </div>
-    <div className="relative grid size-28 place-items-center sm:size-32">
-      <svg viewBox="0 0 112 112" className="pointer-events-none absolute inset-0 size-full text-primary" aria-hidden="true">
-        <circle cx="56" cy="56" r="51" fill="none" stroke="currentColor" strokeWidth="6" className="opacity-15"/>
-        {base!==null&&base>0&&<circle cx="56" cy="56" r="51" fill="none" stroke="currentColor" strokeWidth="6" strokeLinecap="round"
-          pathLength="100" strokeDasharray={`${Math.min(100,base)} 100`} transform="rotate(-90 56 56)"/>}
-      </svg>
-      <p className="grid content-center gap-0.5">
+    <div className="w-full max-w-48 space-y-0.5">
+      <p className="flex flex-wrap items-baseline justify-center gap-x-1.5 leading-none">
         <span className="text-[11px] font-bold text-muted-foreground">Nota base</span>
-        <strong className="text-[1.65rem] font-black leading-none tracking-tight tabular-nums text-primary sm:text-3xl">{pointsText(base)}</strong>
-        <span className="text-[11px] tabular-nums text-muted-foreground">/ 100</span>
+        <span className="whitespace-nowrap"><strong className="text-xl font-black leading-none tracking-tight tabular-nums text-primary">{pointsText(base)}</strong>
+          <span className="ml-1 text-[11px] tabular-nums text-muted-foreground">/ 100</span></span>
       </p>
+      <Meter value={base} height="h-1"/>
     </div>
-    {(hasExtras||missing>0)&&<div className="flex flex-wrap items-center justify-center gap-1.5 text-xs">
-      {hasExtras&&<span className="rounded-full bg-emerald-500/10 px-2 py-1 font-bold text-emerald-800 dark:text-emerald-400">+{pointsText(result.extraPoints)} extra</span>}
-      {hasExtras&&base!==null&&<span className="rounded-full bg-muted px-2 py-1 font-bold tabular-nums">Total{missing>0?" provisional":""}: {pointsText(result.finalScore)}</span>}
-      {missing>0&&<span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-1 font-semibold text-amber-800 dark:text-amber-400">
+    {(hasExtras||missing>0)&&<div className="flex flex-wrap items-center justify-center gap-1 text-[11px]">
+      {hasExtras&&<span className="rounded-full bg-muted px-1.5 py-0.5 font-bold tabular-nums">
+        <span className="text-emerald-800 dark:text-emerald-400">+{pointsText(result.extraPoints)} extra</span>
+        {base!==null&&<span><span className="sr-only">{missing>0?" · Total provisional: ":" · Total: "}</span><span aria-hidden="true"> · {pointsText(result.finalScore)} total</span></span>}
+      </span>}
+      {missing>0&&<span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-1.5 py-0.5 font-semibold text-amber-800 dark:text-amber-400">
         <Clock3 size={12} aria-hidden="true" className="shrink-0"/>{missing===1?"1 dato pendiente":`${missing} datos pendientes`}
       </span>}
     </div>}

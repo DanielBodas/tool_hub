@@ -15,10 +15,10 @@ const gateStyle={
   fails:{label:"No cumple mínimos",color:"bg-rose-500/10 text-rose-700 dark:text-rose-400",Icon:CircleX},
 };
 
-export function GatePill({state}:{state:GateResult["state"]}){
+export function GatePill({state,compact=false}:{state:GateResult["state"];compact?:boolean}){
   const {label,color,Icon}=gateStyle[state];
   return <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] leading-tight font-bold ${color}`}>
-    <Icon size={12} aria-hidden="true" className="shrink-0"/>{label}
+    <Icon size={12} aria-hidden="true" className="shrink-0"/>{compact&&state==="fails"?"No cumple":compact&&state==="passes"?"Cumple":label}
   </span>;
 }
 
