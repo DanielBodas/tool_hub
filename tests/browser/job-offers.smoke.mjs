@@ -9,7 +9,7 @@ const browser=await (safari?webkit:chromium).launch({
   executablePath:safari?undefined:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,headless:true
 });
 const context=await browser.newContext({
-  ...(safari?devices["iPhone 14"]:{}),baseURL:origin,viewport:{width:320,height:680},isMobile:true,hasTouch:true,deviceScaleFactor:1
+  ...(safari?devices["iPhone 14"]:{}),baseURL:origin,viewport:safari?{width:390,height:844}:{width:320,height:680},isMobile:true,hasTouch:true,deviceScaleFactor:1
 });
 context.setDefaultTimeout(7500);
 try{
@@ -103,7 +103,8 @@ try{
  await candidate.getByText('Desglose de la nota').click();
  p.once('dialog',d=>d.dismiss());await candidate.getByRole('button',{name:'Eliminar oferta'}).click();assert.equal(await candidate.count(),1);
  p.once('dialog',d=>d.accept());response=post();await candidate.getByRole('button',{name:'Eliminar oferta'}).click();assert.equal((await response).status(),200);assert.equal(await candidate.count(),0);
- await p.setViewportSize({width:390,height:844});await p.emulateMedia({colorScheme:'dark'});await nav('Configuración').click();
+ if(!safari)await p.setViewportSize({width:390,height:844});
+ await p.emulateMedia({colorScheme:'dark'});await nav('Configuración').click();
  await p.getByRole('button',{name:/Pesos de grupos/}).click();const mixer=p.getByRole('dialog',{name:'Pesos de grupos'});
  const slider=mixer.getByRole('slider').first();const prior=Number(await slider.inputValue());await slider.press('ArrowRight');assert.equal(Number(await slider.inputValue()),prior+100);
  response=post();await mixer.getByRole('button',{name:'Guardar pesos'}).click();assert.equal((await response).status(),200);
