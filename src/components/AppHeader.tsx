@@ -2,30 +2,49 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { ArrowLeft, LogOut } from "lucide-react";
 import { HeaderNav } from "./HeaderNav";
 import { BrandLogo } from "./BrandLogo";
+import { useSecurity } from "./SecurityProvider";
 
-export function AppHeader() {
+type ToolTitle = { id: string; name: string; shortName?: string };
+
+export function AppHeader({ tools }: { tools: ToolTitle[] }) {
   const pathname = usePathname();
-
-  // Completely hide global header inside tool routes for 100% space
-  if (pathname?.startsWith("/tools/")) {
-    return null;
-  }
+  const { lock } = useSecurity();
+  const toolId = pathname?.startsWith("/tools/") ? pathname.split("/")[2] : undefined;
+  const tool = tools.find(item => item.id === toolId);
 
   return (
-    <header className="border-b border-border/50 bg-card/90 backdrop-blur-xs sticky top-0 z-50 transition-all">
-      <div className="container mx-auto px-4 h-10 flex items-center justify-between">
-        <div className="flex items-center gap-4">
-          <Link
-            href="/dashboard"
-            className="flex items-center gap-2 font-black text-sm tracking-tight text-foreground hover:opacity-90 transition"
-          >
-            <BrandLogo className="w-6 h-6 rounded-md shadow-xs" />
-            <span>ToolHub</span>
-          </Link>
+    <header data-testid="app-header" className="app-header sticky top-0 z-40 shrink-0 border-b border-border/50">
+      <div className="app-header-inner">
+        <div className="container mx-auto h-[calc(var(--app-bar-height)-1px)] px-2 sm:px-4 flex min-w-0 items-center justify-between gap-2">
+          {toolId ? (
+            <>
+              <Link href="/dashboard" aria-label="Volver al panel principal" className="flex shrink-0 h-full items-center gap-1 px-2 text-xs font-bold text-muted-foreground hover:text-foreground">
+                <ArrowLeft size={15} /> Panel
+              </Link>
+              <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5">
+                <BrandLogo className="h-4 w-4 shrink-0 rounded-sm" />
+                <span className="truncate text-xs font-extrabold" title={tool?.name}>
+                  <span className="sm:hidden">{tool?.shortName ?? tool?.name ?? "Herramienta"}</span>
+                  <span className="hidden sm:inline">{tool?.name ?? "Herramienta"}</span>
+                </span>
+              </div>
+              <button onClick={() => lock()} aria-label="Cerrar sesión" className="flex h-full shrink-0 items-center gap-1 px-2 text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer">
+                <LogOut size={15} /><span className="hidden sm:inline">Salir</span>
+              </button>
+            </>
+          ) : (
+            <>
+              <Link href="/dashboard" className="flex min-w-0 items-center gap-2 font-black text-sm tracking-tight text-foreground">
+                <BrandLogo className="h-6 w-6 shrink-0 rounded-md" />
+                <span className="truncate">ToolHub</span>
+              </Link>
+              <HeaderNav />
+            </>
+          )}
         </div>
-        <HeaderNav />
       </div>
     </header>
   );

@@ -12,6 +12,8 @@ export interface ToolMeta {
   id: string;
   /** Display name shown in dashboard cards and page titles */
   name: string;
+  /** Optional compact label for the shared mobile header. */
+  shortName?: string;
   /** Short description shown in the dashboard card */
   description: string;
   /** Lucide icon component */

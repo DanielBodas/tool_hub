@@ -1,4 +1,5 @@
-import { LoaderCircle, Sparkles } from "lucide-react";
+import { LoaderCircle } from "lucide-react";
+import { BrandLogo } from "./BrandLogo";
 
 interface LoadingScreenProps {
   title?: string;
@@ -22,21 +23,21 @@ export function LoadingScreen({
       className={[
         "flex flex-col items-center justify-center text-center",
         overlay
-          ? "fixed inset-0 z-[9999] bg-background/95 backdrop-blur-sm"
+          ? "fixed inset-x-0 top-[var(--app-header-height)] bottom-[env(safe-area-inset-bottom,0px)] z-30 bg-background px-6"
           : compact
             ? "min-h-[220px] w-full"
-            : "min-h-[calc(100dvh-5rem)] w-full px-6 py-12",
+            : "flex-1 min-h-[220px] w-full px-6 py-12",
       ].join(" ")}
       role="status"
       aria-live="polite"
       aria-busy="true"
     >
       <div className="relative mb-5 flex h-14 w-14 items-center justify-center rounded-2xl border border-primary/15 bg-primary/10 text-primary shadow-sm">
-        <Sparkles size={22} strokeWidth={1.8} />
+        <BrandLogo className="h-9 w-9 rounded-lg" aria-hidden="true" />
         <LoaderCircle
           size={58}
           strokeWidth={1.5}
-          className="absolute inset-[-3px] animate-spin text-primary/65"
+          className="absolute inset-[-3px] motion-safe:animate-spin text-primary/65"
           aria-hidden="true"
         />
       </div>
