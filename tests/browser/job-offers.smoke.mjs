@@ -73,6 +73,26 @@ try{
  await p.getByRole('button',{name:'Editar imprescindibles'}).click();
  assert.equal(await savedRules.getByRole('textbox',{name:'Tiempo máximo semanal'}).inputValue(),'3,5');
  await savedRules.getByRole('button',{name:'Cancelar',exact:true}).click();
+ const beforeBenchmark=await (await context.request.get(api)).json();
+ await p.getByRole('button',{name:'Baremo salarial',exact:true}).click();
+ const benchmark=p.getByRole('dialog',{name:'Baremo salarial'});
+ await frame(benchmark);
+ await benchmark.getByRole('spinbutton',{name:'Dato del punto 3',exact:true}).fill('70000');
+ await benchmark.getByRole('button',{name:'Aplicar curva'}).click();
+ await benchmark.getByRole('alert').getByText(/sin repetirlos/).waitFor();
+ await benchmark.getByRole('button',{name:'Cargar propuesta'}).click();
+ await benchmark.getByText('Ofertas y encuesta de referencia').click();
+ await benchmark.getByRole('link',{name:/Luzia/}).waitFor();
+ await checkOverflow();
+ const benchPost=post();await benchmark.getByRole('button',{name:'Aplicar curva'}).click();assert.equal((await benchPost).status(),200);
+ const afterBenchmark=await (await context.request.get(api)).json();
+ assert.deepEqual(afterBenchmark.concepts.find(c=>c.id==='c_salary_base').scorePoints.map(p=>p.value),[55000,70000,85000,95000,110000]);
+ assert.deepEqual(afterBenchmark.offers,beforeBenchmark.offers);assert.deepEqual(afterBenchmark.gates,beforeBenchmark.gates);
+ await p.reload();await nav('Configuración').click();
+ await p.getByRole('button',{name:'Baremo salarial',exact:true}).click();
+ await benchmark.getByRole('button',{name:'Cargar mi curva actual'}).click();
+ assert.equal(await benchmark.getByRole('spinbutton',{name:'Dato del punto 5'}).inputValue(),'110000');
+ await benchmark.getByRole('button',{name:'Cerrar',exact:true}).last().click();
  const title='Especialista ' +('X'.repeat(65));
  const create=async (name,company)=>{
    await nav('Mis ofertas').click();

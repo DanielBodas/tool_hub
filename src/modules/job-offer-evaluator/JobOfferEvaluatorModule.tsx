@@ -7,13 +7,15 @@ import { OfferComparison } from "./OfferComparison";
 import { DecisionExampleBanner, DecisionProfileControls } from "./DecisionPreviewControls";
 import { createDecisionPreset, createDecisionDemoOffers } from "./decisionPreset";
 import { exampleKey, readDecisionExample, type DecisionWorkspace } from "./decisionPreview";
+import { MarketBenchmarkEditor } from "./MarketBenchmarkEditor";
+import { applyMarketCurve } from "./marketBenchmark";
 import { DecisionGatesEditor } from "./DecisionGatesEditor";
 import { DIRECT_REPORTS_CONFIRMED, EMPTY_DECISION_GATES, evaluateDecisionGates, readDecisionGates, type DecisionGates } from "./decisionGates";
 import { comparisonFuel } from "./decisionComparison";
 import { validScorePoints } from "./scoreCurves";
 import { RatingScale } from "./RatingScale";
 import { WorkCalendarFields, WorkPatternFields } from "./WorkPatternFields";
-import { BriefcaseBusiness, SlidersHorizontal, ArrowLeftRight, Plus, Pencil, Gauge, Fuel, ChevronRight, Layers, MessageSquare, CalendarDays, ClipboardCheck } from "lucide-react";
+import { BriefcaseBusiness, SlidersHorizontal, ArrowLeftRight, Plus, Pencil, Gauge, Fuel, ChevronRight, Layers, MessageSquare, CalendarDays, ClipboardCheck, ChartNoAxesCombined } from "lucide-react";
 import { FuelSettingsEditor } from "./FuelSettingsEditor";
 import { BonusFields } from "./BonusFields";
 import { annualBonusAmount, BONUS_ID, isMonetaryBonus } from "./bonusAmount";
@@ -70,6 +72,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
   const [gates,setGates]=useState<DecisionGates>(sandbox?.gates??EMPTY_DECISION_GATES);
   const [showFuelSettings,setShowFuelSettings]=useState(false);
   const [showDecisionGates,setShowDecisionGates]=useState(false);
+  const [showMarketBenchmark,setShowMarketBenchmark]=useState(false);
   const [localWarning,setLocalWarning]=useState(false);
 
   const [offerDetailId,setOfferDetailId]=useState("");
@@ -851,6 +854,9 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
           <button type="button" disabled={mutationsBlocked} className={compactButton+" w-full justify-start gap-2 px-3"} onClick={()=>setShowDecisionGates(true)}>
             <ClipboardCheck size={16} aria-hidden="true"/> Editar imprescindibles
           </button>
+          <button type="button" disabled={mutationsBlocked} className={compactButton+" w-full justify-start gap-2 px-3"} onClick={()=>setShowMarketBenchmark(true)}>
+            <ChartNoAxesCombined size={16} aria-hidden="true"/> Baremo salarial
+          </button>
           <DecisionProfileControls groups={groups} disabled={mutationsBlocked} onSelect={next=>{
             const ids=["g_direct","g_flexibility","g_role","g_environment"];
             if(groups.some(g=>g.weightLocked&&g.weight!==next[ids.indexOf(g.id)])){
@@ -1012,6 +1018,11 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
       </Editor>}
 
       {/* MODAL: ADD / EDIT GROUP                                                  */}
+      {showMarketBenchmark&&<MarketBenchmarkEditor salary={concepts.find(c=>c.id==="c_salary_base")} onClose={()=>setShowMarketBenchmark(false)}
+        onApply={points=>{
+          const next=applyMarketCurve(concepts,points);
+          if(next&&!mutationsBlocked){void saveData(offers,next,groups);setShowMarketBenchmark(false);}
+        }}/>}
       {showDecisionGates&&<DecisionGatesEditor gates={gates} onClose={()=>setShowDecisionGates(false)}
         onSave={next=>{void saveData(offers,concepts,groups,fuel,next);setShowDecisionGates(false);}}/>}
       {showFuelSettings&&<FuelSettingsEditor fuel={fuel} onClose={()=>setShowFuelSettings(false)}
