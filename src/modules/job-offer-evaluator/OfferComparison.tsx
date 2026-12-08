@@ -88,7 +88,7 @@ export function OfferComparison({offers,results,groups,concepts,fuel,mealSaving,
   const hasExtras=sides.some(({result})=>!!result?.extraPoints);
   const [dA,dB]=[a,b].map(o=>getDecisionMetrics(o,concepts));
   const [gasA,gasB]=[a,b].map(o=>comparisonFuel(o,fuel));
-  const gates=[evaluateDecisionGates(a,concepts,decisionGates),evaluateDecisionGates(b,concepts,decisionGates)] as const;
+  const gates=[evaluateDecisionGates(a,concepts,decisionGates,fuel,mealSaving),evaluateDecisionGates(b,concepts,decisionGates,fuel,mealSaving)] as const;
   const gateStates=gates.map(g=>g.state);
   const stop=preventsConclusion(gateStates);
   const hasBase=templateWeights(concepts,groups).some(g=>g.baseMax>0);

@@ -14,7 +14,7 @@ import { careerLevels } from "./careerRubric";
 import { MarketBenchmarkEditor } from "./MarketBenchmarkEditor";
 import { applyMarketCurve } from "./marketBenchmark";
 import { DecisionGatesEditor } from "./DecisionGatesEditor";
-import { DIRECT_REPORTS_CONFIRMED, EMPTY_DECISION_GATES, evaluateDecisionGates, readDecisionGates, type DecisionGates } from "./decisionGates";
+import { DIRECT_REPORTS_CONFIRMED, EMPTY_DECISION_GATES, evaluateDecisionGates, initializeConceptGates, markedGateIds, toggleConceptGate, type DecisionGates } from "./decisionGates";
 import { comparisonFuel } from "./decisionComparison";
 import { validScorePoints } from "./scoreCurves";
 import { RatingScale } from "./RatingScale";
@@ -78,7 +78,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
   const [fuel,setFuel]=useState<FuelSettings>(sandbox?.fuel??DEFAULT_FUEL_SETTINGS);
   const [mealSaving,setMealSaving]=useState(sandbox?.mealSaving??DEFAULT_MEAL_SAVING);
   const [showMealSettings,setShowMealSettings]=useState(false);
-  const [gates,setGates]=useState<DecisionGates>(sandbox?.gates??EMPTY_DECISION_GATES);
+  const [gates,setGates]=useState<DecisionGates>(()=>sandbox?initializeConceptGates(sandbox.gates,sandbox.concepts,null):EMPTY_DECISION_GATES);
   const [showFuelSettings,setShowFuelSettings]=useState(false);
   const [showDecisionGates,setShowDecisionGates]=useState(false);
   const [showMarketBenchmark,setShowMarketBenchmark]=useState(false);
@@ -132,6 +132,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
   const [conceptName, setConceptName] = useState<string>("");
   const [conceptGroupId, setConceptGroupId] = useState<string>("g_direct");
   const [conceptDescription, setConceptDescription] = useState<string>("");
+  const [conceptIsGate,setConceptIsGate]=useState(false);
   const [scoring, setScoring] = useState<Partial<Concept>>({});
   const [offerPersonalScores, setOfferPersonalScores] = useState<Record<string, number>>({});
   const [offerNotes, setOfferNotes] = useState("");
@@ -172,7 +173,9 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
           (candidate.revision===null||typeof candidate.revision==="string"))draft=candidate;
       } catch {}
       const applyWorkspace=(data:NonNullable<typeof draft>)=>{
-        setOffers(data.offers);setConcepts(data.concepts.map(normalizeOfferConcept));setGroups(data.groups);setFuel(readFuelSettings(data.fuel));setMealSaving(readMealSaving(data.mealSaving));setGates(readDecisionGates(data.gates));
+        setOffers(data.offers);setConcepts(data.concepts.map(normalizeOfferConcept));setGroups(data.groups);setFuel(readFuelSettings(data.fuel));setMealSaving(readMealSaving(data.mealSaving));
+        const current=data.offers.find(o=>o.isCurrent);
+        setGates(initializeConceptGates(data.gates,data.concepts,current?annualizeGrossSalary(current.values,data.concepts):null));
       };
       try {
         const res=await fetch("/api/job-offer-evaluator",{cache:"no-store",signal:AbortSignal.timeout(12000)});
@@ -266,7 +269,8 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
 
-  const activeGates=Object.keys(gates).length;
+  const markedGates=new Set(markedGateIds(gates));
+  const activeGates=markedGates.size;
   const weights = useMemo(()=>templateWeights(concepts,groups),[concepts,groups]);
   const weightSegments=weights.map(({group,baseMax})=>({name:group.name,value:baseMax}));
   const evaluationResults = useMemo(() => {
@@ -275,9 +279,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
 
   const selectedDetail=offers.find(offer=>offer.id===offerDetailId);
   const selectedResult=evaluationResults.find(result=>result.offerId===offerDetailId);
-  const detailGateResult=selectedDetail?evaluateDecisionGates(selectedDetail,concepts,gates):null;
-  const currentOffer=offers.find(offer=>offer.isCurrent);
-  const referenceSalary=currentOffer?annualizeGrossSalary(currentOffer.values,concepts):null;
+  const detailGateResult=selectedDetail?evaluateDecisionGates(selectedDetail,concepts,gates,fuel,mealSaving):null;
   const compareFrom=(offer:JobOffer)=>{
     if(offer.id===offerIdA)setOfferIdA(offers.find(o=>o.id===offerIdB&&o.id!==offer.id)?.id??offers.find(o=>o.id!==offer.id)?.id??offer.id);
     setOfferIdB(offer.id);setOfferDetailId("");go("comparison");
@@ -528,6 +530,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
   const handleOpenConceptModal = (c?: Concept, groupId?: string, section:"data"|"points"="data") => {
     setConceptError("");
     setEditingConcept(c ?? null);
+    setConceptIsGate(!!c&&markedGates.has(c.id));
     setConceptSection(section);
     setConceptName(c?.name ?? "");
     setConceptGroupId(c?.groupId ?? groupId ?? groups[0]?.id ?? "");
@@ -608,7 +611,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
         });
       }
     }
-    saveData(nextOffers, editingConcept ? concepts.map(c=>c.id===next.id?next:c) : [...concepts,next], groups);
+    saveData(nextOffers, editingConcept ? concepts.map(c=>c.id===next.id?next:c) : [...concepts,next], groups,fuel,toggleConceptGate(gates,next.id,conceptIsGate));
     setCollapsedSettingsGroups({[next.groupId]:false});
     setShowConceptModal(false);
   };
@@ -616,7 +619,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
   const handleDeleteConcept = (id: string) => {
     if (confirm("¿Eliminar este concepto de la lista de evaluación?")) {
       const updatedConcepts = concepts.filter((c) => c.id !== id);
-      saveData(offers, updatedConcepts, groups);
+      saveData(offers, updatedConcepts, groups,fuel,toggleConceptGate(gates,id,false));
       setShowConceptModal(false);
     }
   };
@@ -912,7 +915,9 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
                 {list.length>0?<ul className="divide-y divide-border/70 rounded-lg border border-border/70 bg-card">
                   {list.map(c=><li key={c.id}>
                     <button type="button" aria-label={`Editar datos de ${c.name}`} aria-haspopup="dialog" disabled={mutationsBlocked} onClick={()=>handleOpenConceptModal(c)} className="flex min-h-12 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-muted/50 disabled:opacity-40">
-                      <span className="min-w-0 flex-1 break-words text-sm font-semibold">{c.name}</span>
+                      <span className="min-w-0 flex-1 break-words text-sm font-semibold">{c.name}
+                        {markedGates.has(c.id)&&<span className="block text-[11px] font-semibold text-primary">Imprescindible</span>}
+                      </span>
                       <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-xs font-bold text-primary">{c.optional?"+":""}{pointsText(limit?.criteria.find(x=>x.concept.id===c.id)?.maxPoints??0)} pt</span>
                       <ChevronRight size={15} aria-hidden="true" className="shrink-0 text-muted-foreground"/>
                     </button>
@@ -1099,7 +1104,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
           const next=applyMarketCurve(concepts,points);
           if(next&&!mutationsBlocked){void saveData(offers,next,groups);setShowMarketBenchmark(false);}
         }}/>}
-      {showDecisionGates&&<DecisionGatesEditor gates={gates} referenceSalary={referenceSalary} onClose={()=>setShowDecisionGates(false)}
+      {showDecisionGates&&<DecisionGatesEditor gates={gates} concepts={concepts} onClose={()=>setShowDecisionGates(false)}
         onSave={next=>{void saveData(offers,concepts,groups,fuel,next);setShowDecisionGates(false);}}/>}
       {showMealSettings&&<MealSettingsEditor saving={mealSaving} onClose={()=>setShowMealSettings(false)}
         onSave={next=>{void saveData(offers,concepts,groups,fuel,gates,next);setShowMealSettings(false);}}/>}
@@ -1159,6 +1164,10 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
           <section aria-label="Qué se registra" className="rounded-xl border border-border bg-muted/50 p-3">
             <ScoringFields section="data" concept={makeConcept()} update={patch=>{setScoring(current=>({...current,...patch}));setConceptError("");}}/>
           </section>
+          <label className="flex min-h-11 items-center gap-2 rounded-xl border border-border bg-card px-2.5 py-2 text-sm font-bold">
+            <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={conceptIsGate} onChange={event=>setConceptIsGate(event.target.checked)}/>
+            <span>Imprescindible para cambiar<span className="block text-[11px] font-normal text-muted-foreground">El límite se ajusta en «Imprescindibles».</span></span>
+          </label>
           <Fold label="Descripción" meta="Opcional">
             <input aria-label="Descripción del concepto" className={inputStyle} value={conceptDescription} onChange={e=>setConceptDescription(e.target.value)}/>
           </Fold>

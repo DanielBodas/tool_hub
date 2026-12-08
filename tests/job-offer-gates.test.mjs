@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  DIRECT_REPORTS_CONFIRMED,EMPTY_DECISION_GATES,evaluateDecisionGates,readDecisionGates,suggestedDecisionGates,
+  DIRECT_REPORTS_CONFIRMED,EMPTY_DECISION_GATES,evaluateDecisionGates,readDecisionGates,suggestedDecisionGates,initializeConceptGates,toggleConceptGate,isDecisionGates,
 } from "../src/modules/job-offer-evaluator/decisionGates.ts";
 
 const annual={id:"c_salary_base",name:"Fijo",unit:"EUR_YEAR",objectiveSource:"value"};
@@ -48,4 +48,24 @@ test("the suggested floors balance the current salary and time, without requirin
   assert.equal(suggestedDecisionGates(65000).minFixedAnnual,75000);
   assert.equal(suggestedDecisionGates(null).minFixedAnnual,65000);
   assert.deepEqual(EMPTY_DECISION_GATES,{});
+});
+
+test("workspace gates default to real limits and preserve explicitly empty or configured selections",()=>{
+  const concepts=[annual,{id:"c_commute",name:"Trayecto"}];
+  const active=initializeConceptGates({},concepts,58000);
+  assert.deepEqual(active,{...suggestedDecisionGates(58000),conceptRules:{c_salary_base:null,c_commute:null}});
+  assert.equal(evaluateDecisionGates(hybrid,concepts,active).state,"fails");
+  const cleared=toggleConceptGate(toggleConceptGate(active,"c_salary_base",false),"c_commute",false);
+  assert.deepEqual(initializeConceptGates(cleared,concepts,58000),{conceptRules:{}});
+  assert.deepEqual(initializeConceptGates({maxCommuteHoursPerWeek:5},concepts,58000),{maxCommuteHoursPerWeek:5,conceptRules:{c_commute:null}});
+});
+
+test("marked custom concepts use actual data or the chosen scored criterion without changing the note",()=>{
+  const days={id:"c_telework",name:"Teletrabajo",unit:"DAYS_WEEK",isPositive:true};
+  const opinion={id:"culture",name:"Cultura",unit:"SCORE_10",scoreMode:"personal"};
+  const rules={conceptRules:{c_telework:{op:"min",value:3},culture:{op:"max",value:6}}};
+  assert.ok(isDecisionGates(rules));
+  const result=evaluateDecisionGates({...hybrid,personalScores:{culture:4}},[days,opinion],rules);
+  assert.deepEqual(result.checks.map(x=>x.state),["fails","passes"]);
+  assert.equal(evaluateDecisionGates(hybrid,[opinion],{conceptRules:{culture:null}}).state,"pending");
 });

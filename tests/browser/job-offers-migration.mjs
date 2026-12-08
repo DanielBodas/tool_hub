@@ -37,7 +37,7 @@ try{
   assert.equal(current.offers[0].personalScores.c_environment,undefined);
   assert.equal(current.offers[0].commuteMinutesRoundTrip,80);
   assert.equal(current.fuel.priceEurL,fixture.fuel.priceEurL);
-  assert.deepEqual(current.gates,{});
+  assert.deepEqual(current.gates,{minFixedAnnual:70000,maxCommuteMinutesOneWay:45,maxCommuteHoursPerWeek:4,conceptRules:{c_salary_base:null,c_commute:null}});
   assert.equal(await readFile(file,"utf8"),original,"Loading must not write migration data");
   const save=await context.post(endpoint,{headers,data:{...current,type:"full_sync",
     offers:current.offers.map(offer=>({...offer,title:"Cambio en versión final"})),
@@ -46,7 +46,7 @@ try{
   assert.equal(save.status(),200);
   const saved=await (await context.get(endpoint,{headers})).json();
   assert.equal(saved.offers[0].title,"Cambio en versión final");
-  assert.deepEqual(saved.gates,{maxCommuteHoursPerWeek:5});
+  assert.deepEqual(saved.gates,{maxCommuteHoursPerWeek:5,conceptRules:{c_commute:null}});
   const docs=JSON.parse(await readFile(file,"utf8"));
   assert.deepEqual(docs.find(doc=>doc._id==="comparison-workspace"),fixture);
   assert.equal(docs.find(doc=>doc._id==="decision-workspace").revision,saved.revision);

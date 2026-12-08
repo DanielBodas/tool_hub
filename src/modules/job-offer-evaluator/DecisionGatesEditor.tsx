@@ -1,104 +1,95 @@
 "use client";
 import {useId,useState} from "react";
-import {CheckCircle2,Clock3,Euro,Route,Users} from "lucide-react";
-import {Editor,Fold,compactButton,primaryButton} from "./OfferLayout";
-import {gateNumberLimits,suggestedDecisionGates,type DecisionGates} from "./decisionGates";
+import {CheckCircle2} from "lucide-react";
+import {Editor,compactButton,primaryButton} from "./OfferLayout";
+import {conceptUnitText,inputStyle} from "./ScoringFields";
+import {FIXED_GATE,TRIP_GATE,TEAM_GATE,gateIsBoolean,gateNumberLimits,gateUsesScore,markedGateIds,type ConceptGate,type DecisionGates} from "./decisionGates";
+import type {Concept} from "./types";
 
-const fields=[
-  {id:"minFixedAnnual",label:"Fijo bruto mínimo",unit:"€/año",Icon:Euro,hint:"Sin bonus ni beneficios."},
-  {id:"maxCommuteMinutesOneWay",label:"Tiempo máximo de ida",unit:"min",Icon:Clock3,hint:"Por cada día presencial."},
-  {id:"maxCommuteHoursPerWeek",label:"Tiempo máximo semanal",unit:"h/sem.",Icon:Route,hint:"Ida y vuelta × días presenciales."},
+const fixedFields=[
+  {id:"minFixedAnnual",label:"Fijo bruto mínimo",unit:"€/año",owner:FIXED_GATE},
+  {id:"maxCommuteMinutesOneWay",label:"Tiempo máximo de ida",unit:"min",owner:TRIP_GATE},
+  {id:"maxCommuteHoursPerWeek",label:"Tiempo máximo semanal",unit:"h/sem.",owner:TRIP_GATE},
 ] as const;
-type FieldId=typeof fields[number]["id"];
 const display=(n:number|undefined)=>n===undefined?"":String(n).replace(".",",");
-function parse(value:string):number|null {
-  const clean=value.trim().replace(",",".");
-  return /^\d+(?:\.\d{0,2})?$/.test(clean)?Number(clean):null;
-}
+const parse=(value:string)=>/^[-+]?\d+(?:[.,]\d{0,2})?$/.test(value.trim())?Number(value.trim().replace(",",".")):NaN;
 
-export function DecisionGatesEditor({gates,referenceSalary,onSave,onClose}:{
-  gates:DecisionGates;referenceSalary:number|null;onSave:(rules:DecisionGates)=>void;onClose:()=>void;
+export function DecisionGatesEditor({gates,concepts,onSave,onClose}:{
+  gates:DecisionGates;concepts:Concept[];onSave:(rules:DecisionGates)=>void;onClose:()=>void;
 }){
   const formId=useId();
-  const [values,setValues]=useState<Record<FieldId,string>>(()=>({
-    minFixedAnnual:display(gates.minFixedAnnual),
-    maxCommuteMinutesOneWay:display(gates.maxCommuteMinutesOneWay),
-    maxCommuteHoursPerWeek:display(gates.maxCommuteHoursPerWeek),
-  }));
-  const [requireReports,setRequireReports]=useState(gates.requireDirectReports===true);
-  const [invalid,setInvalid]=useState<FieldId|null>(null);
-  const suggested=suggestedDecisionGates(referenceSalary);
-  const canLoad=fields.some(({id})=>values[id].trim()==="");
-  const loadSuggested=()=>{
-    setValues(previous=>{
-      const next={...previous};
-      for(const {id} of fields)if(!next[id].trim())next[id]=display(suggested[id]);
-      return next;
-    });
-  };
+  const ids=new Set(markedGateIds(gates));
+  const selected=concepts.filter(c=>ids.has(c.id));
+  const [values,setValues]=useState<Record<string,string>>(()=>Object.fromEntries([
+    ...fixedFields.map(({id})=>[id,display(gates[id])]),
+    ...selected.map(({id})=>[id,display(gates.conceptRules?.[id]?.value)]),
+  ]));
+  const [operators,setOperators]=useState<Record<string,ConceptGate["op"]>>(()=>Object.fromEntries(selected.map(c=>[c.id,gates.conceptRules?.[c.id]?.op??(!gateUsesScore(c)&&!c.isPositive?"max":"min")])));
+  const [invalid,setInvalid]=useState<string|null>(null);
+  const numberOf=(id:string)=>values[id]?.trim()?parse(values[id]):undefined;
   const submit=()=>{
-    const result:DecisionGates={};
-    for(const {id} of fields){
-      if(!values[id].trim())continue;
-      const number=parse(values[id]);
-      if(number===null||number>gateNumberLimits[id]){
-        setInvalid(id);
-        document.getElementById(formId+"-"+id)?.focus();
-        return;
-      }
-      result[id]=number;
+    const result:DecisionGates={conceptRules:Object.fromEntries(selected.map(c=>[c.id,null]))};
+    const bad=(id:string)=>{setInvalid(id);document.getElementById(formId+"-"+id)?.focus();};
+    for(const {id,owner} of fixedFields){
+      if(!ids.has(owner))continue;
+      const n=numberOf(id);
+      if(n===undefined)continue;
+      if(!Number.isFinite(n)||n<0||n>gateNumberLimits[id])return bad(id);
+      result[id]=n;
     }
-    if(requireReports)result.requireDirectReports=true;
+    for(const c of selected){
+      if(c.id===TEAM_GATE){result.requireDirectReports=true;continue;}
+      if(c.id===FIXED_GATE||c.id===TRIP_GATE)continue;
+      const n=numberOf(c.id);
+      if(n===undefined)continue;
+      if(!Number.isFinite(n)||Math.abs(n)>1e12||(gateUsesScore(c)&&(n<0||n>10))||(gateIsBoolean(c)&&n!==0&&n!==1))return bad(c.id);
+      result.conceptRules![c.id]={op:operators[c.id]??"min",value:n};
+    }
     onSave(result);
   };
+  const setValue=(id:string,value:string)=>{
+    setValues(prev=>({...prev,[id]:value}));if(invalid===id)setInvalid(null);
+  };
+  const numberField=(id:string,label:string,unit:string)=><label key={id} className="flex items-center justify-between gap-2 text-xs font-semibold">
+    <span className="min-w-0 break-words">{label}</span>
+    <span className="flex shrink-0 items-center gap-1">
+      <input id={formId+"-"+id} aria-label={label} aria-invalid={invalid===id||undefined} type="text" inputMode="decimal" autoComplete="off"
+        value={values[id]??""} placeholder="Sin límite" className="w-[5.5rem] rounded-lg border border-border bg-background px-1.5 text-right font-bold tabular-nums placeholder:text-xs focus-visible:outline-2 focus-visible:outline-primary"
+        onChange={event=>setValue(id,event.target.value)}/>
+      <span className="text-[11px] text-muted-foreground" aria-hidden="true">{unit}</span>
+    </span>
+  </label>;
   return <Editor title="Imprescindibles" onClose={onClose} footer={<>
     <button type="button" className={compactButton+" flex-1 sm:flex-none"} onClick={onClose}>Cancelar</button>
     <button type="submit" form={formId} className={primaryButton+" flex-1 sm:flex-none"}>Guardar imprescindibles</button>
   </>}>
     <p className="flex items-start gap-2 rounded-xl border border-primary/20 bg-primary/5 p-2.5 text-xs">
       <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-primary" aria-hidden="true"/>
-      <span><strong>Son filtros, no puntos.</strong> Se aplican a las ofertas, no a tu puesto actual. Deja en blanco lo que no sea imprescindible.</span>
+      <span><strong>Son filtros, no puntos.</strong> Marca o desmarca conceptos en Configuración. No se aplican a tu puesto actual.</span>
     </p>
-    <Fold label="Propuesta para cambiar" quiet meta="Opcional">
-      <ul className="grid grid-cols-3 gap-1.5 text-center">
-        {fields.map(({id,unit,Icon},i)=><li key={id} className="min-w-0 rounded-lg bg-card px-0.5 py-1.5">
-          <Icon className="mx-auto text-primary" size={14} aria-hidden="true"/>
-          <strong className="block text-xs tabular-nums">{new Intl.NumberFormat("es-ES").format(suggested[id])} {unit}</strong>
-          <span className="block text-[11px] text-muted-foreground">{["Fijo mínimo","Máximo de ida","Máximo semanal"][i]}</span>
-        </li>)}
-      </ul>
-      <p className="mt-2 text-xs text-muted-foreground">No exigiría equipo directo de entrada: podrías descartar un buen puesto de gestión transversal.</p>
-      <button type="button" className={compactButton+" mt-2 w-full"} disabled={!canLoad} onClick={loadSuggested}>Rellenar solo los campos vacíos</button>
-    </Fold>
     <form id={formId} className="space-y-2" onSubmit={event=>{event.preventDefault();submit();}}>
-      {fields.map(({id,label,unit,Icon,hint})=>{
-        const inputId=formId+"-"+id,invalidField=invalid===id;
-        return <div key={id} className="rounded-xl border border-border bg-muted/35 px-3 py-2">
-          <div className="flex items-center justify-between gap-2">
-            <label htmlFor={inputId} className="flex min-w-0 items-center gap-1.5 text-sm font-bold">
-              <Icon size={16} className="shrink-0 text-primary" aria-hidden="true"/>{label}
-            </label>
-            <div className="flex shrink-0 items-center gap-1.5">
-              <input id={inputId} type="text" inputMode="decimal" autoComplete="off" value={values[id]}
-                aria-describedby={inputId+(invalidField?"-error":"-hint")} aria-invalid={invalidField||undefined}
-                placeholder="Sin límite" className="w-[6.25rem] rounded-lg border border-border bg-background px-2 text-right font-bold tabular-nums text-foreground placeholder:text-xs focus-visible:outline-2 focus-visible:outline-primary"
-                onChange={event=>{setValues(prev=>({...prev,[id]:event.target.value}));if(invalidField)setInvalid(null);}}/>
-              <span className="text-[11px] font-semibold text-muted-foreground" aria-hidden="true">{unit}</span>
-            </div>
-          </div>
-          <p id={inputId+"-hint"} className="mt-1 text-xs text-muted-foreground">{hint}</p>
-          {invalidField&&<p id={inputId+"-error"} role="alert" className="mt-1 text-xs font-medium text-rose-700 dark:text-rose-400">
-            {id==="minFixedAnnual"?"Indica un importe válido, sin separadores de miles.":`Indica un valor entre 0 y ${gateNumberLimits[id]}.`}
-          </p>}
-        </div>;
-      })}
-      <label className="flex min-h-14 cursor-pointer items-center justify-between gap-2 rounded-xl border border-border bg-muted/35 px-3 py-2">
-        <span className="min-w-0 space-y-0.5">
-          <span className="flex items-center gap-1.5 text-sm font-bold"><Users size={16} className="shrink-0 text-primary" aria-hidden="true"/>Exigir equipo directo</span>
-          <span className="block text-xs text-muted-foreground">Personas a cargo, no solo coordinación.</span>
-        </span>
-        <input type="checkbox" className="size-5 shrink-0 accent-primary" checked={requireReports} onChange={e=>setRequireReports(e.target.checked)}/>
-      </label>
+    {selected.length===0&&<p className="text-sm text-muted-foreground">No hay conceptos marcados como imprescindibles.</p>}
+    {selected.map(concept=>{
+      const id=concept.id;
+      const limits=fixedFields.filter(field=>field.owner===id);
+      return <section key={id} aria-label={concept.name} className="space-y-2 rounded-xl border border-border bg-muted/35 px-2.5 py-2">
+        <h3 className="break-words text-sm font-bold">{concept.name}</h3>
+        {limits.length?limits.map(({id,label,unit})=>numberField(id,label,unit)):
+          id===TEAM_GATE?<p className="text-xs text-muted-foreground">Debe tener personas a cargo directo. La gestión transversal no lo cumple.</p>:
+          gateIsBoolean(concept)?<label className="block space-y-1 text-xs font-semibold">Respuesta requerida
+            <select className={inputStyle} value={values[id]??""} onChange={e=>setValue(id,e.target.value)}><option value="">Por definir</option><option value="1">Sí</option><option value="0">No</option></select>
+          </label>:<>
+            <fieldset className="flex flex-wrap gap-3 text-xs">
+              <legend className="sr-only">Tipo de límite</legend>
+              {(["min","max"] as const).map(op=><label key={op} className="flex min-h-9 items-center gap-1">
+                <input type="radio" name={formId+id} checked={operators[id]===op} onChange={()=>setOperators(prev=>({...prev,[id]:op}))} className="accent-primary"/>{op==="min"?"Mínimo":"Máximo"}
+              </label>)}
+            </fieldset>
+            {numberField(id,gateUsesScore(concept)?"Nota requerida":"Valor requerido",gateUsesScore(concept)?"/ 10":conceptUnitText(concept)??"")}
+          </>}
+      </section>;
+    })}
+    {invalid&&<p role="alert" className="text-xs font-bold text-rose-700 dark:text-rose-400">Revisa el límite indicado. Escribe el número sin separadores de miles.</p>}
     </form>
   </Editor>;
 }

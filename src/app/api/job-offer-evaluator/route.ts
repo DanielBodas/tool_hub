@@ -10,8 +10,9 @@ import { DEFAULT_CONCEPTS, isFuelSettings, normalizeOfferConcept, readFuelSettin
 import { isScoreFunction, validScorePoints } from "@/modules/job-offer-evaluator/scoreCurves";
 import { createDecisionPreset, copyOffersForDecisionPreset } from "@/modules/job-offer-evaluator/decisionPreset";
 import { applyMarketCurve, MARKET_ANCHORS, refreshMarketDefault } from "@/modules/job-offer-evaluator/marketBenchmark";
-import { EMPTY_DECISION_GATES, isDecisionGates, readDecisionGates, type DecisionGates } from "@/modules/job-offer-evaluator/decisionGates";
+import { initializeConceptGates, isDecisionGates, readDecisionGates, type DecisionGates } from "@/modules/job-offer-evaluator/decisionGates";
 import {compensationLabel,isMealSaving,mealLabel,readMealSaving,validateBenefitValues} from "@/modules/job-offer-evaluator/offerBenefits";
+import {annualizeGrossSalary} from "@/modules/job-offer-evaluator/bonusAmount";
 import type { Concept, ConceptGroup, JobOffer } from "@/modules/job-offer-evaluator/types";
 
 loadAllToolEnvs();
@@ -67,12 +68,16 @@ function validWorkspace(data:Record<string,unknown>){
       optional(o.officeDaysPerWeek,v=>number(v,0,5))&&optional(o.annualWorkDays,v=>number(v,1,366))&&
       optional(o.annualWorkHours,v=>number(v,0,8760)));
 }
+const workspaceGates=(value:unknown,offers:JobOffer[],concepts:Concept[])=>{
+  const current=offers.find(o=>o.isCurrent);
+  return initializeConceptGates(value,concepts,current?annualizeGrossSalary(current.values,concepts):null);
+};
 export async function GET(){
   if(!await canAccess())return reply({error:"Unauthorized"},401);
   try{
     const db=await database();
     const saved:Snapshot|null=await collection(db).findOne({_id:ID});
-    if(saved) return reply({offers:saved.offers,concepts:refreshMarketDefault(saved.concepts.map(normalizeOfferConcept)).map(c=>({...c,name:mealLabel(c)})),groups:saved.groups.map(g=>({...g,name:compensationLabel(g)})),fuel:readFuelSettings(saved.fuel),mealSaving:readMealSaving(saved.mealSaving),gates:readDecisionGates(saved.gates),revision:saved.revision});
+    if(saved) return reply({offers:saved.offers,concepts:refreshMarketDefault(saved.concepts.map(normalizeOfferConcept)).map(c=>({...c,name:mealLabel(c)})),groups:saved.groups.map(g=>({...g,name:compensationLabel(g)})),fuel:readFuelSettings(saved.fuel),mealSaving:readMealSaving(saved.mealSaving),gates:workspaceGates(saved.gates,saved.offers,saved.concepts),revision:saved.revision});
     // Reading the initial workspace never writes anything. The first explicit save creates the new record.
     const previous:Snapshot|null=await collection(db).findOne({_id:LEGACY_ID});
     let sourceOffers:JobOffer[],sourceConcepts:Concept[];
@@ -89,8 +94,9 @@ export async function GET(){
     }
     const template=createDecisionPreset();
     const concepts=applyMarketCurve(template.concepts,[...MARKET_ANCHORS])??template.concepts;
-    return reply({...template,concepts,offers:copyOffersForDecisionPreset(sourceOffers,sourceConcepts),
-      fuel:readFuelSettings(previous?.fuel),mealSaving:readMealSaving(previous?.mealSaving),gates:EMPTY_DECISION_GATES,revision:null});
+    const offers=copyOffersForDecisionPreset(sourceOffers,sourceConcepts);
+    return reply({...template,concepts,offers,
+      fuel:readFuelSettings(previous?.fuel),mealSaving:readMealSaving(previous?.mealSaving),gates:workspaceGates(undefined,offers,concepts),revision:null});
   }catch(error){
     console.error("GET job-offer workspace:",error);
     return reply({error:"No se pudieron cargar las ofertas"},503);
