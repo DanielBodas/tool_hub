@@ -42,8 +42,12 @@ try{
      assert.ok(rect.x>0&&rect.y>0,'Desktop dialog is centered with space around it');
    }else{
      const viewport=await p.evaluate(()=>({top:visualViewport.offsetTop,height:visualViewport.height,width:visualViewport.width}));
-     assert.ok(Math.abs(rect.y-viewport.top)<1.5&&Math.abs(rect.height-viewport.height)<1.5&&Math.abs(rect.width-viewport.width)<1.5,'Phone dialogs cover the visible page edge to edge');
-     assert.ok(await dialog.evaluate(el=>el.contains(document.elementFromPoint(2,2))),'The dialog, not the dimmed app behind it, occupies the top edge');
+     const top=rect.y-viewport.top,bottom=viewport.top+viewport.height-rect.y-rect.height;
+     const left=rect.x,right=viewport.width-rect.x-rect.width;
+     assert.ok(top>=11&&left>=11,'Phone dialogs leave a visible margin around the card');
+     assert.ok(Math.abs(top-bottom)<1.5&&Math.abs(left-right)<1.5,'Phone dialogs are centered in the visible viewport');
+     assert.ok(top<=Math.max(52,viewport.height*0.08)&&left<=40,'The margin does not waste space on a phone');
+     assert.ok(await dialog.evaluate(el=>!['transparent','rgba(0, 0, 0, 0)'].includes(getComputedStyle(el,'::backdrop').backgroundColor)),'The app is dimmed behind the card');
    }
    const size=[rect.width,rect.height,head.height,foot.height].map(Math.round);
    frameSize??=size;
