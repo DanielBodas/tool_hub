@@ -7,7 +7,8 @@ import { AppHeader } from "@/components/AppHeader";
 import { AppFooter } from "@/components/AppFooter";
 import { cookies } from "next/headers";
 import { getTools } from "@/config/tools";
-import { StartupSplash } from "@/components/StartupSplash";
+import { StartupSplash, SplashArtwork } from "@/components/StartupSplash";
+import { Suspense } from "react";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -37,15 +38,19 @@ export const metadata: Metadata = {
     capable: true,
     statusBarStyle: "black-translucent",
     title: "ToolHub",
-    startupImage: [{
-      url: "/ios-launch-image?v=2",
-      media: "(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)",
-    }],
+    startupImage: [
+      { url: "/splash/ios-1170x2532.png", media: "(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" },
+      { url: "/splash/ios-1179x2556.png", media: "(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" },
+      { url: "/splash/ios-1284x2778.png", media: "(device-width: 428px) and (device-height: 926px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" },
+      { url: "/splash/ios-1290x2796.png", media: "(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" },
+      { url: "/splash/ios-1125x2436.png", media: "(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)" },
+      { url: "/splash/ios-828x1792.png", media: "(device-width: 414px) and (device-height: 896px) and (-webkit-device-pixel-ratio: 2) and (orientation: portrait)" },
+    ],
   },
   other: { "apple-mobile-web-app-capable": "yes" },
 };
 
-export default async function RootLayout({
+async function AuthenticatedShell({
   children,
 }: Readonly<{
   children: React.ReactNode;
@@ -63,18 +68,25 @@ export default async function RootLayout({
   }
 
   return (
-    <html lang="es">
-      <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased min-h-dvh flex flex-col bg-background text-foreground transition-colors duration-300`}
-      >
-        <AuthProvider>
+    <AuthProvider>
           <SecurityProvider initialUnlockedTools={initialUnlockedTools}>
             <StartupSplash />
             <AppHeader tools={toolTitles} />
             <main id="app-workspace" className="flex flex-1 min-w-0 flex-col">{children}</main>
             <AppFooter />
           </SecurityProvider>
-        </AuthProvider>
+    </AuthProvider>
+  );
+}
+
+/** Stream a branded shell without waiting for cookies or dynamic module discovery. */
+export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  return (
+    <html lang="es">
+      <body className={`${geistSans.variable} ${geistMono.variable} antialiased min-h-dvh flex flex-col bg-background text-foreground transition-colors duration-300`}>
+        <Suspense fallback={<SplashArtwork />}>
+          <AuthenticatedShell>{children}</AuthenticatedShell>
+        </Suspense>
       </body>
     </html>
   );
