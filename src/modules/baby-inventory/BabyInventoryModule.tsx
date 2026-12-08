@@ -54,7 +54,7 @@ export function BabyInventoryModule() {
 
   function open(next: Editor) {
     setError(""); setNotice(""); setEditor(next);
-    window.scrollTo({ top: 0 });
+    window.scrollTo({ top: 0, behavior: "instant" });
   }
   async function save(next: Inventory, message: string, nextTab?: "stock" | "offers") {
     if (lock.current) return;
@@ -65,6 +65,7 @@ export function BabyInventoryModule() {
       if (!response.ok) throw new Error(result.error || "No se pudo guardar.");
       setInventory(result); setNotice(message); setEditor(null); setAdjusting("");
       if (nextTab) setTab(nextTab);
+      if (editor) requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "instant" }));
     } catch (e) {
       setError(e instanceof Error && e.message !== "Failed to fetch" ? e.message : "No se pudo conectar. Inténtalo otra vez.");
     } finally { lock.current = false; setSaving(false); }
@@ -300,7 +301,7 @@ function OfferCard({ offer, product, offers, onEdit, onPurchase }: { offer: Offe
     </div>
     <div className="flex flex-wrap items-baseline gap-x-2"><strong className="text-xl tabular-nums text-primary">{euros(unitCost(offer), 4)} / ud.</strong><span className="text-sm text-muted-foreground">{euros(total(offer))} por {units(offer)} ud.</span></div>
     <p className="flex items-start gap-1.5 text-sm text-muted-foreground"><History size={15} className="mt-0.5 shrink-0" aria-hidden="true" />{ref ? comparisonText(ref) : "Sin otro precio comparable"}</p>
-    {ref && <p className="text-xs text-muted-foreground">Referencia: {euros(ref.median, 4)} / ud. · mejor registro comparable: {euros(ref.best, 4)} / ud.</p>}
+    {ref && <p className="text-xs text-muted-foreground">Referencia: {euros(ref.median, 4)} / ud.{ref.best < ref.median && <> · mínimo: {euros(ref.best, 4)} / ud.</>}</p>}
     {(offer.until || offer.gift || offer.terms || offer.freeUnits > 0 || offer.shipping > 0 || offer.url) && <details className="rounded-lg bg-muted/40">
       <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between px-2 text-sm font-semibold">Datos de la oferta <ChevronDown size={14} aria-hidden="true" /></summary>
       <div className="space-y-1 px-2 pb-2 text-sm text-muted-foreground break-words">
