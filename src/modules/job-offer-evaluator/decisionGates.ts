@@ -19,6 +19,12 @@ type NumericGate=keyof typeof gateNumberLimits;
 const validNumber=(value:unknown,max:number):value is number=>
   typeof value==="number"&&Number.isFinite(value)&&value>=0&&value<=max;
 
+export function isDecisionGates(value:unknown):value is DecisionGates {
+  if(typeof value!=="object"||value===null||Array.isArray(value))return false;
+  return Object.entries(value).every(([key,v])=>key==="requireDirectReports"?typeof v==="boolean":
+    Object.hasOwn(gateNumberLimits,key)&&validNumber(v,gateNumberLimits[key as NumericGate]));
+}
+
 export function readDecisionGates(value:unknown):DecisionGates {
   if(typeof value!=="object"||value===null||Array.isArray(value))return {};
   const raw=value as Partial<Record<keyof DecisionGates,unknown>>;

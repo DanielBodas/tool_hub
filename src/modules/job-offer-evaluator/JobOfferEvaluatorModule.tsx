@@ -4,23 +4,24 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { Meter, NumberStepper, SegmentStrip, YesNo, groupTone } from "./VisualControls";
 import { OfferComparison } from "./OfferComparison";
-import { DecisionPreviewBanner, DecisionPreviewLauncher, DecisionPreviewPicker, DecisionProfileControls } from "./DecisionPreviewControls";
-import { createDecisionPreset, createDecisionDemoOffers, copyOffersForDecisionPreset } from "./decisionPreset";
-import { previewKey, readDecisionPreview, type DecisionPreviewKind, type DecisionPreviewSnapshot } from "./decisionPreview";
+import { DecisionExampleBanner, DecisionProfileControls } from "./DecisionPreviewControls";
+import { createDecisionPreset, createDecisionDemoOffers } from "./decisionPreset";
+import { exampleKey, readDecisionExample, type DecisionWorkspace } from "./decisionPreview";
 import { DecisionGatesEditor } from "./DecisionGatesEditor";
-import { DIRECT_REPORTS_CONFIRMED, EMPTY_DECISION_GATES, evaluateDecisionGates, type DecisionGates } from "./decisionGates";
+import { DIRECT_REPORTS_CONFIRMED, EMPTY_DECISION_GATES, evaluateDecisionGates, readDecisionGates, type DecisionGates } from "./decisionGates";
+import { comparisonFuel } from "./decisionComparison";
 import { validScorePoints } from "./scoreCurves";
 import { RatingScale } from "./RatingScale";
 import { WorkCalendarFields, WorkPatternFields } from "./WorkPatternFields";
 import { BriefcaseBusiness, SlidersHorizontal, ArrowLeftRight, Plus, Pencil, Gauge, Fuel, ChevronRight, Layers, MessageSquare, CalendarDays, ClipboardCheck } from "lucide-react";
 import { FuelSettingsEditor } from "./FuelSettingsEditor";
 import { BonusFields } from "./BonusFields";
-import { annualizeGrossSalary, annualBonusAmount, BONUS_ID, isMonetaryBonus } from "./bonusAmount";
+import { annualBonusAmount, BONUS_ID, isMonetaryBonus } from "./bonusAmount";
 import { GroupWeightsMixer } from "./GroupWeightsMixer";
 import { Editor, Fold, compactButton, primaryButton } from "./OfferLayout";
 import { PointsBreakdown, ScoreLabel, pointsText } from "./PointsBreakdown";
 import { ScoringFields, conceptUnitText, inputStyle, scoreModeNames } from "./ScoringFields";
-import { readAmount,remoteDaysPerWeek,savedRouteMinutes,routeDistance,routeMinutes,routeHoursPerWeek,confirmedOfficeDaysPerWeek } from "./decisionMetrics";
+import { readAmount,savedRouteMinutes,routeDistance,routeMinutes,routeHoursPerWeek,confirmedOfficeDaysPerWeek } from "./decisionMetrics";
 import {
   ConceptGroup,
   Concept,
@@ -29,14 +30,11 @@ import {
   WorkModality,
 } from "./types";
 import {
-  DEFAULT_GROUPS,
-  DEFAULT_CONCEPTS,
   DEFAULT_FUEL_SETTINGS,
   readFuelSettings,
   fuelSummary,
   type FuelSettings,
   evaluateJobOffers,
-  annualFuelCost,
   offerInputOwners,
   normalizeOfferConcept,
   conceptSource,
@@ -48,52 +46,34 @@ const errorNotice="sticky -top-3 z-10 rounded-lg border border-rose-500/30 bg-ca
 
 type ActiveTab = "comparison" | "offers_crud" | "settings";
 
-type OriginalSeed=Omit<DecisionPreviewSnapshot,"gates">;
-type Sandbox={kind:DecisionPreviewKind; data:DecisionPreviewSnapshot};
+const defaultTemplate=createDecisionPreset();
 
 export function JobOfferEvaluatorModule() {
-  const [sandbox,setSandbox]=useState<Sandbox>();
-  const [original,setOriginal]=useState<OriginalSeed>();
-  const open=(kind:DecisionPreviewKind,seed?:OriginalSeed)=>{
-    if(seed)setOriginal(seed);
-    const source=seed??original;
-    if(kind==="copy"&&!source)return;
-    let data:DecisionPreviewSnapshot|null=null;
-    try{data=readDecisionPreview(JSON.parse(localStorage.getItem(previewKey(kind))??"null"));}catch{}
-    if(!data){
-      const current=source?.offers.find(o=>o.isCurrent);
-      const salary=kind==="copy"&&current&&source?annualizeGrossSalary(current.values,source.concepts)??undefined:undefined;
-      const template=createDecisionPreset(salary);
-      data={
-        ...template,
-        offers:kind==="copy"&&source?copyOffersForDecisionPreset(source.offers,source.concepts):createDecisionDemoOffers(),
-        fuel:kind==="copy"&&source?source.fuel:DEFAULT_FUEL_SETTINGS,
-        gates:kind==="demo"?{maxCommuteHoursPerWeek:4}:EMPTY_DECISION_GATES,
-      };
-      try{localStorage.setItem(previewKey(kind),JSON.stringify(data));}catch{}
-    }
-    setSandbox({kind,data});
+  const [example,setExample]=useState<DecisionWorkspace>();
+  const openExample=()=>{
+    let stored:DecisionWorkspace|null=null;
+    try{stored=readDecisionExample(JSON.parse(localStorage.getItem(exampleKey)??"null"));}catch{}
+    setExample(stored??{...defaultTemplate,offers:createDecisionDemoOffers(),fuel:DEFAULT_FUEL_SETTINGS,gates:{maxCommuteHoursPerWeek:4}});
     window.scrollTo({top:0,behavior:"instant"});
   };
-  return <JobOffersWorkspace key={sandbox?.kind??"original"} sandbox={sandbox}
-    hasCopy={Boolean(original?.offers.length)} onOpen={open} onExit={()=>{setSandbox(undefined);window.scrollTo({top:0,behavior:"instant"});}}/>;
+  return <JobOffersWorkspace key={example?"example":"decision"} sandbox={example}
+    onExample={openExample} onExit={()=>{setExample(undefined);window.scrollTo({top:0,behavior:"instant"});}}/>;
 }
 
-function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
-  sandbox?:Sandbox;hasCopy:boolean;onOpen:(kind:DecisionPreviewKind,seed?:OriginalSeed)=>void;onExit:()=>void;
+function JobOffersWorkspace({sandbox,onExample,onExit}:{
+  sandbox?:DecisionWorkspace;onExample:()=>void;onExit:()=>void;
 }) {
-  const [groups, setGroups] = useState<ConceptGroup[]>(sandbox?.data.groups??DEFAULT_GROUPS);
-  const [concepts, setConcepts] = useState<Concept[]>(sandbox?.data.concepts??DEFAULT_CONCEPTS);
-  const [offers, setOffers] = useState<JobOffer[]>(sandbox?.data.offers??[]);
-  const [fuel,setFuel]=useState<FuelSettings>(sandbox?.data.fuel??DEFAULT_FUEL_SETTINGS);
-  const [gates,setGates]=useState<DecisionGates>(sandbox?.data.gates??EMPTY_DECISION_GATES);
+  const [groups, setGroups] = useState<ConceptGroup[]>(sandbox?.groups??defaultTemplate.groups);
+  const [concepts, setConcepts] = useState<Concept[]>(sandbox?.concepts??defaultTemplate.concepts);
+  const [offers, setOffers] = useState<JobOffer[]>(sandbox?.offers??[]);
+  const [fuel,setFuel]=useState<FuelSettings>(sandbox?.fuel??DEFAULT_FUEL_SETTINGS);
+  const [gates,setGates]=useState<DecisionGates>(sandbox?.gates??EMPTY_DECISION_GATES);
   const [showFuelSettings,setShowFuelSettings]=useState(false);
-  const [showDecisionPicker,setShowDecisionPicker]=useState(false);
   const [showDecisionGates,setShowDecisionGates]=useState(false);
   const [localWarning,setLocalWarning]=useState(false);
 
   const [offerDetailId,setOfferDetailId]=useState("");
-  const [activeTab, setActiveTab] = useState<ActiveTab>(sandbox&&sandbox.data.offers.length>=2?"comparison":"offers_crud");
+  const [activeTab, setActiveTab] = useState<ActiveTab>(sandbox&&sandbox.offers.length>=2?"comparison":"offers_crud");
   const [isLoading, setIsLoading] = useState<boolean>(!sandbox);
   const [statusMessage, setStatusMessage] = useState<string>("");
 
@@ -117,8 +97,8 @@ function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
   const [offerCompany, setOfferCompany] = useState<string>("");
   const [offerLocation, setOfferLocation] = useState<string>("");
   const [offerWorkModality, setOfferWorkModality] = useState<WorkModality>("hibrido");
-  const [offerWorkConfirmed,setOfferWorkConfirmed]=useState(true);
-  const [offerOfficeDays, setOfferOfficeDays] = useState<number>(3);
+  const [offerWorkConfirmed,setOfferWorkConfirmed]=useState(false);
+  const [offerOfficeDays, setOfferOfficeDays] = useState<number|null>(null);
   const [offerAnnualHours, setOfferAnnualHours] = useState("");
   const [offerAnnualDays, setOfferAnnualDays] = useState("");
   const [offerIsCurrent, setOfferIsCurrent] = useState<boolean>(false);
@@ -163,14 +143,14 @@ function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
   const [loadAttempt,reloadWorkspace]=useState(0);
   const [hasBackup,setHasBackup]=useState(false);
   const unsynced=useRef<string|null>(null);
-  const localKey = "toolhub_job_offer_draft";
+  const localKey = "toolhub_job_offer_decision_draft";
   const [canRetry, setCanRetry] = useState(false);
   const [conflict, setConflict] = useState(false);
   useEffect(() => {
     if(sandbox)return;
     let disposed = false;
     async function loadData() {
-      let draft: {offers:JobOffer[];concepts:Concept[];groups:ConceptGroup[];fuel?:FuelSettings;revision:string|null} | null = null;
+      let draft: {offers:JobOffer[];concepts:Concept[];groups:ConceptGroup[];fuel?:FuelSettings;gates?:DecisionGates;revision:string|null} | null = null;
       try {
         const candidate=JSON.parse(localStorage.getItem(localKey)??"null");
         if(candidate&&Array.isArray(candidate.offers)&&Array.isArray(candidate.groups)&&Array.isArray(candidate.concepts)&&
@@ -180,7 +160,7 @@ function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
           (candidate.revision===null||typeof candidate.revision==="string"))draft=candidate;
       } catch {}
       const applyWorkspace=(data:NonNullable<typeof draft>)=>{
-        setOffers(data.offers);setConcepts(data.concepts.map(normalizeOfferConcept));setGroups(data.groups);setFuel(readFuelSettings(data.fuel));
+        setOffers(data.offers);setConcepts(data.concepts.map(normalizeOfferConcept));setGroups(data.groups);setFuel(readFuelSettings(data.fuel));setGates(readDecisionGates(data.gates));
       };
       try {
         const res=await fetch("/api/job-offer-evaluator",{cache:"no-store",signal:AbortSignal.timeout(12000)});
@@ -190,7 +170,7 @@ function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
         revision.current=data.revision;
         setLoadBlocked(false);
         if(draft && draft.revision===data.revision){
-          applyWorkspace({...draft,fuel:draft.fuel??data.fuel});
+          applyWorkspace({...draft,fuel:draft.fuel??data.fuel,gates:draft.gates??data.gates});
           setCanRetry(true);setStatusMessage("Cambios pendientes de sincronizar");
         }else{
           applyWorkspace(data);
@@ -218,9 +198,9 @@ function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
     return ()=>window.removeEventListener("beforeunload",warn);
   },[canRetry,isSaving,conflict,hasBackup]);
 
-  function savePreview(data:DecisionPreviewSnapshot){
+  function savePreview(data:DecisionWorkspace){
     if(!sandbox)return;
-    try{localStorage.setItem(previewKey(sandbox.kind),JSON.stringify(data));setLocalWarning(false);setStatusMessage("Guardado");}
+    try{localStorage.setItem(exampleKey,JSON.stringify(data));setLocalWarning(false);setStatusMessage("Guardado");}
     catch{setLocalWarning(true);setStatusMessage("No se pudo guardar en este navegador. Los cambios se perderán al salir.");}
   }
 
@@ -228,23 +208,16 @@ function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
     return !localWarning||window.confirm("El navegador no pudo guardar esta prueba. ¿Salir y perder los cambios sin guardar?");
   }
 
-  function openPreview(kind:DecisionPreviewKind){
-    if(!allowLeavingPreview())return;
-    setShowDecisionPicker(false);
-    if(sandbox?.kind===kind)return;
-    onOpen(kind,sandbox?undefined:{offers,concepts,groups,fuel});
-  }
-
-  async function saveData(nextOffers:JobOffer[],nextConcepts:Concept[],nextGroups:ConceptGroup[],nextFuel:FuelSettings=fuel) {
+  async function saveData(nextOffers:JobOffer[],nextConcepts:Concept[],nextGroups:ConceptGroup[],nextFuel:FuelSettings=fuel,nextGates:DecisionGates=gates) {
     if(sandbox){
-      setOffers(nextOffers);setConcepts(nextConcepts);setGroups(nextGroups);setFuel(nextFuel);
-      savePreview({offers:nextOffers,concepts:nextConcepts,groups:nextGroups,fuel:nextFuel,gates});
+      setOffers(nextOffers);setConcepts(nextConcepts);setGroups(nextGroups);setFuel(nextFuel);setGates(nextGates);
+      savePreview({offers:nextOffers,concepts:nextConcepts,groups:nextGroups,fuel:nextFuel,gates:nextGates});
       return;
     }
     if(writing.current||conflict||loadBlocked)return;
     writing.current=true;setIsSaving(true);
-    setOffers(nextOffers);setConcepts(nextConcepts);setGroups(nextGroups);setFuel(nextFuel);
-    const snapshot={offers:nextOffers,concepts:nextConcepts,groups:nextGroups,fuel:nextFuel,revision:revision.current};
+    setOffers(nextOffers);setConcepts(nextConcepts);setGroups(nextGroups);setFuel(nextFuel);setGates(nextGates);
+    const snapshot={offers:nextOffers,concepts:nextConcepts,groups:nextGroups,fuel:nextFuel,gates:nextGates,revision:revision.current};
     unsynced.current=JSON.stringify(snapshot);
     let backedUp=false;
     try{localStorage.setItem(localKey,unsynced.current);backedUp=true;}catch{}
@@ -298,20 +271,20 @@ function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
   const formatModalityText = (offer?: JobOffer) => {
     if (!offer) return "";
     const city = offer.location ? `${offer.location} • ` : "";
-    if (offer.workModality === "remoto") return `${city}100% Remoto`;
-    if (offer.workModality === "presencial") return `${city}100% Presencial (5d oficina)`;
-    if (offer.workModality === "hibrido") {
-      const office = 5-(remoteDaysPerWeek(offer)??2);
+    const office=confirmedOfficeDaysPerWeek(offer);
+    if (office===0) return `${city}100% Remoto`;
+    if (office===5) return `${city}100% Presencial (5d oficina)`;
+    if (office!==null&&office>0&&office<5) {
       const remote = Math.max(0, 5 - office);
       return `${city}Híbrido (${office}d oficina / ${remote}d teletrabajo)`;
     }
-    return offer.location || "";
+    return city+"Modalidad por confirmar";
   };
 
   // Handle Offer Modal
   const handleOpenOfferModal = (offerToEdit?: JobOffer) => {
     setOfferError("");setOfferSection("position");setInvalidOfferField("");
-    setOfferWorkConfirmed(!sandbox||!offerToEdit||confirmedOfficeDaysPerWeek(offerToEdit)!==null);
+    setOfferWorkConfirmed(!!offerToEdit&&(!!offerToEdit.workModality||confirmedOfficeDaysPerWeek(offerToEdit)!==null));
     if (offerToEdit) {
       setEditingOffer(offerToEdit);
       setOfferTitle(offerToEdit.title);
@@ -319,7 +292,7 @@ function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
       setOfferLocation(offerToEdit.location || "");
       const confirmed=confirmedOfficeDaysPerWeek(offerToEdit);
       setOfferWorkModality(offerToEdit.workModality||(confirmed===0?"remoto":confirmed===5?"presencial":"hibrido"));
-      setOfferOfficeDays(5-(remoteDaysPerWeek(offerToEdit)??2));
+      setOfferOfficeDays(confirmed);
       setOfferAnnualHours(offerToEdit.annualWorkHours?.toString() ?? "");
       setOfferAnnualDays(offerToEdit.annualWorkDays?.toString() ?? "");
       setOfferIsCurrent(offerToEdit.isCurrent);
@@ -339,7 +312,7 @@ function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
       setOfferCompany("");
       setOfferLocation("Madrid");
       setOfferWorkModality("hibrido");
-      setOfferOfficeDays(3);
+      setOfferOfficeDays(null);
       setOfferAnnualHours("");
       setOfferAnnualDays("");
       setOfferIsCurrent(offers.length === 0);
@@ -358,9 +331,9 @@ function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
   const handleModalityChange = (modality:WorkModality) => {
     setOfferWorkConfirmed(true);
     setOfferWorkModality(modality);
-    setOfferOfficeDays(modality==="remoto"?0:modality==="presencial"?5:offerOfficeDays>0&&offerOfficeDays<5?offerOfficeDays:3);
+    if(modality!=="hibrido")setOfferOfficeDays(null);
   };
-  const draftRemote=offerWorkModality==="remoto"?5:offerWorkModality==="presencial"?0:5-offerOfficeDays;
+  const draftRemote=!offerWorkConfirmed?-1:offerWorkModality==="remoto"?5:offerWorkModality==="presencial"?0:offerOfficeDays===null?-1:5-offerOfficeDays;
 
   useEffect(()=>{
     if(!invalidOfferField||!showOfferModal)return;
@@ -420,7 +393,7 @@ function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
 
     // Keep the legacy saved value in sync, but never ask for it twice.
     const finalValues:Record<string,number|boolean>={...offerValues};
-    if(offerWorkConfirmed)finalValues.c_telework=draftRemote;
+    if(draftRemote>=0)finalValues.c_telework=draftRemote;
     else delete finalValues.c_telework;
     if(bonusConcept&&offerBonusMode==="percent")delete finalValues[BONUS_ID];
     // Keep old snapshots and the default commute criterion readable in older versions.
@@ -438,12 +411,7 @@ function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
       company: offerCompany.trim(),
       location: offerLocation.trim(),
       workModality: offerWorkConfirmed?offerWorkModality:undefined,
-      officeDaysPerWeek:
-        !offerWorkConfirmed?undefined:offerWorkModality === "remoto"
-          ? 0
-          : offerWorkModality === "presencial"
-          ? 5
-          : offerOfficeDays,
+      officeDaysPerWeek:draftRemote<0?undefined:5-draftRemote,
       isCurrent: offerIsCurrent,
       status: offerIsCurrent ? "current" : offerStatus==="current"?"received":offerStatus,
       values: finalValues,
@@ -481,18 +449,14 @@ function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
   const routeDraft = useMemo(() => {
     const values={...offerValues};
     delete values.c_commute;
+    delete values.c_telework;
     const tempOffer: JobOffer = {
       id: "temp",
       title: "",
       company: "",
       location: offerLocation,
       workModality: offerWorkConfirmed?offerWorkModality:undefined,
-      officeDaysPerWeek:
-        !offerWorkConfirmed?undefined:offerWorkModality === "remoto"
-          ? 0
-          : offerWorkModality === "presencial"
-          ? 5
-          : offerOfficeDays,
+      officeDaysPerWeek:draftRemote<0?undefined:5-draftRemote,
       isCurrent: false,
       status: "received",
       values,
@@ -500,12 +464,12 @@ function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
       commuteKmOneWay: offerCommuteKm === "" ? undefined : Number(offerCommuteKm),
       commuteMinutesRoundTrip:offerRouteMinutes===""?undefined:Number(offerRouteMinutes)*2,
     };
-    return {fuel:annualFuelCost(tempOffer,fuel),minutes:routeMinutes(tempOffer),distance:routeDistance(tempOffer),weekly:routeHoursPerWeek(tempOffer)};
+    return {fuel:comparisonFuel(tempOffer,fuel)??undefined,minutes:routeMinutes(tempOffer),distance:routeDistance(tempOffer),weekly:routeHoursPerWeek(tempOffer)};
   }, [
     offerLocation,
     offerWorkModality,
     offerWorkConfirmed,
-    offerOfficeDays,
+    draftRemote,
     offerValues,
     offerAnnualDays,
     offerCommuteKm,
@@ -732,9 +696,13 @@ function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
     values:offerValues,
     annualBonusPercent:offerBonusPercent===""?null:readAmount(Number(offerBonusPercent)),
   },concepts):null;
-  const carCostText=routeDraft.fuel===undefined?"pendiente de kilómetros":`${formatCurrency(routeDraft.fuel)}/año`;
+  const carCostText=routeDraft.fuel===undefined?"pendiente de distancia o días de oficina":`${formatCurrency(routeDraft.fuel)}/año`;
   const workPatternFields=<WorkPatternFields modality={offerWorkModality} remote={draftRemote} known={offerWorkConfirmed}
-    onModality={handleModalityChange} onRemote={n=>setOfferOfficeDays(5-n)}/>;
+    onModality={handleModalityChange} onRemote={n=>setOfferOfficeDays(5-n)}
+    onUnknown={()=>{setOfferWorkConfirmed(false);setOfferOfficeDays(null);}}/>;
+  const teamConfirmation=!offerIsCurrent&&gates.requireDirectReports?<YesNo label="¿Equipo directo confirmado?"
+    value={typeof offerValues[DIRECT_REPORTS_CONFIRMED]==="boolean"?offerValues[DIRECT_REPORTS_CONFIRMED]:undefined}
+    onChange={value=>setOfferValues(previous=>{const next={...previous};if(value===undefined)delete next[DIRECT_REPORTS_CONFIRMED];else next[DIRECT_REPORTS_CONFIRMED]=value;return next;})}/>:null;
   const renderRouteFields=(withTitle:boolean)=><div className="space-y-2 rounded-lg border border-border/70 bg-muted/45 px-2.5 py-2">
     {withTitle&&<p className="text-xs font-bold">Trayecto al trabajo</p>}
     {draftRemote<5?<div className="grid grid-cols-2 gap-2">
@@ -750,8 +718,8 @@ function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
       </label>
     </div>:<p className="text-xs text-muted-foreground">Sin trayecto en un puesto 100 % remoto.</p>}
     <div className="rounded-md bg-primary/5 px-2 py-1.5">
-      {draftRemote<5&&routeDraft.minutes!==null&&<p className="text-xs font-bold">{pointsText(routeDraft.minutes)} min al día{routeDraft.weekly!==null&&<> · {sandbox?`${pointsText(routeDraft.weekly)} h/semana`:`${pointsText(routeDraft.weekly*60)} min/semana`}</>}</p>}
-      {sandbox&&routeDraft.weekly===null&&<p className="text-xs text-muted-foreground">El tiempo semanal necesita minutos de ida y días presenciales.</p>}
+      {draftRemote<5&&routeDraft.minutes!==null&&<p className="text-xs font-bold">{pointsText(routeDraft.minutes)} min al día{routeDraft.weekly!==null&&<> · {`${pointsText(routeDraft.weekly)} h/semana`}</>}</p>}
+      {routeDraft.weekly===null&&<p className="text-xs text-muted-foreground">El tiempo semanal necesita minutos de ida y días presenciales.</p>}
       <p className="text-xs font-bold text-primary">{draftRemote<5?"Combustible estimado si vas en coche:":"Combustible:"} {carCostText}</p>
     </div>
   </div>;
@@ -764,12 +732,11 @@ function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
     return undefined;
   };
 
-  const picker=showDecisionPicker&&<DecisionPreviewPicker onClose={()=>setShowDecisionPicker(false)} onSelect={openPreview} canCopy={sandbox?hasCopy:offers.length>0}/>;
   if(loadBlocked&&!isLoading)return <section className="mx-auto max-w-xl space-y-3 rounded-xl border border-border bg-card p-4">
     <h1 className="font-black">No se pudieron cargar tus ofertas</h1>
     <p className="text-sm text-muted-foreground">No se han modificado tus datos. Comprueba la conexión e inténtalo otra vez.</p>
     <button type="button" className={primaryButton} onClick={()=>{setStatusMessage("");setIsLoading(true);reloadWorkspace(n=>n+1);}}>Reintentar carga</button>
-    <DecisionPreviewLauncher onOpen={()=>setShowDecisionPicker(true)}/>{picker}
+    <button type="button" className={compactButton} onClick={onExample}>Ver ejemplo con dos puestos</button>
   </section>;
   if (isLoading) {
     return (
@@ -805,12 +772,10 @@ function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
         ))}
       </nav>
 
-      {sandbox&&<DecisionPreviewBanner kind={sandbox.kind} onSwitch={()=>setShowDecisionPicker(true)} onExit={()=>{if(allowLeavingPreview())onExit();}}/>}
-      {!sandbox&&activeTab!=="comparison"&&<DecisionPreviewLauncher disabled={isSaving} onOpen={()=>setShowDecisionPicker(true)}/>}
-      {picker}
+      {sandbox&&<DecisionExampleBanner onExit={()=>{if(allowLeavingPreview())onExit();}}/>}
       {activeTab==="comparison"&&<OfferComparison offers={offers} results={evaluationResults}
         groups={groups} concepts={concepts} fuel={fuel} formatValue={formatValue}
-        decisionGates={sandbox?gates:undefined} onEditGates={sandbox?()=>setShowDecisionGates(true):undefined}
+        decisionGates={gates} onEditGates={mutationsBlocked?undefined:()=>setShowDecisionGates(true)}
         aId={offerIdA} bId={offerIdB} onA={setOfferIdA} onB={setOfferIdB}
         onSwap={()=>{setOfferIdA(offerIdB);setOfferIdB(offerIdA);}}
         onAdd={mutationsBlocked?undefined:()=>handleOpenOfferModal()}/>}
@@ -823,6 +788,7 @@ function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
         {!offers.length&&<div className="grid justify-items-center gap-2 rounded-2xl border border-dashed border-border bg-card p-6 text-center">
           <BriefcaseBusiness aria-hidden="true" size={24} className="text-primary"/><p className="text-sm font-bold">Todavía no hay ofertas.</p>
           <p className="text-xs text-muted-foreground">Empieza por tu puesto actual o por una oferta nueva.</p>
+          {!sandbox&&<button type="button" className={compactButton} disabled={isSaving||canRetry||conflict} onClick={onExample}>Ver ejemplo con dos puestos</button>}
         </div>}
         <div className="grid items-start grid-cols-1 gap-3 md:grid-cols-2">
           {evaluationResults.map(result=>{
@@ -859,12 +825,12 @@ function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
           <div className="min-w-0"><p className="text-sm font-bold">{selectedDetail.company}</p><p className="text-xs text-muted-foreground">{formatModalityText(selectedDetail)}</p></div>
           <div className="text-right"><ScoreLabel result={selectedResult}/>{selectedResult.missingRequired>0&&<p className="text-xs text-muted-foreground">{selectedResult.missingRequired} sin dato</p>}</div>
         </div>
-        {sandbox&&<DecisionOfferGateSummary offer={selectedDetail} concepts={concepts} gates={gates}/>}
+        <DecisionOfferGateSummary offer={selectedDetail} concepts={concepts} gates={gates}/>
         <h3 className="font-bold">Puntos por grupo</h3>
         <PointsBreakdown result={selectedResult} offer={selectedDetail} concepts={concepts} fuel={fuel} formatValue={formatValue} formatCurrency={formatCurrency}/>
         <Fold quiet label="Más información">
           <div className="space-y-2 text-xs">
-            <p>Valor anual estimado: <strong>{formatCurrency(selectedResult.totalMonetaryValue)}</strong></p>
+
             {selectedDetail.notes&&<p className="break-words text-muted-foreground">{selectedDetail.notes}</p>}
             {!selectedDetail.isCurrent&&<button type="button" className="min-h-11 font-bold text-rose-700 dark:text-rose-400" disabled={mutationsBlocked} onClick={()=>handleDeleteOffer(selectedDetail.id)}>Eliminar oferta</button>}
           </div>
@@ -881,18 +847,18 @@ function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
             <Fuel aria-hidden="true" className="text-primary" size={19}/><span className="text-sm font-bold leading-tight">Combustible</span><span className="text-xs text-muted-foreground">{fuelSummary(fuel)}</span>
           </button>
         </div>
-        {sandbox&&<>
-          <button type="button" className={compactButton+" w-full justify-start gap-2 px-3"} onClick={()=>setShowDecisionGates(true)}>
+        <div className="space-y-2">
+          <button type="button" disabled={mutationsBlocked} className={compactButton+" w-full justify-start gap-2 px-3"} onClick={()=>setShowDecisionGates(true)}>
             <ClipboardCheck size={16} aria-hidden="true"/> Editar imprescindibles
           </button>
-          <DecisionProfileControls groups={groups} onSelect={next=>{
+          <DecisionProfileControls groups={groups} disabled={mutationsBlocked} onSelect={next=>{
             const ids=["g_direct","g_flexibility","g_role","g_environment"];
             if(groups.some(g=>g.weightLocked&&g.weight!==next[ids.indexOf(g.id)])){
               setStatusMessage("Desbloquea los grupos que cambiarían al aplicar este reparto.");return;
             }
             void saveData(offers,concepts,groups.map(g=>({...g,weight:next[ids.indexOf(g.id)]})));
           }}/>
-        </>}
+        </div>
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2 px-1">
             <h3 className="flex items-center gap-2 text-sm font-black"><Layers size={16} aria-hidden="true" className="text-primary"/> Grupos y conceptos</h3>
@@ -922,6 +888,7 @@ function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
             </Fold>;
           })}
         </div>
+        {!sandbox&&<button type="button" className={compactButton} disabled={isSaving||canRetry||conflict} onClick={onExample}>Ver ejemplo con dos puestos</button>}
       </section>}
 
       {/* MODAL: EDIT / ADD OFFER WITH CAR COMMUTE CALCULATOR                       */}
@@ -973,7 +940,7 @@ function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
                   const needsOpinion=mode==="personal"||(mode==="both"&&(c.personalWeight??50)>0);
                   const missingDatum=conceptSource(c)!=="value"?routeValue(c)===undefined
                     :isMonetaryBonus(c)&&offerBonusMode==="percent"?draftBonusAmount===null
-                    :c.id==="c_telework"?!offerWorkConfirmed:offerValues[c.id]===undefined;
+                    :c.id==="c_telework"?draftRemote<0:offerValues[c.id]===undefined;
                   return !c.optional&&((needsDatum&&missingDatum)||(needsOpinion&&!(c.id==="c_commute"&&draftRemote===5)&&offerPersonalScores[c.id]===undefined));
                 }).length;
                 return <Fold key={group.id} label={group.name} name="offer-editor" meta={eligible>0?<span className="block min-w-10 space-y-0.5">
@@ -991,9 +958,7 @@ function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
                     <div className="flex flex-wrap items-baseline gap-1.5"><h3 className="min-w-0 break-words font-bold">{title}</h3>{c.optional&&<span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">Extra</span>}</div>
 
                     {drivesWork&&workPatternFields}
-                    {sandbox&&c.id==="c_team_direct"&&!offerIsCurrent&&gates.requireDirectReports&&<YesNo label="¿Equipo directo confirmado?"
-                      value={typeof offerValues[DIRECT_REPORTS_CONFIRMED]==="boolean"?offerValues[DIRECT_REPORTS_CONFIRMED]:undefined}
-                      onChange={value=>setOfferValues(previous=>{const next={...previous};if(value===undefined)delete next[DIRECT_REPORTS_CONFIRMED];else next[DIRECT_REPORTS_CONFIRMED]=value;return next;})}/>}
+                    {c.id==="c_team_direct"&&teamConfirmation}
                     {c.scoreMode!=="personal"&&(source!=="value"?
                       (!drivesCar&&<p className="rounded-lg bg-muted p-2 text-xs">Dato de la ruta: <strong>{formatValue(c,routeValue(c))}</strong></p>):
                       c.id==="c_telework"?null:
@@ -1027,7 +992,7 @@ function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
                         value={offerPersonalScores[c.id]} onChange={value=>setOfferPersonalScores(previous=>{const next={...previous};if(value===undefined)delete next[c.id];else next[c.id]=value;return next;})}/>
                       {c.id==="c_commute"&&c.scoreMode!=="both"&&c.scoreMode!=="personal"&&<p className="text-xs text-muted-foreground">La valoración se guarda. Para que cuente, elige «Ambos» en la configuración del trayecto.</p>}
                     </>}
-                    <Fold label={sandbox&&c.description?"Guía y comentario":"Comentario"} meta={offerConceptNotes[c.id]?"Añadido":undefined} quiet bare icon={MessageSquare}>
+                    <Fold label={c.description?"Guía y comentario":"Comentario"} meta={offerConceptNotes[c.id]?"Añadido":undefined} quiet bare icon={MessageSquare}>
                       {c.description&&<p className="mb-2 text-xs text-muted-foreground">{c.description}</p>}
                       <label className="block space-y-1"><span className="sr-only">Comentario</span>
                       <input className={inputStyle} value={offerConceptNotes[c.id]??""} onChange={e=>setOfferConceptNotes(old=>({...old,[c.id]:e.target.value}))}/>
@@ -1039,6 +1004,7 @@ function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
             {(!intakeOwners.work||!intakeOwners.car)&&<Fold label={!intakeOwners.work?"Modalidad y trayecto":"Trayecto al trabajo"} name="offer-editor" meta="Datos de la oferta">
               <div className="space-y-2">{!intakeOwners.work&&workPatternFields}{!intakeOwners.car&&renderRouteFields(!intakeOwners.work)}</div>
             </Fold>}
+            {!concepts.some(c=>c.id==="c_team_direct")&&teamConfirmation&&<Fold label="Equipo directo" name="offer-editor">{teamConfirmation}</Fold>}
             <Fold label="Notas de la oferta" name="offer-editor" quiet icon={MessageSquare}>
                 <textarea aria-label="Notas de la oferta" className={inputStyle} rows={3} value={offerNotes} onChange={e=>setOfferNotes(e.target.value)} />
               </Fold>
@@ -1046,8 +1012,8 @@ function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
       </Editor>}
 
       {/* MODAL: ADD / EDIT GROUP                                                  */}
-      {sandbox&&showDecisionGates&&<DecisionGatesEditor gates={gates} onClose={()=>setShowDecisionGates(false)}
-        onSave={next=>{setGates(next);savePreview({offers,concepts,groups,fuel,gates:next});setShowDecisionGates(false);}}/>}
+      {showDecisionGates&&<DecisionGatesEditor gates={gates} onClose={()=>setShowDecisionGates(false)}
+        onSave={next=>{void saveData(offers,concepts,groups,fuel,next);setShowDecisionGates(false);}}/>}
       {showFuelSettings&&<FuelSettingsEditor fuel={fuel} onClose={()=>setShowFuelSettings(false)}
         onSave={next=>{saveData(offers,concepts,groups,next);setShowFuelSettings(false);}}/>}
       {showGroupWeights&&<GroupWeightsMixer groups={groups} concepts={concepts}

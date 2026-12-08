@@ -8,8 +8,8 @@ import {DecisionBenefits, DecisionGateDetails, GatePill} from "./DecisionCompari
 import {baseScoreInterval,comparisonFuel,comparisonOneOffs,preventsConclusion} from "./decisionComparison";
 import {evaluateDecisionGates,type DecisionGates} from "./decisionGates";
 import {ScoreLabel, pointsText} from "./PointsBreakdown";
-import {annualFuelCost, conceptSource, objectiveValue,personalOpinion, fuelSummary, calculateConceptMonetaryValue, templateWeights, type FuelSettings} from "./initialData";
-import {confirmedOfficeDaysPerWeek,getDecisionMetrics} from "./decisionMetrics";
+import {conceptSource, objectiveValue,personalOpinion, fuelSummary, calculateConceptMonetaryValue, templateWeights, type FuelSettings} from "./initialData";
+import {getDecisionMetrics} from "./decisionMetrics";
 import type {Concept,ConceptGroup,ConceptGroupResult,EvaluationResult,JobOffer} from "./types";
 
 type Side={offer:JobOffer; result?:EvaluationResult};
@@ -54,7 +54,7 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
   offers:JobOffer[];results:EvaluationResult[];groups:ConceptGroup[];concepts:Concept[];fuel:FuelSettings;
   aId:string;bId:string;onA:(id:string)=>void;onB:(id:string)=>void;onSwap:()=>void;
   formatValue:(c:Concept,v:number|boolean|undefined)=>string;onAdd?:()=>void;
-  decisionGates?:DecisionGates;onEditGates?:()=>void;
+  decisionGates:DecisionGates;onEditGates?:()=>void;
 }){
   const [view,setView]=useState<View>("summary");
   const [groupId,setGroupId]=useState("");
@@ -85,9 +85,9 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
   const [rA,rB]=sides.map(s=>s.result);
   const hasExtras=sides.some(({result})=>!!result?.extraPoints);
   const [dA,dB]=[a,b].map(o=>getDecisionMetrics(o,concepts));
-  const [gasA,gasB]=[a,b].map(o=>decisionGates?comparisonFuel(o,fuel):annualFuelCost(o,fuel)??null);
-  const gates=decisionGates?([evaluateDecisionGates(a,concepts,decisionGates),evaluateDecisionGates(b,concepts,decisionGates)] as const):null;
-  const gateStates=gates?.map(g=>g.state)??[];
+  const [gasA,gasB]=[a,b].map(o=>comparisonFuel(o,fuel));
+  const gates=[evaluateDecisionGates(a,concepts,decisionGates),evaluateDecisionGates(b,concepts,decisionGates)] as const;
+  const gateStates=gates.map(g=>g.state);
   const stop=preventsConclusion(gateStates);
   const hasBase=templateWeights(concepts,groups).some(g=>g.baseMax>0);
   const delta=(complete(rA)&&complete(rB))?Number(((rB?.finalScore??0)-(rA?.finalScore??0)).toFixed(1)):null;
@@ -99,25 +99,8 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
   const eurosYear=withUnit("€/año");
   const remoteFmt=withUnit("d/sem");
   const hoursFmt=withUnit("h/año");
-  const overview:Row[]=[
-    {label:"Sueldo fijo bruto",a:dA.fixed,b:dB.fixed,format:money,delta:eurosYear,icon:Wallet,hint:"al año"},
-    {label:"Teletrabajo",a:dA.remote,b:dB.remote,format:remoteFmt,delta:remoteFmt,icon:Laptop},
-    {label:"Vacaciones",a:dA.vacation,b:dB.vacation,format:withUnit("días"),delta:withUnit("días"),icon:CalendarDays,hint:"al año"},
-  ];
-  if(dA.commuteMinutes!==null||dB.commuteMinutes!==null)overview.push({label:"Tiempo de ida",a:dA.commuteMinutes===null?null:dA.commuteMinutes/2,b:dB.commuteMinutes===null?null:dB.commuteMinutes/2,format:withUnit("min"),delta:withUnit("min"),icon:Route});
-  const more:Row[]=[
-    {label:"Distancia de ida",a:dA.commuteKm,b:dB.commuteKm,format:withUnit("km"),delta:withUnit("km")},
-    {label:"Tiempo de trayecto al año",a:dA.commuteHours,b:dB.commuteHours,format:hoursFmt,delta:hoursFmt,hint:dA.commuteUsesDefaultDays||dB.commuteUsesDefaultDays?"estimado*":"estimado"},
-    {label:"Variable estimado",a:dA.bonus,b:dB.bonus,format:money,delta:eurosYear},
-    {label:"Fijo + variable estimado",a:dA.cashTotal,b:dB.cashTotal,format:money,delta:eurosYear},
-    {label:"Horas de trabajo al año",a:dA.annualHours,b:dB.annualHours,format:hoursFmt,delta:hoursFmt},
-    {label:"Días trabajados al año",a:dA.annualDays,b:dB.annualDays,format:withUnit("días"),delta:withUnit("días")},
-    {label:"Sueldo fijo por hora",a:dA.fixedPerHour,b:dB.fixedPerHour,format:withUnit("€/h"),delta:withUnit("€/h")},
-    {label:"Combustible",a:gasA,b:gasB,format:eurosYear,delta:eurosYear, hint:"gasto anual estimado"},
-    {label:"Valor económico estimado",a:rA?.totalMonetaryValue??null,b:rB?.totalMonetaryValue??null,format:eurosYear,delta:eurosYear,hint:"con los datos disponibles"},
-  ];
   const pay:Row[]=[
-    overview[0],
+    {label:"Sueldo fijo bruto",a:dA.fixed,b:dB.fixed,format:money,delta:eurosYear,icon:Wallet,hint:"al año"},
     {label:"Bonus objetivo",a:dA.bonus,b:dB.bonus,format:money,delta:eurosYear,hint:"no garantizado"},
     {label:"Combustible si vas en coche",a:gasA,b:gasB,format:eurosYear,delta:eurosYear,hint:"coste estimado"},
   ];
@@ -127,17 +110,19 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
     ...(infoA.training!==null||infoB.training!==null?[{label:"Presupuesto de formación",a:infoA.training,b:infoB.training,format:money,hint:"no es sueldo"}]:[]),
   ];
   const weeklyFmt=withUnit("h/sem");
-  const [officeA,officeB]=[a,b].map(confirmedOfficeDaysPerWeek);
   const daily:Row[]=[
-    {...overview[1],a:officeA===null?null:5-officeA,b:officeB===null?null:5-officeB},
-    overview[2],
+    {label:"Teletrabajo",a:dA.remote,b:dB.remote,format:remoteFmt,delta:remoteFmt,icon:Laptop},
+    {label:"Vacaciones",a:dA.vacation,b:dB.vacation,format:withUnit("días"),delta:withUnit("días"),icon:CalendarDays,hint:"al año"},
     {label:"Trayecto semanal",a:dA.commuteHoursWeek,b:dB.commuteHoursWeek,format:weeklyFmt,delta:weeklyFmt,icon:Route},
   ];
-  const commuteAnnual=(d:typeof dA)=>d.commuteHoursWeek===null?null:d.commuteHoursWeek*(d.annualDays??220)/5;
+  const oneWay=(value:number|null)=>value===null?null:value/2;
   const dailyMore=[
-    ...overview.slice(3),more[0],
-    {label:"Tiempo de trayecto al año",a:commuteAnnual(dA),b:commuteAnnual(dB),format:hoursFmt,delta:hoursFmt,hint:"estimado"},
-    ...more.slice(4,7),
+    {label:"Tiempo de ida",a:oneWay(dA.commuteMinutes),b:oneWay(dB.commuteMinutes),format:withUnit("min"),delta:withUnit("min"),icon:Route},
+    {label:"Distancia de ida",a:dA.commuteKm,b:dB.commuteKm,format:withUnit("km"),delta:withUnit("km")},
+    {label:"Tiempo de trayecto al año",a:dA.commuteHours,b:dB.commuteHours,format:hoursFmt,delta:hoursFmt,hint:"estimado"},
+    {label:"Horas de trabajo al año",a:dA.annualHours,b:dB.annualHours,format:hoursFmt,delta:hoursFmt},
+    {label:"Días trabajados al año",a:dA.annualDays,b:dB.annualDays,format:withUnit("días"),delta:withUnit("días")},
+    {label:"Sueldo fijo por hora",a:dA.fixedPerHour,b:dB.fixedPerHour,format:withUnit("€/h"),delta:withUnit("€/h")},
   ];
   const switchView=(next:View)=>{
     setView(next);
@@ -162,15 +147,15 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
           </button>
           <div className="mt-auto space-y-1 px-2 pb-2">
             <div className={`break-words leading-tight ${hasExtras?"min-h-12":""}`}>
-              {decisionGates&&baseScoreInterval(result)?<ProvisionalInterval result={result}/>:<ScoreLabel result={result}/>}
+              {baseScoreInterval(result)?<ProvisionalInterval result={result}/>:<ScoreLabel result={result}/>}
             </div>
             <Meter value={result?.compositeScore} tone={i?"bg-primary":"bg-muted-foreground/60"} height="h-1"/>
-            <span className="block min-h-4 break-words text-[11px] leading-tight text-muted-foreground">{result?.missingRequired?`Provisional · ${result.missingRequired} sin dato`:!gates&&offer.isCurrent?"Puesto actual":" "}</span>
-            {gates&&<GatePill state={gates[i].state}/>}
+            <span className="block min-h-4 break-words text-[11px] leading-tight text-muted-foreground">{result?.missingRequired?`Provisional · ${result.missingRequired} sin dato`:" "}</span>
+            <GatePill state={gates[i].state}/>
           </div>
         </div>)}
       </div>
-      {gates&&<DecisionGateDetails results={gates} names={names} onEdit={onEditGates}/>}
+      <DecisionGateDetails results={gates} names={names} onEdit={onEditGates}/>
       <p className="flex items-center gap-2 rounded-lg bg-primary/5 px-2.5 py-2 text-xs" aria-live="polite">
         <Gauge aria-hidden="true" size={15} className="shrink-0 text-primary"/>
         {stop?(gateStates.includes("fails")?"Hay una oferta que no cumple tus mínimos. La nota no los compensa.":"Falta confirmar algún mínimo antes de sacar una conclusión."):!hasBase?"No hay conceptos con peso base. Puedes ajustar la plantilla en Configuración.":delta===null?"Comparación provisional: faltan datos.":delta===0?"Misma nota total con tus pesos.":<span className="min-w-0 break-words"><strong>{shortName(delta>0?1:0)} suma {pointsText(Math.abs(delta))} pt más</strong> con tus pesos{(rA?.extraPoints||rB?.extraPoints)?", incluidos los extras":""}.</span>}
@@ -193,7 +178,7 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
 
     <section id="job-compare-summary" aria-label="Resumen de la comparativa" hidden={view!=="summary"} className="overflow-hidden rounded-xl border border-border bg-card">
       {view==="summary"&&<>
-        {decisionGates?<div>
+        <div>
           <h2 className="border-b border-border/70 bg-muted/40 px-3 py-2 text-sm font-black">Dinero y beneficios</h2>
           <ComparisonRows rows={pay} names={names}/>
           <p className="px-3 pb-2 text-[11px] text-muted-foreground">Importes brutos anuales, no sueldo neto. «—» significa que falta el dato. El coste no se resta del sueldo.</p>
@@ -202,14 +187,10 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
           <h2 className="border-y border-border/70 bg-muted/40 px-3 py-2 text-sm font-black">Tiempo y conciliación</h2>
           <ComparisonRows rows={showMore?[...daily,...dailyMore]:daily} names={names}/>
           {showMore&&<p className="px-3 pb-2 text-[11px] text-muted-foreground">Combustible: {fuelSummary(fuel)}. Usamos 220 días laborables cuando no hay calendario informado.</p>}
-        </div>:<>
-          <ComparisonRows rows={showMore?[...overview,...more]:overview} names={names}/>
-          {showMore&&(dA.commuteUsesDefaultDays||dB.commuteUsesDefaultDays)&&<p className="px-2.5 py-1 text-[11px] text-muted-foreground">* Trayecto estimado sobre 220 días laborables si falta el calendario.</p>}
-          {showMore&&<p className="px-2.5 py-1 text-[11px] text-muted-foreground">Combustible: {fuelSummary(fuel)}. El valor estimado no es el sueldo neto: incluye los beneficios valorados y solo descuenta combustible si se conoce.</p>}
-        </>}
+        </div>
         <button type="button" aria-expanded={showMore} onClick={()=>{setShowMore(!showMore);}}
           className="flex min-h-11 w-full items-center justify-center gap-1 border-t border-border/70 px-2 text-xs font-bold text-primary hover:bg-muted">
-          {showMore?"Ver menos datos":decisionGates?"Ver jornada y trayecto al detalle":"Ver también jornada y costes"}
+          {showMore?"Ver menos datos":"Ver jornada y trayecto al detalle"}
           {showMore?<ChevronUp aria-hidden="true" size={15}/>:<ChevronDown aria-hidden="true" size={15}/>}
         </button>
       </>}

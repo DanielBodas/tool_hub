@@ -6,15 +6,19 @@ import { authOptions } from "@/lib/auth";
 import { cookies } from "next/headers";
 import { loadAllToolEnvs } from "@/lib/env";
 import { isUserAllowedForTool } from "@/lib/toolAccess";
-import { DEFAULT_CONCEPTS, DEFAULT_GROUPS, DEFAULT_FUEL_SETTINGS, isFuelSettings, normalizeOfferConcept, readFuelSettings, type FuelSettings } from "@/modules/job-offer-evaluator/initialData";
+import { DEFAULT_CONCEPTS, isFuelSettings, normalizeOfferConcept, readFuelSettings, type FuelSettings } from "@/modules/job-offer-evaluator/initialData";
 import { isScoreFunction, validScorePoints } from "@/modules/job-offer-evaluator/scoreCurves";
+import { createDecisionPreset, copyOffersForDecisionPreset } from "@/modules/job-offer-evaluator/decisionPreset";
+import { annualizeGrossSalary } from "@/modules/job-offer-evaluator/bonusAmount";
+import { EMPTY_DECISION_GATES, isDecisionGates, readDecisionGates, type DecisionGates } from "@/modules/job-offer-evaluator/decisionGates";
 import type { Concept, ConceptGroup, JobOffer } from "@/modules/job-offer-evaluator/types";
 
 loadAllToolEnvs();
 const TOOL = "job-offer-evaluator";
-const ID = "comparison-workspace";
-type Workspace = {offers:JobOffer[]; concepts:Concept[]; groups:ConceptGroup[];fuel:FuelSettings};
-const defaults: Workspace = {offers:[],concepts:DEFAULT_CONCEPTS, groups:DEFAULT_GROUPS,fuel:DEFAULT_FUEL_SETTINGS};
+// Isolate the new scoring model from the original workspace, even if preview and production share MongoDB.
+const ID = "decision-workspace";
+const LEGACY_ID = "comparison-workspace";
+type Workspace = {offers:JobOffer[]; concepts:Concept[]; groups:ConceptGroup[];fuel:FuelSettings;gates:DecisionGates};
 type Snapshot = Workspace & {_id:string; revision:string};
 async function canAccess() {
   const session=await getServerSession(authOptions);
@@ -67,16 +71,25 @@ export async function GET(){
   try{
     const db=await database();
     const saved:Snapshot|null=await collection(db).findOne({_id:ID});
-    if(saved) return reply({offers:saved.offers,concepts:saved.concepts.map(normalizeOfferConcept),groups:saved.groups,fuel:readFuelSettings(saved.fuel),revision:saved.revision});
-    // Read existing records without modifying the original collections.
-    const [offers,concepts,groups]=await Promise.all(
-      ["offers","concepts","groups"].map(name=>db.collection(name).find({}).toArray())
-    );
-    const clean=(rows:Array<Record<string,unknown>>)=>rows.map(row=>Object.fromEntries(Object.entries(row).filter(([k])=>k!=="_id")));
-    const legacyExists=offers.length>0||concepts.length>0||groups.length>0;
-    return legacyExists
-      ? reply({offers:clean(offers),concepts:(clean(concepts) as unknown as Concept[]).map(normalizeOfferConcept),groups:groups.length?clean(groups):defaults.groups,fuel:DEFAULT_FUEL_SETTINGS,revision:null})
-      : reply({...defaults,revision:null});
+    if(saved) return reply({offers:saved.offers,concepts:saved.concepts.map(normalizeOfferConcept),groups:saved.groups,fuel:readFuelSettings(saved.fuel),gates:readDecisionGates(saved.gates),revision:saved.revision});
+    // Reading the initial workspace never writes anything. The first explicit save creates the new record.
+    const previous:Snapshot|null=await collection(db).findOne({_id:LEGACY_ID});
+    let sourceOffers:JobOffer[],sourceConcepts:Concept[];
+    if(previous){
+      sourceOffers=previous.offers;
+      sourceConcepts=previous.concepts.map(normalizeOfferConcept);
+    }else{
+      const [offers,concepts]=await Promise.all(
+        ["offers","concepts"].map(name=>db.collection(name).find({}).toArray())
+      );
+      const clean=<T,>(rows:Array<Record<string,unknown>>)=>rows.map(({_id,...rest})=>{void _id;return rest as T;});
+      sourceOffers=clean<JobOffer>(offers);
+      sourceConcepts=(concepts.length?clean<Concept>(concepts):DEFAULT_CONCEPTS).map(normalizeOfferConcept);
+    }
+    const current=sourceOffers.find(offer=>offer.isCurrent);
+    const fixed=current?annualizeGrossSalary(current.values,sourceConcepts)??undefined:undefined;
+    return reply({...createDecisionPreset(fixed),offers:copyOffersForDecisionPreset(sourceOffers,sourceConcepts),
+      fuel:readFuelSettings(previous?.fuel),gates:EMPTY_DECISION_GATES,revision:null});
   }catch(error){
     console.error("GET job-offer workspace:",error);
     return reply({error:"No se pudieron cargar las ofertas"},503);
@@ -88,10 +101,10 @@ export async function POST(request:Request){
     const json=await request.text();
     if(json.length>1_500_000)return reply({error:"Ficha demasiado grande"},413);
     const data=JSON.parse(json) as Record<string,unknown>;
-    if(!data||data.type!=="full_sync"||!validWorkspace(data)||(data.fuel!==undefined&&!isFuelSettings(data.fuel))||(data.revision!==null&&typeof data.revision!=="string"))return reply({error:"Datos no válidos"},400);
+    if(!data||data.type!=="full_sync"||!validWorkspace(data)||!isDecisionGates(data.gates)||(data.fuel!==undefined&&!isFuelSettings(data.fuel))||(data.revision!==null&&typeof data.revision!=="string"))return reply({error:"Datos no válidos"},400);
     const store=collection(await database());
     const revision=randomUUID();
-    const snapshot={offers:data.offers,concepts:data.concepts,groups:data.groups,revision,...(data.fuel===undefined?{}:{fuel:readFuelSettings(data.fuel)})};
+    const snapshot={offers:data.offers,concepts:data.concepts,groups:data.groups,gates:readDecisionGates(data.gates),revision,...(data.fuel===undefined?{}:{fuel:readFuelSettings(data.fuel)})};
     if(data.revision===null){
       const existing=await store.findOne({_id:ID});
       if(existing)return reply({error:"Conflicto de versión"},409);

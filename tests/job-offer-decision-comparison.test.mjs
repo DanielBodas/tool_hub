@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {baseScoreInterval,comparisonBenefits,comparisonFuel,preventsConclusion} from "../src/modules/job-offer-evaluator/decisionComparison.ts";
+import {baseScoreInterval,comparisonBenefits,comparisonOneOffs,comparisonFuel,preventsConclusion} from "../src/modules/job-offer-evaluator/decisionComparison.ts";
 
+import {createDecisionPreset} from "../src/modules/job-offer-evaluator/decisionPreset.ts";
 const fuel={consumptionL100:6,priceEurL:2};
 const offer={values:{},workModality:"hibrido",commuteKmOneWay:10};
 const concept=(id,unit,other={})=>({id,unit,...other});
@@ -34,4 +35,11 @@ test("A minimum unresolved or not met blocks a model conclusion",()=>{
   assert.equal(preventsConclusion(["reference","not_configured"]),false);
   assert.equal(preventsConclusion(["reference","pending"]),true);
   assert.equal(preventsConclusion(["passes","fails"]),true);
+});
+
+test('one-off joining pay is visible only with the intended one-off unit',()=>{
+  const {concepts}=createDecisionPreset();
+  const entry={values:{c_sign_on:2500,c_training:1500}};
+  assert.deepEqual(comparisonOneOffs(entry,concepts),{signOn:2500,training:1500});
+  assert.equal(comparisonOneOffs(entry,concepts.filter(c=>c.id!=="c_sign_on")).signOn,null);
 });

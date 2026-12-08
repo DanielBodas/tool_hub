@@ -4,8 +4,8 @@ import {inputStyle} from "./ScoringFields";
 import {pointsText} from "./PointsBreakdown";
 import type {WorkModality} from "./types";
 
-export function WorkPatternFields({modality,remote,known=true,onModality,onRemote}:{
-  modality:WorkModality;remote:number;known?:boolean;onModality:(mode:WorkModality)=>void;onRemote:(days:number)=>void;
+export function WorkPatternFields({modality,remote,known=true,onModality,onRemote,onUnknown}:{
+  modality:WorkModality;remote:number;known?:boolean;onModality:(mode:WorkModality)=>void;onRemote:(days:number)=>void;onUnknown:()=>void;
 }){
   return <div className="space-y-3">
     <fieldset>
@@ -26,7 +26,7 @@ export function WorkPatternFields({modality,remote,known=true,onModality,onRemot
         </label>)}
       </div>
     </fieldset>}
-    {!known?<p className="text-xs text-muted-foreground">Modalidad por confirmar. Elige una cuando sepas los días presenciales.</p>:<div className="rounded-xl border border-primary/20 bg-primary/5 px-2.5 py-2">
+    {remote<0?<p className="text-xs text-muted-foreground">{known?"Días de teletrabajo por confirmar.":"Modalidad por confirmar."}</p>:<div className="rounded-xl border border-primary/20 bg-primary/5 px-2.5 py-2">
       <div className="mb-1.5 flex flex-wrap justify-between gap-1 text-xs font-bold">
         <span className="text-primary">{pointsText(remote)} en remoto</span><span>{pointsText(5-remote)} en oficina</span>
       </div>
@@ -34,6 +34,7 @@ export function WorkPatternFields({modality,remote,known=true,onModality,onRemot
         <div className="h-full bg-primary" style={{width:`${(remote/5)*100}%`}} />
       </div>
     </div>}
+    {known&&<button type="button" className="min-h-11 rounded-lg px-2 text-xs font-bold text-muted-foreground underline-offset-2 hover:underline" onClick={onUnknown}>Dejar modalidad sin confirmar</button>}
   </div>;
 }
 

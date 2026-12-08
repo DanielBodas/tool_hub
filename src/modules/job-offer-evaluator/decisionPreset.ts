@@ -106,6 +106,7 @@ export function copyOffersForDecisionPreset(offers:readonly JobOffer[],previousC
       ((!oldTrip.objectiveSource||oldTrip.objectiveSource==="value")&&oldTrip.unit==="MINUTES_DAY");
     const commuteMinutesRoundTrip=readAmount(offer.commuteMinutesRoundTrip,1440)
       ??(legacyMinutes?readAmount(offer.values?.c_commute,1440):null)??undefined;
+    if(typeof offer.values?.c_direct_reports_confirmed==="boolean")values.c_direct_reports_confirmed=offer.values.c_direct_reports_confirmed;
     const telework=readAmount(offer.values?.c_telework,5);
     if(telework!==null&&Number.isInteger(telework))values.c_telework=telework;
     for(const to of concepts){

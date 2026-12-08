@@ -8,11 +8,8 @@ export function readAmount(value: unknown, max = Infinity): number | null {
 }
 
 export function remoteDaysPerWeek(offer:Pick<JobOffer,"workModality"|"officeDaysPerWeek"|"values">):number|null {
-  if(offer.workModality==="remoto")return 5;
-  if(offer.workModality==="presencial")return 0;
-  const office=readAmount(offer.officeDaysPerWeek,5);
-  if(office!==null)return 5-office;
-  return readAmount(offer.values?.c_telework,5)??(offer.workModality==="hibrido"?2:null);
+  const office=confirmedOfficeDaysPerWeek(offer);
+  return office===null?null:5-office;
 }
 
 /** The measured frequency must be known, not the old hybrid form's two-remote-day fallback. */
