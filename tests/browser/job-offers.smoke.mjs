@@ -97,11 +97,12 @@ try{
  await comparable.getByRole('button',{name:'Ver también jornada y costes'}).click();
  await comparable.getByText('Valor económico estimado',{exact:false}).first().scrollIntoViewIfNeeded();
  const anchored=p.getByRole('navigation',{name:'Vistas de la comparativa'});
- await anchored.getByRole('button',{name:/Elegir otro puesto en lugar de Oferta Sur/}).waitFor();
+ const picker=desktop?p.getByRole('button',{name:'Cambiar Oferta Sur, Empresa Sur'}):anchored.getByRole('button',{name:/Elegir otro puesto en lugar de Oferta Sur/});
+ if(!desktop)await picker.waitFor();
  const strip=await anchored.boundingBox(), masthead=await p.locator('header').first().boundingBox();
  assert.ok(strip.y>=masthead.y+masthead.height-2,'Sticky comparison must not overlap the app header');
  await checkOverflow();
- await anchored.getByRole('button',{name:/Elegir otro puesto en lugar de Oferta Sur/}).click();
+ await picker.click();
  let popup=p.getByRole('dialog',{name:'Cambiar puesto'});await frame(popup);
  await popup.getByRole('button',{name:'Cancelar',exact:true}).click();
  await p.getByRole('button',{name:'Puntuación',exact:true}).click();await p.getByText('Puntos por grupo').waitFor();
