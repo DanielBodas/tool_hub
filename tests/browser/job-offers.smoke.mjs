@@ -381,6 +381,7 @@ try{
  await popup.getByRole('button',{name:'Cancelar',exact:true}).click();
  await p.getByRole('button',{name:'Puntuación',exact:true}).click();await p.getByText('Puntos por grupo').waitFor();
  const scores=p.getByRole('region',{name:'Desglose de puntuación'});
+ assert.equal((await scores.innerText()).includes("+$"),false);
  const flexScore=scores.getByRole('button',{name:/^Ver detalle de Tiempo y conciliación/});
  assert.match(await flexScore.getAttribute('aria-label'),/Empresa Norte: .*–.* pt, .*pendiente/);
  await flexScore.getByText('Empresa Sur',{exact:true}).waitFor();

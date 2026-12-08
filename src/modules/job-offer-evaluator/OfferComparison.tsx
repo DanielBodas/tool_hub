@@ -297,19 +297,19 @@ function ScoreGroups({groups,sides,names,onOpen}:{groups:ConceptGroup[];sides:[S
               <ChevronRight className="shrink-0 text-muted-foreground" aria-hidden="true" size={16}/>
             </span>
             {scale>0&&<span className="grid gap-1.5">
-              {scores.map(({base,extras,unknown,label},i)=><span key={i} className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_5.5rem] items-center gap-1.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,4fr)_6rem]">
+              {scores.map(({base,extras,unknown,label},i)=><span key={i} className="grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)_6rem] items-center gap-1.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,4fr)_6rem]">
                   <span className="truncate text-[11px] font-semibold" title={names[i]}>{names[i]}</span>
                   <span aria-hidden="true" className="flex h-2.5 overflow-hidden rounded-full bg-muted-foreground/15">
                     <span className={comparisonTone[i]} style={{width:percent(base)}}/>
                     <span className="bg-emerald-500" style={{width:percent(extras)}}/>
                     <span className="bg-amber-500/15 text-amber-700/45 [background-image:repeating-linear-gradient(135deg,currentColor_0_1px,transparent_1px_4px)] dark:text-amber-400/45" style={{width:percent(unknown)}}/>
                   </span>
-                  <span className="min-w-16 text-right text-xs font-bold tabular-nums">
+                  <span className="whitespace-nowrap text-right text-[11px] font-bold tabular-nums sm:text-xs">
                     {label}
                   </span>
                 </span>)}
             </span>}
-            {leader&&<span className="block text-[11px] font-semibold text-primary [overflow-wrap:anywhere]">+${pointsText(Math.abs(difference!))} pt · {leader}</span>}
+            {leader&&<span className="block text-[11px] font-semibold text-primary [overflow-wrap:anywhere]">+{pointsText(Math.abs(difference!))} pt · {leader}</span>}
           </button>
         </li>;
       })}
