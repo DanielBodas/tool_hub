@@ -7,6 +7,8 @@ import { OfferComparison } from "./OfferComparison";
 import { DecisionExampleBanner, DecisionProfileControls } from "./DecisionPreviewControls";
 import { createDecisionPreset, createDecisionDemoOffers } from "./decisionPreset";
 import { exampleKey, readDecisionExample, type DecisionWorkspace } from "./decisionPreview";
+import { CareerEvidenceField } from "./CareerEvidenceField";
+import { careerLevels } from "./careerRubric";
 import { MarketBenchmarkEditor } from "./MarketBenchmarkEditor";
 import { applyMarketCurve } from "./marketBenchmark";
 import { DecisionGatesEditor } from "./DecisionGatesEditor";
@@ -855,7 +857,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
             <ClipboardCheck size={16} aria-hidden="true"/> Editar imprescindibles
           </button>
           <button type="button" disabled={mutationsBlocked} className={compactButton+" w-full justify-start gap-2 px-3"} onClick={()=>setShowMarketBenchmark(true)}>
-            <ChartNoAxesCombined size={16} aria-hidden="true"/> Baremo salarial
+            <ChartNoAxesCombined size={16} aria-hidden="true"/> Baremo salarial y carrera
           </button>
           <DecisionProfileControls groups={groups} disabled={mutationsBlocked} onSelect={next=>{
             const ids=["g_direct","g_flexibility","g_role","g_environment"];
@@ -959,12 +961,15 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
                     const measured=offerValues[c.id],source=conceptSource(c);
                     const routeTitle=drivesCar&&(c.id==="c_commute"||c.name==="Trayecto al trabajo");
                     const title=c.name;
+                    const roleLevels=careerLevels(c);
+                    const careerEvidenceKey=`career_evidence_${c.id}`;
+                    const careerEvidenceKnown=typeof offerValues[careerEvidenceKey]==="number"&&offerValues[careerEvidenceKey]===offerPersonalScores[c.id];
                     const unit=conceptUnitText(c);
                     return <section aria-label={title} key={c.id} className="space-y-2 border-b border-border/70 px-2 py-3 last:border-0 sm:px-3">
                     <div className="flex flex-wrap items-baseline gap-1.5"><h3 className="min-w-0 break-words font-bold">{title}</h3>{c.optional&&<span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">Extra</span>}</div>
 
                     {drivesWork&&workPatternFields}
-                    {c.id==="c_team_direct"&&teamConfirmation}
+                    {c.id==="c_team_direct"&&!roleLevels&&teamConfirmation}
                     {c.scoreMode!=="personal"&&(source!=="value"?
                       (!drivesCar&&<p className="rounded-lg bg-muted p-2 text-xs">Dato de la ruta: <strong>{formatValue(c,routeValue(c))}</strong></p>):
                       c.id==="c_telework"?null:
@@ -994,12 +999,20 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
                       </label>)}
                     {drivesCar&&renderRouteFields(!routeTitle)}
                     {(c.id==="c_commute"?draftRemote<5:!!c.scoreMode&&c.scoreMode!=="objective")&&<>
-                      <RatingScale label={c.id==="c_commute"?"¿Qué tal llevas este trayecto? (10 = muy llevadero)":"Mi valoración"} accessibleLabel={`Mi valoración de ${c.name}`}
-                        value={offerPersonalScores[c.id]} onChange={value=>setOfferPersonalScores(previous=>{const next={...previous};if(value===undefined)delete next[c.id];else next[c.id]=value;return next;})}/>
+                      {roleLevels?<CareerEvidenceField name={c.name} levels={roleLevels} value={offerPersonalScores[c.id]} confirmed={careerEvidenceKnown} onChange={level=>{
+                        setOfferPersonalScores(previous=>{const next={...previous};if(!level)delete next[c.id];else next[c.id]=level.score;return next;});
+                        setOfferValues(previous=>{
+                          const next={...previous};
+                          if(level)next[careerEvidenceKey]=level.score;else delete next[careerEvidenceKey];
+                          if(c.id==="c_team_direct"){if(level?.direct===undefined)delete next[DIRECT_REPORTS_CONFIRMED];else next[DIRECT_REPORTS_CONFIRMED]=level.direct;}
+                          return next;
+                        });
+                      }}/>:<RatingScale label={c.id==="c_commute"?"¿Qué tal llevas este trayecto? (10 = muy llevadero)":"Mi valoración"} accessibleLabel={`Mi valoración de ${c.name}`}
+                        value={offerPersonalScores[c.id]} onChange={value=>setOfferPersonalScores(previous=>{const next={...previous};if(value===undefined)delete next[c.id];else next[c.id]=value;return next;})}/>}
                       {c.id==="c_commute"&&c.scoreMode!=="both"&&c.scoreMode!=="personal"&&<p className="text-xs text-muted-foreground">La valoración se guarda. Para que cuente, elige «Ambos» en la configuración del trayecto.</p>}
                     </>}
-                    <Fold label={c.description?"Guía y comentario":"Comentario"} meta={offerConceptNotes[c.id]?"Añadido":undefined} quiet bare icon={MessageSquare}>
-                      {c.description&&<p className="mb-2 text-xs text-muted-foreground">{c.description}</p>}
+                    <Fold label={c.description&&!roleLevels?"Guía y comentario":"Comentario"} meta={offerConceptNotes[c.id]?"Añadido":undefined} quiet bare icon={MessageSquare}>
+                      {c.description&&!roleLevels&&<p className="mb-2 text-xs text-muted-foreground">{c.description}</p>}
                       <label className="block space-y-1"><span className="sr-only">Comentario</span>
                       <input className={inputStyle} value={offerConceptNotes[c.id]??""} onChange={e=>setOfferConceptNotes(old=>({...old,[c.id]:e.target.value}))}/>
                       </label>

@@ -74,13 +74,15 @@ try{
  assert.equal(await savedRules.getByRole('textbox',{name:'Tiempo máximo semanal'}).inputValue(),'3,5');
  await savedRules.getByRole('button',{name:'Cancelar',exact:true}).click();
  const beforeBenchmark=await (await context.request.get(api)).json();
- await p.getByRole('button',{name:'Baremo salarial',exact:true}).click();
+ await p.getByRole('button',{name:'Baremo salarial y carrera',exact:true}).click();
  const benchmark=p.getByRole('dialog',{name:'Baremo salarial'});
  await frame(benchmark);
  await benchmark.getByRole('spinbutton',{name:'Dato del punto 3',exact:true}).fill('70000');
  await benchmark.getByRole('button',{name:'Aplicar curva'}).click();
  await benchmark.getByRole('alert').getByText(/sin repetirlos/).waitFor();
  await benchmark.getByRole('button',{name:'Cargar propuesta'}).click();
+ await benchmark.getByText('Rutas de carrera y salario objetivo').click();
+ await benchmark.getByText('100–120 mil €',{exact:true}).waitFor();
  await benchmark.getByText('Ofertas y encuesta de referencia').click();
  await benchmark.getByRole('link',{name:/Luzia/}).waitFor();
  await checkOverflow();
@@ -89,7 +91,7 @@ try{
  assert.deepEqual(afterBenchmark.concepts.find(c=>c.id==='c_salary_base').scorePoints.map(p=>p.value),[55000,70000,85000,95000,110000]);
  assert.deepEqual(afterBenchmark.offers,beforeBenchmark.offers);assert.deepEqual(afterBenchmark.gates,beforeBenchmark.gates);
  await p.reload();await nav('Configuración').click();
- await p.getByRole('button',{name:'Baremo salarial',exact:true}).click();
+ await p.getByRole('button',{name:'Baremo salarial y carrera',exact:true}).click();
  await benchmark.getByRole('button',{name:'Cargar mi curva actual'}).click();
  assert.equal(await benchmark.getByRole('spinbutton',{name:'Dato del punto 5'}).inputValue(),'110000');
  await benchmark.getByRole('button',{name:'Cerrar',exact:true}).last().click();
@@ -141,7 +143,9 @@ try{
      await none.click();assert.equal(await none.getAttribute('aria-pressed'),'true');
      await benefit.getByRole('button',{name:'Sí',exact:true}).click();
      await form.locator('summary').filter({hasText:'Puesto y futuro'}).click();
-     await form.getByRole('group',{name:'¿Equipo directo confirmado?'}).getByRole('button',{name:'Sí',exact:true}).click();
+     await form.getByRole('combobox',{name:'Situación confirmada: Equipo a cargo'}).selectOption('8');
+     await form.getByRole('combobox',{name:'Situación confirmada: Autonomía y alcance'}).selectOption('8');
+     await form.getByRole('combobox',{name:'Situación confirmada: Trayectoria hacia producto, IA o datos'}).selectOption('6');
      await form.locator('summary').filter({hasText:'Notas de la oferta'}).click();
      await form.getByRole('textbox',{name:'Notas de la oferta'}).fill('Nota de prueba para verificar el desplazamiento interior. '.repeat(85));
      await checkOverflow();
@@ -161,6 +165,7 @@ try{
  assert.equal(north.annualBonusPercent,undefined);assert.equal(north.values.c_bonus_annual,4000);
  assert.equal(savedOffer.commuteKmOneWay,12);assert.equal(savedOffer.commuteMinutesRoundTrip,120);assert.equal(savedOffer.personalScores.c_commute,10);
  assert.equal(savedValues.c_vacation,25);assert.equal(savedValues.c_health,true);assert.equal(savedValues.c_direct_reports_confirmed,true);
+ assert.equal(savedOffer.personalScores.c_team_direct,8);assert.equal(savedValues.career_evidence_c_team_direct,8);assert.equal(savedOffer.personalScores.c_growth,6);
  assert.equal(north.officeDaysPerWeek,undefined);assert.equal(north.values.c_telework,undefined);
  await nav('Comparar').click();await p.getByRole('region',{name:'Puestos comparados'}).getByRole('button',{name:'Cambiar Oferta Sur, Empresa Sur'}).waitFor();await checkOverflow();
  assert.doesNotMatch(await p.locator('meta[name=viewport]').getAttribute('content'), /user-scalable=no|maximum-scale=1/);

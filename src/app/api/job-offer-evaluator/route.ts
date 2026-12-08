@@ -9,7 +9,7 @@ import { isUserAllowedForTool } from "@/lib/toolAccess";
 import { DEFAULT_CONCEPTS, isFuelSettings, normalizeOfferConcept, readFuelSettings, type FuelSettings } from "@/modules/job-offer-evaluator/initialData";
 import { isScoreFunction, validScorePoints } from "@/modules/job-offer-evaluator/scoreCurves";
 import { createDecisionPreset, copyOffersForDecisionPreset } from "@/modules/job-offer-evaluator/decisionPreset";
-import { annualizeGrossSalary } from "@/modules/job-offer-evaluator/bonusAmount";
+import { applyMarketCurve, MARKET_ANCHORS } from "@/modules/job-offer-evaluator/marketBenchmark";
 import { EMPTY_DECISION_GATES, isDecisionGates, readDecisionGates, type DecisionGates } from "@/modules/job-offer-evaluator/decisionGates";
 import type { Concept, ConceptGroup, JobOffer } from "@/modules/job-offer-evaluator/types";
 
@@ -86,9 +86,9 @@ export async function GET(){
       sourceOffers=clean<JobOffer>(offers);
       sourceConcepts=(concepts.length?clean<Concept>(concepts):DEFAULT_CONCEPTS).map(normalizeOfferConcept);
     }
-    const current=sourceOffers.find(offer=>offer.isCurrent);
-    const fixed=current?annualizeGrossSalary(current.values,sourceConcepts)??undefined:undefined;
-    return reply({...createDecisionPreset(fixed),offers:copyOffersForDecisionPreset(sourceOffers,sourceConcepts),
+    const template=createDecisionPreset();
+    const concepts=applyMarketCurve(template.concepts,[...MARKET_ANCHORS])??template.concepts;
+    return reply({...template,concepts,offers:copyOffersForDecisionPreset(sourceOffers,sourceConcepts),
       fuel:readFuelSettings(previous?.fuel),gates:EMPTY_DECISION_GATES,revision:null});
   }catch(error){
     console.error("GET job-offer workspace:",error);

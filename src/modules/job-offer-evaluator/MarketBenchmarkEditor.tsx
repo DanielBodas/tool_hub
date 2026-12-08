@@ -2,6 +2,7 @@
 
 import {useState} from "react";
 import {ArrowUpRight, ChartNoAxesCombined, Info} from "lucide-react";
+import {CAREER_PATHS} from "./careerRubric";
 import {CurveFields} from "./CurveFields";
 import {Editor,Fold,compactButton,primaryButton} from "./OfferLayout";
 import {MARKET_ANCHORS,MARKET_DATE,MARKET_SOURCES,marketCompatible,validMarketCurve} from "./marketBenchmark";
@@ -36,6 +37,16 @@ export function MarketBenchmarkEditor({salary,onClose,onApply}:{
       {showError&&<p role="alert" className="mt-2 text-xs font-bold text-rose-700 dark:text-rose-400">Ordena los importes de menor a mayor, sin repetirlos. La nota no puede bajar al subir el fijo.</p>}
       {!canApply&&<p role="status" className="mt-2 text-xs text-muted-foreground">Para aplicar la curva, usa «Salario bruto fijo anual» como dato objetivo, en €/año y no como extra.</p>}
     </div>
+    <Fold label="Rutas de carrera y salario objetivo" meta="3 etapas">
+      <div className="space-y-2">
+        {CAREER_PATHS.map(path=><article key={path.label} className="space-y-1 rounded-xl border border-border/70 bg-card p-2.5">
+          <div className="flex flex-wrap justify-between gap-1 text-xs"><strong>{path.label}</strong><strong className="text-primary">{path.amount}</strong></div>
+          <p className="text-sm font-bold">{path.role}</p>
+          <p className="text-xs text-muted-foreground">{path.summary}</p>
+        </article>)}
+        <p className="text-xs text-muted-foreground">Objetivos de fijo anual, no promesas ni un ascenso por antigüedad. Los plazos dependen de la experiencia demostrable.</p>
+      </div>
+    </Fold>
     <Fold label="Ofertas y encuesta de referencia" meta={MARKET_DATE}>
       <ul className="divide-y divide-border/70 rounded-lg border border-border/70 bg-card">
         {MARKET_SOURCES.map(source=><li key={source.name}>
@@ -49,9 +60,9 @@ export function MarketBenchmarkEditor({salary,onClose,onApply}:{
     </Fold>
     <Fold label="Qué hace top a un puesto">
       <ul className="space-y-2 text-xs">
-        <li><strong>Autonomía:</strong> 5 si decides prioridades dentro de un alcance dado; 10 si defines la estrategia y respondes de los resultados.</li>
+        <li><strong>Autonomía:</strong> 5 si priorizas en tu área; 8 si decides hoja de ruta y métricas; 10 si también decides estrategia y recursos.</li>
         <li><strong>Equipo:</strong> coordinar no es tener personas a cargo. Distingue equipo directo confirmado de una futura promesa.</li>
-        <li><strong>Crecimiento:</strong> 5 si IA o datos son parte del trabajo; 10 si lideras un producto en uso y puedes medir adopción, calidad o impacto.</li>
+        <li><strong>Crecimiento:</strong> 3 si solo hay contacto; 6 si entregas un piloto con usuarios; 8 si lo llevas a producción y mides resultados; 10 si lo escalas y decides con esos datos.</li>
         <li><strong>Conciliación:</strong> compara horas reales de trayecto y flexibilidad habitual, no solo el número de días remotos anunciado.</li>
       </ul>
     </Fold>
