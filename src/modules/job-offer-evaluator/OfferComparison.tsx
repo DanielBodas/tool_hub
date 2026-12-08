@@ -1,4 +1,5 @@
 "use client";
+import {isTrainingAccess} from "./developmentRubric";
 import {TEAM_CLIMATE,climateObservation} from "./teamClimate";
 import {useEffect,useRef,useState} from "react";
 import {ArrowLeftRight, BriefcaseBusiness, ChevronDown, ChevronRight, Gauge, List, Wallet, CalendarDays, Route, Laptop, type LucideIcon} from "lucide-react";
@@ -106,9 +107,10 @@ export function OfferComparison({offers,results,groups,concepts,fuel,mealSaving,
     {label:"Combustible si vas en coche",a:gasA,b:gasB,format:eurosYear,delta:eurosYear,hint:"coste estimado"},
   ];
   const infoA=comparisonOneOffs(a,concepts),infoB=comparisonOneOffs(b,concepts);
+  const training=concepts.find(isTrainingAccess);
   const contextRows:Row[]=[
     ...(infoA.signOn!==null||infoB.signOn!==null?[{label:"Pago de incorporación",a:infoA.signOn,b:infoB.signOn,format:money,hint:"solo una vez"}]:[]),
-    ...(infoA.training!==null||infoB.training!==null?[{label:"Presupuesto de formación",a:infoA.training,b:infoB.training,format:money,hint:"no es sueldo"}]:[]),
+    ...(!training&&(infoA.training!==null||infoB.training!==null)?[{label:"Presupuesto de formación",a:infoA.training,b:infoB.training,format:money,hint:"no es sueldo"}]:[]),
   ];
   const highlights:Row[]=[
     {label:"Sueldo fijo bruto",a:dA.fixed,b:dB.fixed,format:eurosYear,icon:Wallet},
@@ -189,6 +191,18 @@ export function OfferComparison({offers,results,groups,concepts,fuel,mealSaving,
             <p className="px-3 pt-1 text-[11px] text-muted-foreground">Importes brutos. El bonus no está garantizado y la gasolina es un coste estimado.</p>
           </Fold>
           <DecisionBenefits offers={[a,b]} concepts={concepts} money={eurosYear} oneTimeMoney={money} mealSaving={mealSaving}/>
+          {training&&<Fold quiet label="Formación">
+            <div className="grid grid-cols-2 gap-2">
+              {sides.map(({offer},i)=>{
+                const level=careerLevelForOffer(training,offer),budget=(i===0?infoA:infoB).training;
+                return <div key={offer.id} className="min-w-0 rounded-lg bg-card p-2 text-xs [overflow-wrap:anywhere]">
+                  <p className="font-semibold text-muted-foreground">{shortName(i)}</p>
+                  <strong className="block">{level?.label??"Acceso por confirmar"}</strong>
+                  {budget!==null&&<p className="text-muted-foreground">Presupuesto: {eurosYear(budget)}</p>}
+                </div>;
+              })}
+            </div>
+          </Fold>}
           <Fold quiet label="Ver jornada y trayecto al detalle" icon={Route}>
             <ComparisonRows rows={dailyMore} names={names}/>
             <p className="px-3 pt-1 text-[11px] text-muted-foreground">≈ indica una estimación. Para el trayecto, usamos 220 días solo si no hay forma de estimar el calendario. Combustible: {fuelSummary(fuel)}.</p>

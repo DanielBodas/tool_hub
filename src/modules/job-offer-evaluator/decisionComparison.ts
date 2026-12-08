@@ -1,3 +1,4 @@
+import {isTrainingAccess} from "./developmentRubric.ts";
 import {workCalendar} from "./workCalendar.ts";
 import {mealBenefit,MEAL_ID} from "./offerBenefits.ts";
 import type {Concept, EvaluationResult, JobOffer} from "./types";
@@ -46,8 +47,9 @@ export function comparisonOneOffs(offer:JobOffer,concepts:Concept[]) {
   const values=offer.values??{};
   const signOn=concepts.find(c=>c.id==="c_sign_on");
   const oneOff=signOn?.unit==="CUSTOM"&&signOn.customUnit==="€ (pago único)"&&signOn.scoreMode!=="personal"&&(!signOn.objectiveSource||signOn.objectiveSource==="value");
+  const training=concepts.find(c=>c.id==="c_training");
   return {
-    training:annualMoney(concepts.find(c=>c.id==="c_training"),values.c_training),
+    training:isTrainingAccess(training)?readAmount(values.c_training):annualMoney(training,values.c_training),
     signOn:oneOff?readAmount(values.c_sign_on):null,
   };
 }

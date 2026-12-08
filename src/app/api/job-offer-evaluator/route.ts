@@ -12,7 +12,8 @@ import { createDecisionPreset, copyOffersForDecisionPreset } from "@/modules/job
 import { applyMarketCurve, MARKET_ANCHORS, refreshMarketDefault } from "@/modules/job-offer-evaluator/marketBenchmark";
 import { initializeConceptGates, isDecisionGates, readDecisionGates, type DecisionGates } from "@/modules/job-offer-evaluator/decisionGates";
 import {compensationLabel,isMealSaving,mealLabel,readMealSaving,validateBenefitValues} from "@/modules/job-offer-evaluator/offerBenefits";
-import {addTeamClimateDefault} from "@/modules/job-offer-evaluator/teamClimate";
+import {upgradeDevelopmentDefaults} from "@/modules/job-offer-evaluator/developmentRubric";
+import {addTeamClimateDefault,renameClimateDefault} from "@/modules/job-offer-evaluator/teamClimate";
 import {isWorkHoursPerDay} from "@/modules/job-offer-evaluator/workCalendar";
 import {annualizeGrossSalary} from "@/modules/job-offer-evaluator/bonusAmount";
 import type { Concept, ConceptGroup, JobOffer } from "@/modules/job-offer-evaluator/types";
@@ -80,7 +81,7 @@ export async function GET(){
     const db=await database();
     const saved:Snapshot|null=await collection(db).findOne({_id:ID});
     if(saved){
-      const concepts=addTeamClimateDefault(refreshMarketDefault(saved.concepts.map(normalizeOfferConcept)).map(c=>({...c,name:mealLabel(c)})),saved.groups,saved.teamClimateIntroduced);
+      const concepts=upgradeDevelopmentDefaults(addTeamClimateDefault(refreshMarketDefault(saved.concepts.map(normalizeOfferConcept)).map(c=>renameClimateDefault({...c,name:mealLabel(c)})),saved.groups,saved.teamClimateIntroduced));
       return reply({offers:saved.offers,concepts,groups:saved.groups.map(g=>({...g,name:compensationLabel(g)})),fuel:readFuelSettings(saved.fuel),mealSaving:readMealSaving(saved.mealSaving),gates:workspaceGates(saved.gates,saved.offers,concepts),revision:saved.revision});
     }
     // Reading the initial workspace never writes anything. The first explicit save creates the new record.

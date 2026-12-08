@@ -161,6 +161,33 @@ try{
      await form.getByText('Calendario laboral',{exact:true}).click();
      const hours=form.getByRole('spinbutton',{name:'Horas de trabajo al año'});
      const days=form.getByRole('spinbutton',{name:'Días trabajados al año'});
+     if(!desktop&&!safari){
+       await days.focus();
+       await p.evaluate(()=>{
+         const vv=window.visualViewport;
+         const height=vv.height;
+         Object.defineProperty(vv,'height',{configurable:true,value:height-300});
+         Object.defineProperty(vv,'offsetTop',{configurable:true,value:48});
+         vv.dispatchEvent(new Event('resize'));
+       });
+       await p.waitForFunction(()=>document.querySelector('dialog[open]')?.dataset.typing==='true');
+       const keyboardBox=await form.boundingBox();
+       await days.pressSequentially('220');
+       assert.equal(await days.inputValue(),'220');
+       assert.deepEqual(await form.boundingBox(),keyboardBox,'Typing should not move the dialog');
+       assert.ok(await days.evaluate(field=>{
+         const body=field.closest('[data-editor-body]').getBoundingClientRect();
+         const input=field.getBoundingClientRect();
+         return input.top>=body.top&&input.bottom<=body.bottom;
+       }),'Focused field should remain in the visible scroll area above the keyboard');
+       await days.clear();
+       await p.evaluate(()=>{
+         const vv=window.visualViewport;
+         delete vv.height;delete vv.offsetTop;
+         vv.dispatchEvent(new Event('resize'));
+       });
+       await p.waitForFunction(()=>document.querySelector('dialog[open]')?.dataset.typing==='false');
+     }
      await hours.fill('1685');
      await form.getByText('≈ 211 días al año',{exact:true}).waitFor();
      assert.equal(await days.inputValue(),'');
@@ -250,13 +277,17 @@ try{
      await form.locator('summary').filter({hasText:'Puesto y futuro'}).click();
      await selectCareer('Equipo a cargo','Equipo propio y estable');
      await selectCareer('Autonomía y alcance','Decides hoja de ruta y métricas');
-     await selectCareer('Trayectoria hacia producto, IA o datos','Entregas un piloto con usuarios');
+     await selectCareer('Encaje con mi desarrollo profesional','Una de las dos vías es real');
+     await selectCareer('Acceso a formación','Formación interna y externa');
+     const budget=form.getByRole('spinbutton',{name:'Presupuesto anual de formación'});
+     assert.equal(await budget.inputValue(),'');
+
      await form.locator('summary').filter({hasText:'Entorno y estabilidad'}).click();
-     const climate=form.getByRole('region',{name:'Ambiente de trabajo',exact:true});
+     const climate=form.getByRole('region',{name:'Buen rollo en el equipo',exact:true});
      await climate.getByText('Estimación de la oferta',{exact:true}).waitFor();
      await climate.getByText('Sin nota',{exact:true}).waitFor();
-     await climate.getByText(/Confianza y apoyo/).waitFor();
-     const climateScore=climate.getByRole('slider',{name:'Mi valoración de Ambiente de trabajo'});
+     await climate.getByText(/Cercanía y confianza/).waitFor();
+     const climateScore=climate.getByRole('slider',{name:'Mi valoración de Buen rollo en el equipo'});
      await climateScore.press('Home');
      for(let i=0;i<7;i++)await climateScore.press('ArrowRight');
      await climate.getByText('7/10',{exact:true}).waitFor();
@@ -276,6 +307,8 @@ try{
  const savedOffer=(await (await context.request.get(api)).json()).offers.find(offer=>offer.title==='Oferta Sur');
  const savedValues=savedOffer.values;
  assert.equal(savedOffer.personalScores.c_team_climate,7);
+ assert.equal(savedOffer.personalScores.c_training,8);
+ assert.equal(savedOffer.values.c_training,undefined);
  assert.equal(savedOffer.annualWorkHours,1600);
  assert.equal(savedOffer.annualWorkDays,undefined);
  assert.equal(savedOffer.workHoursPerDay,7.5);
@@ -284,7 +317,7 @@ try{
  assert.equal(north.annualBonusPercent,undefined);assert.equal(north.values.c_bonus_annual,4000);
  assert.equal(savedOffer.commuteKmOneWay,12);assert.equal(savedOffer.commuteMinutesRoundTrip,120);assert.equal(savedOffer.personalScores.c_commute,10);
  assert.equal(savedValues.c_vacation,25);assert.equal(savedValues.c_health,true);assert.equal(savedValues.c_direct_reports_confirmed,true);
- assert.equal(savedOffer.personalScores.c_team_direct,8);assert.equal(savedValues.career_evidence_c_team_direct,8);assert.equal(savedOffer.personalScores.c_growth,6);
+ assert.equal(savedOffer.personalScores.c_team_direct,8);assert.equal(savedValues.career_evidence_c_team_direct,8);assert.equal(savedOffer.personalScores.c_career_alignment,6);
  assert.equal(north.personalScores.c_team_direct,3);assert.equal(north.values.c_direct_reports_confirmed,false);
  assert.equal(north.officeDaysPerWeek,undefined);assert.equal(north.values.c_telework,undefined);
  await nav('Comparar').click();await p.getByRole('region',{name:'Puestos comparados'}).getByRole('button',{name:'Cambiar Oferta Sur, Empresa Sur'}).waitFor();await checkOverflow();
@@ -312,6 +345,8 @@ try{
  await comparable.getByText('Beneficios no salariales',{exact:true}).click();
  await comparable.getByText(/1[.\s]?350 €.*aprovechables/).waitFor();
  await comparable.getByText(/1[.\s]?200 €.*aprovechables/).waitFor();
+ await comparable.getByText('Formación',{exact:true}).click();
+ await comparable.getByText('Formación interna y externa',{exact:true}).waitFor();
  await comparable.getByText('Ver jornada y trayecto al detalle',{exact:true}).click();
  await comparable.getByText('Sueldo fijo por hora',{exact:false}).first().scrollIntoViewIfNeeded();
  await comparable.getByText(/213 días/).waitFor();

@@ -50,36 +50,71 @@ export function Editor({title, onClose, footer, children, scrollKey}:{title:stri
     const dialog=ref.current;
     if(!dialog)return;
     const viewport=window.visualViewport;
-    const fit=()=>{
+    const touch=window.matchMedia("(pointer: coarse)");
+    let frame=0,revealFrame=0;
+    let restHeight=0,lastWidth=0,lastGeometry="";
+    function activeField(){
+      const field=document.activeElement;
+      return field instanceof HTMLElement&&bodyRef.current?.contains(field)&&
+        field.matches("textarea,input:not([type=checkbox],[type=radio],[type=range],[type=button],[type=submit],[type=hidden])")?field:null;
+    }
+    function reveal(){
+      const body=bodyRef.current,field=activeField();
+      if(!body||!field)return;
+      const frame=body.getBoundingClientRect(),caret=field.getBoundingClientRect();
+      // Keep scroll correction inside the modal, rather than scrolling the underlying page.
+      if(caret.bottom>frame.bottom-12) body.scrollTop+=caret.bottom-frame.bottom+12;
+      else if(caret.top<frame.top+12) body.scrollTop-=frame.top+12-caret.top;
+    }
+    function fit(){
+      frame=0;
       const layoutHeight=document.documentElement.clientHeight||window.innerHeight;
-      // Use the area above the keyboard, but don't resize the editor during pinch zoom.
       const visible=viewport&&Math.abs(viewport.scale-1)<0.01?viewport:null;
-      const top=visible?.offsetTop??0;
-      const height=visible?.height??layoutHeight;
-      dialog.style.setProperty("--offer-height",`${height}px`);
-      dialog.style.setProperty("--offer-top",`${top}px`);
-      dialog.style.setProperty("--offer-keyboard",`${Math.max(0,layoutHeight-height-top)}px`);
-    };
+      const height=Math.round(visible?.height??layoutHeight);
+      const top=Math.max(0,Math.round(visible?.offsetTop??0));
+      const width=document.documentElement.clientWidth;
+      if(width!==lastWidth){restHeight=height;lastWidth=width;}
+      const field=activeField();
+      if(!field)restHeight=Math.max(restHeight,height);
+      const keyboard=touch.matches&&height+110<Math.max(restHeight,layoutHeight);
+      const geometry=`${height}:${top}:${layoutHeight}:${keyboard}`;
+      if(geometry!==lastGeometry){
+        lastGeometry=geometry;
+        dialog!.style.setProperty("--offer-height",`${height}px`);
+        dialog!.style.setProperty("--offer-top",`${top}px`);
+        dialog!.style.setProperty("--offer-keyboard",`${Math.max(0,layoutHeight-height-top)}px`);
+        dialog!.dataset.typing=keyboard?"true":"false";
+      }
+      if(keyboard&&field){
+        if(revealFrame)cancelAnimationFrame(revealFrame);
+        revealFrame=requestAnimationFrame(reveal);
+      }
+    }
+    const queueFit=()=>{if(!frame)frame=requestAnimationFrame(fit);};
     fit();
-    viewport?.addEventListener("resize",fit);
-    viewport?.addEventListener("scroll",fit);
-    window.addEventListener("resize",fit);
+    viewport?.addEventListener("resize",queueFit);
+    viewport?.addEventListener("scroll",queueFit);
+    window.addEventListener("resize",queueFit);
+    dialog.addEventListener("focusin",queueFit);
     const oldOverflow=document.body.style.overflow;
     const rootOverflow=document.documentElement.style.overflow;
     document.documentElement.style.overflow="hidden";
     document.body.style.overflow="hidden";
     dialog.showModal();
     return ()=>{
+      cancelAnimationFrame(frame);
+      cancelAnimationFrame(revealFrame);
       document.body.style.overflow=oldOverflow;
       document.documentElement.style.overflow=rootOverflow;
-      viewport?.removeEventListener("resize",fit);
-      viewport?.removeEventListener("scroll",fit);
-      window.removeEventListener("resize",fit);
+      viewport?.removeEventListener("resize",queueFit);
+      viewport?.removeEventListener("scroll",queueFit);
+      window.removeEventListener("resize",queueFit);
+      dialog.removeEventListener("focusin",queueFit);
       if(dialog.open)dialog.close();
     };
   },[]);
   return <dialog ref={ref} aria-labelledby={headingId} onCancel={event=>{event.preventDefault();onClose();}}
-    className="fixed m-0 inset-x-[var(--offer-gutter-x)] top-[calc(var(--offer-top,0px)+var(--offer-gutter-y))] bottom-auto h-[calc(var(--offer-height,100dvh)-2*var(--offer-gutter-y))] w-auto max-h-none max-w-none overflow-hidden rounded-2xl border border-border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/60 [--offer-gutter-x:max(0.75rem,env(safe-area-inset-left),env(safe-area-inset-right))] [--offer-gutter-y:max(clamp(0.75rem,4dvh,2rem),env(safe-area-inset-top),env(safe-area-inset-bottom))] sm:pointer-fine:inset-x-0 sm:pointer-fine:top-0 sm:pointer-fine:bottom-[var(--offer-keyboard,0px)] sm:pointer-fine:m-auto sm:pointer-fine:h-[min(42rem,86dvh,calc(var(--offer-height,100dvh)_-_16px))] sm:pointer-fine:w-[calc(100%-2rem)] sm:pointer-fine:max-w-2xl">
+    className="fixed m-0 inset-x-[var(--offer-gutter-x)] top-[calc(var(--offer-top,0px)+var(--offer-gutter-y))] bottom-auto h-[calc(var(--offer-height,100dvh)-2*var(--offer-gutter-y))] w-auto max-h-none max-w-none overflow-hidden rounded-2xl border border-border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/60 [--offer-gutter-x:max(0.75rem,env(safe-area-inset-left),env(safe-area-inset-right))] [--offer-gutter-y:max(clamp(0.75rem,4dvh,2rem),env(safe-area-inset-top),env(safe-area-inset-bottom))] data-[typing=true]:[--offer-gutter-y:0.5rem] sm:pointer-fine:inset-x-0 sm:pointer-fine:top-0 sm:pointer-fine:bottom-[var(--offer-keyboard,0px)] sm:pointer-fine:m-auto sm:pointer-fine:h-[min(42rem,86dvh,calc(var(--offer-height,100dvh)_-_16px))] sm:pointer-fine:w-[calc(100%-2rem)] sm:pointer-fine:max-w-2xl">
     <div className="flex h-full min-w-0 flex-col">
       <header className={`flex shrink-0 items-center gap-2 border-b border-border bg-card py-1.5 ${gutter}`}>
         <h2 id={headingId} className="min-w-0 flex-1 line-clamp-2 break-words text-base font-black leading-5">{title}</h2>

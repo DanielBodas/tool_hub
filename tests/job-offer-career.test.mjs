@@ -7,9 +7,10 @@ test("career outcomes have comparable anchors and never turn transversal coordin
   const {concepts}=createDecisionPreset();
   const get=id=>concepts.find(c=>c.id===id);
   assert.deepEqual(careerLevels(get("c_team_direct")).map(x=>[x.score,x.direct]),[[0,false],[3,false],[5,true],[8,true],[10,true]]);
-  assert.deepEqual(careerLevels(get("c_growth")).map(x=>x.score),[0,3,6,8,10]);
-  assert.equal(careerLevels({...get("c_growth"),name:"Otro concepto"}),undefined);
-  assert.equal(careerLevels({...get("c_growth"),scoreMode:"both"}),undefined);
+  assert.deepEqual(careerLevels(get("c_career_alignment")).map(x=>x.score),[0,3,6,8,10]);
+  assert.deepEqual(careerLevels(get("c_training")).map(x=>x.score),[0,5,6,8,10]);
+  assert.equal(careerLevels({...get("c_career_alignment"),name:"Otro concepto"}),undefined);
+  assert.equal(careerLevels({...get("c_career_alignment"),scoreMode:"both"}),undefined);
 });
 
 test("a saved transversal choice is distinct from an old numeric opinion",()=>{

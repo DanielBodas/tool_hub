@@ -1,4 +1,5 @@
-import type {Concept,JobOffer} from "./types";
+import type {Concept,JobOffer} from "./types.ts";
+import {ALIGNMENT_ID,ALIGNMENT_NAME,TRAINING_ID,TRAINING_NAME} from "./developmentRubric.ts";
 
 export type CareerLevel={score:number; label:string; evidence:string; direct?:boolean};
 const RUBRICS:Record<string,{name:string; levels:readonly CareerLevel[]}>={
@@ -14,6 +15,20 @@ const RUBRICS:Record<string,{name:string; levels:readonly CareerLevel[]}>={
     {score:5,label:"Priorizas en un ámbito acotado",evidence:"Puedes ordenar el trabajo y negociar entregas, con estrategia definida."},
     {score:8,label:"Decides hoja de ruta y métricas",evidence:"Tienes un área de producto y respondes de sus resultados."},
     {score:10,label:"Mandato sobre estrategia y recursos",evidence:"Decides inversiones, recursos y prioridades entre equipos y respondes del impacto."},
+  ]},
+  [ALIGNMENT_ID]:{name:ALIGNMENT_NAME,levels:[
+    {score:0,label:"No me acerca a ninguno",evidence:"No hay una vía clara hacia jefatura de equipo ni hacia trabajo digital."},
+    {score:3,label:"Posibilidad sin concretar",evidence:"Hay intención o exposición, pero sin responsabilidades ni plan claro."},
+    {score:6,label:"Una de las dos vías es real",evidence:"Hay una oportunidad concreta para liderar un equipo o trabajar en digital."},
+    {score:8,label:"Una vía real y un plan para la otra",evidence:"Una está en el puesto y la otra tiene pasos, apoyo o un horizonte concreto."},
+    {score:10,label:"Liderazgo y digital desde el puesto",evidence:"Lideras personas y tienes responsabilidad real en datos, IA, automatización o producto digital."},
+  ]},
+  [TRAINING_ID]:{name:TRAINING_NAME,levels:[
+    {score:0,label:"No ofrecen formación",evidence:"La empresa confirma que no dispone de medios. Si no lo sabes, deja pendiente."},
+    {score:5,label:"Formación interna",evidence:"Hay cursos, mentoría o una academia interna a la que podrás acceder."},
+    {score:6,label:"Formación externa",evidence:"Hay acceso a cursos o certificaciones externas con apoyo de la empresa, aunque no indiquen presupuesto."},
+    {score:8,label:"Formación interna y externa",evidence:"Puedes aprovechar ambos tipos de formación."},
+    {score:10,label:"Formación con tiempo reservado",evidence:"Hay formación útil y tiempo de jornada reservado o un plan de desarrollo que se lleva a cabo."},
   ]},
   c_growth:{name:"Trayectoria hacia producto, IA o datos",levels:[
     {score:0,label:"No desarrolla la capacidad objetivo",evidence:"El trabajo no da acceso real a producto técnico, automatización, datos o IA."},

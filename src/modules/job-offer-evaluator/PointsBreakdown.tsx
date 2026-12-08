@@ -1,4 +1,5 @@
 "use client";
+import {isTrainingAccess} from "./developmentRubric";
 import {TEAM_CLIMATE,climateObservation} from "./teamClimate";
 import type { Concept, EvaluationResult, JobOffer } from "./types";
 import { objectiveValue,personalOpinion,type FuelSettings } from "./initialData";
@@ -79,6 +80,7 @@ export function PointsBreakdown({result,offer,concepts,fuel,mealSaving,formatVal
               {c.scoreMode==="both"?" · ":""}
               {c.scoreMode && c.scoreMode!=="objective"?careerLevel?.label??(c.id===TEAM_CLIMATE?(personal==null?"Valoración pendiente":`${climateObservation(offer.isCurrent)}: ${pointsText(personal)}/10`):`Opinión: ${pointsText(personal??null)}/10`):""}
             </p>
+            {isTrainingAccess(c)&&typeof offer.values[c.id]==="number"&&<p className="text-xs text-muted-foreground">Presupuesto: {formatCurrency(Number(offer.values[c.id]))}/año</p>}
             {isMonetaryBonus(c)&&typeof offer.annualBonusPercent==="number"&&<p className="text-xs text-muted-foreground">{pointsText(offer.annualBonusPercent)} % del bruto fijo</p>}
             <p className="text-muted-foreground">{item.maxPoints===0?"No cuenta en la nota":item.score10===null
               ?item.isExtra?"Sin dato · no penaliza":"Pendiente"

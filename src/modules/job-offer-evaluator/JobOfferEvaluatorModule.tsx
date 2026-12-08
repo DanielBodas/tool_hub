@@ -5,6 +5,7 @@ import { LoadingScreen } from "@/components/LoadingScreen";
 import { Meter, NumberStepper, SegmentStrip, YesNo, groupTone } from "./VisualControls";
 import { OfferDetailSummary } from "./OfferDetailSummary";
 import {isWorkHoursPerDay,workCalendar} from "./workCalendar";
+import {ALIGNMENT_ID,TRAINING_ID,isTrainingAccess} from "./developmentRubric";
 import {TEAM_CLIMATE,climateAnchors,climateObservation} from "./teamClimate";
 import { OfferDecisionGates } from "./DecisionComparisonCards";
 import { OfferComparison } from "./OfferComparison";
@@ -433,6 +434,9 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
     const percent=offerBonusPercent===""?null:readAmount(Number(offerBonusPercent));
     if(bonusConcept&&offerBonusMode==="percent"&&offerBonusPercent!==""&&percent===null){
       offerValidationError("Introduce un porcentaje válido o deja el campo en blanco.","Bonus (% del bruto fijo)");return;
+    }
+    if(concepts.some(isTrainingAccess)&&offerValues[TRAINING_ID]!==undefined&&readAmount(offerValues[TRAINING_ID],1e6)===null){
+      offerValidationError("Introduce un presupuesto anual válido o deja el campo en blanco.","Presupuesto anual de formación");return;
     }
     if(!validateBenefitValues(offerValues)){
       const invalid=Object.entries(benefitNumbers).find(([key,{max}])=>offerValues[key]!==undefined&&
@@ -1077,7 +1081,11 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
                         }}/>
                       </label>)}
                     {drivesCar&&renderRouteFields(!routeTitle)}
-                    {climate&&<p className="text-xs text-muted-foreground">{offerIsCurrent?"Piensa en cómo se trata y colabora tu equipo cuando hay presión.":"Puntúa según lo que hayas visto o te hayan contado. Sin señales suficientes, déjalo pendiente."}</p>}
+                    {c.id===ALIGNMENT_ID&&<div className="flex flex-wrap gap-1 text-[11px] font-semibold">
+                      <span className="rounded-md bg-primary/10 px-2 py-1 text-primary">Liderar un equipo</span>
+                      <span className="rounded-md bg-primary/10 px-2 py-1 text-primary">Digital · Datos, IA y automatización</span>
+                    </div>}
+                    {climate&&<p className="text-xs text-muted-foreground">{offerIsCurrent?"Piensa si disfrutas trabajando con el equipo: confianza, cercanía y ayuda mutua.":"Puntúa según lo que hayas visto o te hayan contado. Sin señales suficientes, déjalo pendiente."}</p>}
                     {(c.id==="c_commute"?draftRemote<5:!!c.scoreMode&&c.scoreMode!=="objective")&&<>
                       {roleLevels?<CareerEvidenceField name={c.name} levels={roleLevels} value={offerPersonalScores[c.id]} confirmed={careerEvidenceKnown} onChange={level=>{
                         setOfferPersonalScores(previous=>{const next={...previous};if(!level)delete next[c.id];else next[c.id]=level.score;return next;});
@@ -1091,9 +1099,19 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
                         anchors={climate?climateAnchors:undefined} value={offerPersonalScores[c.id]} onChange={value=>setOfferPersonalScores(previous=>{const next={...previous};if(value===undefined)delete next[c.id];else next[c.id]=value;return next;})}/>}
                       {c.id==="c_commute"&&c.scoreMode!=="both"&&c.scoreMode!=="personal"&&<p className="text-xs text-muted-foreground">La valoración se guarda. Para que cuente, elige «Ambos» en la configuración del trayecto.</p>}
                     </>}
+                    {isTrainingAccess(c)&&<label className="block min-w-0 space-y-1 text-xs font-bold">
+                      Presupuesto anual de formación <span className="font-normal text-muted-foreground">(opcional)</span>
+                      <input aria-label="Presupuesto anual de formación" className={inputStyle} type="number" min={0} max={1e6} step="any" inputMode="decimal" placeholder="€ al año, si lo sabes"
+                        value={typeof measured==="number"?measured:""} onChange={e=>{
+                          const amount=e.currentTarget.value===""?undefined:e.currentTarget.valueAsNumber;
+                          setOfferValues(previous=>{const next={...previous};if(amount===undefined)delete next[c.id];else next[c.id]=amount;return next;});
+                          setOfferError("");setInvalidOfferField("");
+                        }}/>
+                    </label>}
+                    {c.id===ALIGNMENT_ID&&offerConceptNotes.c_growth&&!offerConceptNotes[c.id]&&<p className="text-xs text-muted-foreground">Comentario anterior: {offerConceptNotes.c_growth}</p>}
                     <Fold label={c.description&&!roleLevels?"Guía y comentario":"Comentario"} meta={offerConceptNotes[c.id]?"Añadido":undefined} quiet bare icon={MessageSquare}>
                       {c.description&&!roleLevels&&<p className="mb-2 text-xs text-muted-foreground">{c.description}</p>}
-                      {climate&&!offerIsCurrent&&<p className="mb-2 text-xs text-muted-foreground">En entrevista: «¿Qué pasó la última vez que el equipo no llegó a un plazo?»</p>}
+                      {climate&&!offerIsCurrent&&<p className="mb-2 text-xs text-muted-foreground">En entrevista: «¿Cómo se ayuda el equipo cuando alguien se atasca?»</p>}
                       <label className="block space-y-1"><span className="sr-only">Comentario</span>
                       <input className={inputStyle} placeholder={climate?"¿En qué te basas?":undefined} value={offerConceptNotes[c.id]??""} onChange={e=>setOfferConceptNotes(old=>({...old,[c.id]:e.target.value}))}/>
                       </label>

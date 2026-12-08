@@ -1,5 +1,6 @@
 import {mealFields,equityFields,validateBenefitValues} from "./offerBenefits.ts";
 import {confirmedOfficeDaysPerWeek,readAmount} from "./decisionMetrics.ts";
+import {ALIGNMENT_ID,TRAINING_ID,alignmentConcept,trainingConcept,isTrainingAccess} from "./developmentRubric.ts";
 import {teamClimateConcept} from "./teamClimate.ts";
 import type {Concept,ConceptGroup,JobOffer} from "./types";
 
@@ -53,8 +54,8 @@ export function createDecisionPreset(referenceFixed?:number):{groups:ConceptGrou
     },
     opinion("c_team_direct",ROLE,"Equipo a cargo",4,"0: coordinación · 5: gestión directa parcial · 8: equipo propio · 10: estructuras y desarrollas el equipo."),
     opinion("c_role_autonomy",ROLE,"Autonomía y alcance",3,"0: ejecutas prioridades ajenas · 5: priorizas en tu área · 8: decides hoja de ruta y métricas · 10: decides estrategia y recursos."),
-    opinion("c_growth",ROLE,"Trayectoria hacia producto, IA o datos",3,"0: no te acerca · 3: solo contacto · 6: piloto con usuarios · 8: producción con métricas · 10: escalas con resultados."),
-    {id:"c_training",groupId:ROLE,name:"Presupuesto de formación",description:"Dato de contexto. La nota valora las oportunidades reales de aprender, no el presupuesto anunciado.",unit:"EUR_YEAR",type:"weighted_score",weight:0,isPositive:true,scoreMode:"objective"},
+    alignmentConcept(ROLE),
+    trainingConcept(ROLE),
     opinion("c_line_manager",ENVIRONMENT,"Responsable directo",3,"0: hay señales claras de falta de apoyo · 5: expectativas y trato razonables · 10: ejemplos de apoyo, confianza y criterio."),
     teamClimateConcept(ENVIRONMENT),
     opinion("c_workload",ENVIRONMENT,"Carga sostenible",2,"0: urgencias u horas extra habituales · 5: picos acotados · 10: ritmo sostenible y desconexión que se respeta."),
@@ -67,13 +68,13 @@ export function createDecisionDemoOffers():JobOffer[] {
   return [
     {id:"decision-demo-current",title:"Puesto actual (ejemplo)",company:"Empresa A · ficticia",location:"Madrid",isCurrent:true,status:"current",
       workModality:"hibrido",officeDaysPerWeek:2,annualWorkHours:1720,annualWorkDays:220,commuteMinutesRoundTrip:48,commuteKmOneWay:15,
-      values:{c_salary_base:60000,c_bonus_annual:2400,c_vacation:26,c_health:true,c_pension:1800,c_meal_vouchers:80,c_training:900,c_telework:3,c_direct_reports_confirmed:false},
-      personalScores:{c_commute:8,c_schedule_flex:9,c_team_direct:0,c_role_autonomy:7,c_growth:5,c_line_manager:9,c_team_climate:8,c_workload:8,c_role_stability:8},
+      values:{c_salary_base:60000,c_bonus_annual:2400,c_vacation:26,c_health:true,c_pension:1800,c_meal_vouchers:80,c_training:900,career_evidence_c_training:8,career_evidence_c_career_alignment:6,c_telework:3,c_direct_reports_confirmed:false},
+      personalScores:{c_commute:8,c_schedule_flex:9,c_team_direct:0,c_role_autonomy:7,[ALIGNMENT_ID]:6,[TRAINING_ID]:8,c_line_manager:9,c_team_climate:8,c_workload:8,c_role_stability:8},
     },
     {id:"decision-demo-offer",title:"Nueva oferta (ejemplo)",company:"Empresa B · ficticia",location:"Madrid",isCurrent:false,status:"received",
       workModality:"hibrido",officeDaysPerWeek:3,annualWorkHours:1800,annualWorkDays:224,commuteMinutesRoundTrip:104,commuteKmOneWay:19,annualBonusPercent:10,
-      values:{c_salary_base:78000,c_vacation:23,c_health:false,c_pension:0,c_meal_vouchers:110,c_sign_on:2500,c_training:1200,c_telework:2,c_direct_reports_confirmed:true},
-      personalScores:{c_commute:4,c_schedule_flex:5,c_team_direct:10,c_role_autonomy:8,c_growth:9,c_line_manager:6,c_team_climate:6,c_workload:5,c_role_stability:7},
+      values:{c_salary_base:78000,c_vacation:23,c_health:false,c_pension:0,c_meal_vouchers:110,c_sign_on:2500,c_training:1200,career_evidence_c_training:6,career_evidence_c_career_alignment:10,c_telework:2,c_direct_reports_confirmed:true},
+      personalScores:{c_commute:4,c_schedule_flex:5,c_team_direct:10,c_role_autonomy:8,[ALIGNMENT_ID]:10,[TRAINING_ID]:6,c_line_manager:6,c_team_climate:6,c_workload:5,c_role_stability:7},
     },
   ];
 }
@@ -115,6 +116,10 @@ export function copyOffersForDecisionPreset(offers:readonly JobOffer[],previousC
     for(const to of concepts){
       const before=previous.get(to.id);
       if(!before)continue;
+      if(to.id===TRAINING_ID&&(isTrainingAccess(before)||(objectiveCompatible(before)&&(before.unit==="EUR_YEAR"||before.unit==="EUR_MONTH")))){
+        const annualBudget=readAmount(offer.values?.[TRAINING_ID]);
+        if(annualBudget!==null)values[TRAINING_ID]=annualBudget*(before.unit==="EUR_MONTH"?12:1);
+      }
       const sameRubric=before.name===to.name&&before.description===to.description&&before.unit===to.unit&&
         before.scoreMode===to.scoreMode&&(before.objectiveSource??"value")===(to.objectiveSource??"value");
       if(to.id!=="c_commute"&&to.id!=="c_telework"&&to.scoreMode!=="personal"){
