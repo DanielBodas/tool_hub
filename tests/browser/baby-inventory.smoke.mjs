@@ -16,7 +16,7 @@ try {
   await page.request.post(origin + "/api/auth/callback/credentials", { form:{ csrfToken, code:process.env.BABY_INVENTORY_TEST_ADMIN_CODE, callbackUrl: origin + "/dashboard", json:"true" } });
   assert.equal((await page.request.get(api)).status(), 200);
   await page.goto(origin + "/dashboard");
-  await expect(page.getByText("Inventario y ofertas de bebé", { exact:true })).toBeVisible();
+  await expect(page.getByRole("heading", { name:"Inventario y ofertas de bebé", exact:true })).toBeVisible();
   await page.goto(path);
   await page.getByRole("button", { name: "Producto", exact:true }).click();
   await page.getByLabel("Marca y modelo").fill("Pañales prueba");
