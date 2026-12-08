@@ -6,32 +6,33 @@ export const compactButton = "inline-flex min-h-11 items-center justify-center r
 export const primaryButton = "inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-3 text-xs font-black text-primary-foreground hover:bg-primary/90 dark:bg-blue-600 dark:hover:bg-blue-700 disabled:opacity-50";
 
 type FoldProps = {
-  label:string; meta?:ReactNode; children:ReactNode; nested?:boolean; inset?:boolean;
+  label:string; meta?:ReactNode; children:ReactNode; nested?:boolean; inset?:boolean; quiet?:boolean;
 } & ({expanded:boolean; onToggle:()=>void; name?:never; defaultOpen?:never}
     | {expanded?:never; onToggle?:never; name?:string; defaultOpen?:boolean});
 
 const foldHeader="flex min-h-12 w-full cursor-pointer list-none items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted/70 marker:hidden [&::-webkit-details-marker]:hidden";
 const foldShell="min-w-0 overflow-hidden border-border";
 
-export function Fold({label,meta,name,children,defaultOpen,nested,inset,expanded,onToggle}:FoldProps){
+export function Fold({label,meta,name,children,defaultOpen,nested,inset,quiet,expanded,onToggle}:FoldProps){
   const panelId=useId();
   const heading=<>
     <span className="min-w-0 flex-1 break-words font-bold text-foreground">{label}</span>
     {meta!=null&&<span className="max-w-[52%] shrink-0 break-words rounded-md bg-muted px-1.5 py-0.5 text-right text-[11px] font-semibold tabular-nums text-muted-foreground">{meta}</span>}
     <ChevronDown aria-hidden="true" size={16} className={`shrink-0 text-muted-foreground motion-safe:transition-transform ${expanded?"rotate-180":""}`}/>
   </>;
-  const body=<div className="relative min-w-0 border-t border-border/70 bg-muted/50 px-1.5 py-2 before:pointer-events-none before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-primary/25 sm:px-3 sm:before:left-2">
-    <div className="min-w-0 sm:pl-2">{children}</div>
+  const body=<div className={quiet?"p-2":"relative min-w-0 border-t border-border/70 bg-muted/50 px-1.5 py-2 before:pointer-events-none before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-primary/25 sm:px-3 sm:before:left-2"}>
+    <div className={quiet?"min-w-0":"min-w-0 sm:pl-2"}>{children}</div>
   </div>;
-  const shell=foldShell+(inset?" rounded-b-xl border-t":" rounded-xl border")+(nested?" bg-background":" bg-card");
+  const header=quiet?"flex min-h-11 w-full cursor-pointer list-none items-center gap-2 px-2 text-left text-xs marker:hidden [&::-webkit-details-marker]:hidden":foldHeader;
+  const shell=quiet?"rounded-lg border border-border/70 bg-muted/25 "+foldShell:foldShell+(inset?" rounded-b-xl border-t":" rounded-xl border")+(nested?" bg-background":" bg-card");
   if(expanded!==undefined) return <div data-expanded={expanded} className={shell+" data-[expanded=true]:border-primary/30"}>
-    <button type="button" className={foldHeader+" aria-expanded:bg-primary/5"} aria-expanded={expanded} aria-controls={panelId} onClick={onToggle}>
+    <button type="button" className={header+" aria-expanded:bg-primary/5"} aria-expanded={expanded} aria-controls={panelId} onClick={onToggle}>
       {heading}
     </button>
     <div id={panelId} hidden={!expanded}>{expanded&&body}</div>
   </div>;
   return <details name={name} open={defaultOpen||undefined} className={shell+" open:border-primary/30 open:[&>summary]:bg-primary/5 open:[&>summary>svg]:rotate-180"}>
-    <summary className={foldHeader}>{heading}</summary>
+    <summary className={header}>{heading}</summary>
     {body}
   </details>;
 }
@@ -39,23 +40,28 @@ export function Fold({label,meta,name,children,defaultOpen,nested,inset,expanded
 export function Editor({title, onClose, footer, children, aligned=false}:{title:string;onClose:()=>void;footer:ReactNode;children:ReactNode;aligned?:boolean}){
   const ref = useRef<HTMLDialogElement>(null);
   const headingId=useId();
+  const gutter="[padding-left:max(0.75rem,env(safe-area-inset-left))] [padding-right:max(0.75rem,env(safe-area-inset-right))] sm:px-5";
   useEffect(()=>{
     const dialog=ref.current;
     if(!dialog)return;
     const viewport=window.visualViewport;
     const fit=()=>{
+      const layoutHeight=document.documentElement.clientHeight||window.innerHeight;
       dialog.style.setProperty("--offer-height",`${viewport?.height??window.innerHeight}px`);
-      dialog.style.setProperty("--offer-keyboard",`${Math.max(0,window.innerHeight-(viewport?.height??window.innerHeight)-(viewport?.offsetTop??0))}px`);
+      dialog.style.setProperty("--offer-keyboard",`${Math.max(0,layoutHeight-(viewport?.height??layoutHeight)-(viewport?.offsetTop??0))}px`);
     };
     fit();
     viewport?.addEventListener("resize",fit);
     viewport?.addEventListener("scroll",fit);
     window.addEventListener("resize",fit);
     const oldOverflow=document.body.style.overflow;
+    const rootOverflow=document.documentElement.style.overflow;
+    document.documentElement.style.overflow="hidden";
     document.body.style.overflow="hidden";
     dialog.showModal();
     return ()=>{
       document.body.style.overflow=oldOverflow;
+      document.documentElement.style.overflow=rootOverflow;
       viewport?.removeEventListener("resize",fit);
       viewport?.removeEventListener("scroll",fit);
       window.removeEventListener("resize",fit);
@@ -63,16 +69,16 @@ export function Editor({title, onClose, footer, children, aligned=false}:{title:
     };
   },[]);
   return <dialog ref={ref} aria-labelledby={headingId} onCancel={event=>{event.preventDefault();onClose();}}
-    className="m-0 inset-auto bottom-[var(--offer-keyboard,0px)] w-full max-w-none max-h-none overflow-hidden rounded-t-2xl border border-border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/60 sm:left-0 sm:right-0 sm:top-0 sm:m-auto sm:max-w-2xl sm:rounded-2xl">
+    className="fixed m-0 inset-auto inset-x-0 bottom-[var(--offer-keyboard,0px)] w-full max-w-none max-h-none overflow-hidden rounded-t-2xl border border-border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/60 sm:left-0 sm:right-0 sm:top-0 sm:m-auto sm:max-w-2xl sm:rounded-2xl">
     <div className={`flex min-w-0 flex-col ${aligned?"h-[min(42rem,calc(var(--offer-height,100dvh)_-_18px))] sm:h-[min(42rem,90dvh,calc(var(--offer-height,100dvh)_-_2px))]":"max-h-[calc(var(--offer-height,100dvh)_-_2px)] sm:max-h-[min(90dvh,calc(var(--offer-height,100dvh)_-_2px))]"}`}>
-      <header className="flex shrink-0 items-center gap-2 border-b border-border bg-card px-3 py-2 sm:px-5">
-        <h2 id={headingId} className="min-w-0 flex-1 break-words text-base font-black">{title}</h2>
-        <button type="button" aria-label="Cerrar editor" onClick={onClose} className={compactButton}><X aria-hidden="true" size={17}/></button>
+      <header className={`flex shrink-0 items-center gap-2 border-b border-border bg-card py-1.5 ${gutter}`}>
+        <h2 id={headingId} className="min-w-0 flex-1 break-words text-base font-black leading-snug">{title}</h2>
+        <button type="button" aria-label="Cerrar editor" onClick={onClose} className={compactButton+" w-11 shrink-0 px-0"}><X aria-hidden="true" size={17}/></button>
       </header>
-      <div className={`min-h-0 overflow-y-auto overscroll-contain space-y-3 px-3 py-3 text-sm sm:px-5 [&_input:not([type=checkbox]):not([type=range]):not([type=radio])]:min-h-11 [&_input:not([type=checkbox]):not([type=range]):not([type=radio])]:text-base [&_select]:min-h-11 [&_select]:text-base [&_textarea]:text-base ${aligned?"flex-1":""}`}>
+      <div className={`min-h-0 overflow-y-auto overscroll-contain space-y-3 py-2.5 text-sm ${gutter} [&_input:not([type=checkbox]):not([type=range]):not([type=radio])]:min-h-11 [&_input:not([type=checkbox]):not([type=range]):not([type=radio])]:text-base [&_select]:min-h-11 [&_select]:text-base [&_textarea]:text-base max-sm:[&_input[type=number]::-webkit-inner-spin-button]:appearance-none max-sm:[&_input[type=number]::-webkit-outer-spin-button]:appearance-none ${aligned?"flex-1":""}`}>
         {children}
       </div>
-      <footer className={`shrink-0 gap-2 border-t border-border bg-card px-3 pt-2 pb-[max(0.65rem,env(safe-area-inset-bottom))] sm:px-5 ${aligned?"grid grid-cols-2 sm:grid-cols-[repeat(2,10rem)] sm:justify-end":"flex sm:justify-end"}`}>
+      <footer className={`shrink-0 gap-2 border-t border-border bg-card pt-2 pb-[max(0.65rem,env(safe-area-inset-bottom))] ${gutter} ${aligned?"grid grid-cols-2 sm:grid-cols-[repeat(2,10rem)] sm:justify-end":"flex sm:justify-end"}`}>
         {footer}
       </footer>
     </div>

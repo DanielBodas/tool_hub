@@ -7,3 +7,5 @@ Use a **new disposable database**. The browser test creates, changes and deletes
 3. Set `JOB_OFFER_EVALUATOR_TEST_PIN` to that same test PIN and run `node tests/browser/job-offers.smoke.mjs`.
 
 The smoke test checks loading failure, empty state, creating and editing an offer and a criterion, conflict between two tabs, restoring the local draft after a failed save, deletion, and keyboard interaction with group weights. Run model and scoring regressions with `node --test tests/*.test.mjs`.
+
+For the iPhone profile using WebKit, install it with `npx playwright install webkit`, then prefix the test command with `JOB_OFFER_EVALUATOR_TEST_BROWSER=webkit`. Use a fresh test database for each run.

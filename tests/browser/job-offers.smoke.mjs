@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
-import {chromium,request} from '@playwright/test';
+import {chromium,webkit,devices,request} from '@playwright/test';
 // Run against a local build with an empty disposable workspace, never against deployed data.
 const pinCode=process.env.JOB_OFFER_EVALUATOR_TEST_PIN;
 assert.ok(pinCode,"Set JOB_OFFER_EVALUATOR_TEST_PIN to the PIN of the disposable test server");
 const origin='http://127.0.0.1:4300',url='/tools/job-offer-evaluator',api='/api/job-offer-evaluator';
-const browser=await chromium.launch({executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,headless:true});
-const context=await browser.newContext({baseURL:origin,viewport:{width:320,height:680},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+const safari=process.env.JOB_OFFER_EVALUATOR_TEST_BROWSER==="webkit";
+const browser=await (safari?webkit:chromium).launch({
+  executablePath:safari?undefined:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,headless:true
+});
+const context=await browser.newContext({
+  ...(safari?devices["iPhone 14"]:{}),baseURL:origin,viewport:{width:320,height:680},isMobile:true,hasTouch:true,deviceScaleFactor:1
+});
 context.setDefaultTimeout(7500);
 try{
  const anon=await request.newContext({baseURL:origin});
@@ -45,6 +50,15 @@ try{
  await create(title,'Empresa Norte');
  await create('Oferta Sur','Empresa Sur');
  await nav('Comparar').click();await p.getByRole('region',{name:'Puestos comparados'}).getByText('Oferta Sur',{exact:true}).waitFor();await checkOverflow();
+ assert.doesNotMatch(await p.locator('meta[name=viewport]').getAttribute('content'), /user-scalable=no|maximum-scale=1/);
+ const comparable=p.getByRole('region',{name:'Resumen de la comparativa'});
+ await comparable.getByRole('button',{name:'Ver también jornada y costes'}).click();
+ await comparable.getByText('Valor económico estimado',{exact:false}).first().scrollIntoViewIfNeeded();
+ const anchored=p.getByRole('navigation',{name:'Vistas de la comparativa'});
+ await anchored.getByRole('button',{name:/Elegir otro puesto en lugar de Oferta Sur/}).waitFor();
+ const strip=await anchored.boundingBox(), masthead=await p.locator('header').first().boundingBox();
+ assert.ok(strip.y>=masthead.y+masthead.height-2,'Sticky comparison must not overlap the app header');
+ await checkOverflow();
  await p.getByRole('button',{name:'Puntuación',exact:true}).click();await p.getByText('Puntos por grupo').waitFor();
  await nav('Configuración').click();
  await p.getByRole('button',{name:'Grupo',exact:false}).filter({hasText:'+ Grupo'}).click();

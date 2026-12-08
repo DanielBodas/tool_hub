@@ -1,5 +1,5 @@
 "use client";
-import {useState} from "react";
+import {useEffect,useRef,useState} from "react";
 import {ArrowLeftRight, BriefcaseBusiness, ChevronDown, ChevronRight, ChevronUp, Gauge, List, Wallet} from "lucide-react";
 import {Editor, compactButton, primaryButton} from "./OfferLayout";
 import {ScoreLabel, pointsText} from "./PointsBreakdown";
@@ -22,15 +22,15 @@ function ComparisonRows({rows,names}:{rows:Row[];names:[string,string]}){
   return <dl className="divide-y divide-border/70">
     {rows.map(({label,a,b,format,delta,hint})=>{
       const difference=a!==null&&b!==null?b-a:null;
-      return <div key={label} className="px-2.5 py-1.5 sm:px-3 sm:py-2">
+      return <div key={label} className="px-2.5 py-2 sm:px-3">
         <dt className="text-xs font-bold">
           {label}{hint&&<span className="ml-1 font-normal text-muted-foreground">{hint}</span>}
         </dt>
-        <dd className="mt-0.5 grid grid-cols-2 gap-2 text-sm font-bold tabular-nums">
+        <dd className="mt-1 grid grid-cols-2 gap-2 text-sm font-bold tabular-nums">
           {[a,b].map((value,i)=><div key={i} className={`min-w-0 break-words ${i?"border-l border-border/70 pl-2":""}`}>
             <span className="sr-only">{names[i]}: </span>
-            {value===null?<span className="font-normal text-muted-foreground">Sin dato</span>:format(value)}
-            {i===1&&difference!==null&&Math.abs(difference)>1e-8&&delta&&<span className="ml-1.5 inline-block rounded bg-primary/10 px-1 py-0.5 align-middle text-[11px] text-primary">
+            {value===null?<span className="block font-normal text-muted-foreground">Sin dato</span>:<span className="block sm:inline">{format(value)}</span>}
+            {i===1&&difference!==null&&Math.abs(difference)>1e-8&&delta&&<span className="mt-0.5 inline-flex max-w-full whitespace-nowrap rounded bg-primary/10 px-1 py-0.5 text-[11px] leading-tight text-primary sm:ml-1.5 sm:mt-0 sm:align-middle">
               <span className="sr-only">Diferencia respecto a {names[0]}: </span>{signed(difference,delta)}
             </span>}
           </div>)}
@@ -49,6 +49,20 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
   const [groupId,setGroupId]=useState("");
   const [showMore,setShowMore]=useState(false);
   const [picker,setPicker]=useState<0|1|null>(null);
+  const marker=useRef<HTMLSpanElement>(null);
+  const [condensed,setCondensed]=useState(false);
+  const hasTwo=offers.length>=2;
+  useEffect(()=>{
+    if(!hasTwo||!marker.current)return;
+    const top=()=>document.querySelector("header")?.getBoundingClientRect().bottom??36;
+    const sync=()=>{
+      if(marker.current)setCondensed(marker.current.getBoundingClientRect().top<=top()+2&&window.innerWidth<640);
+    };
+    sync();
+    window.addEventListener("scroll",sync,{passive:true});
+    window.addEventListener("resize",sync);
+    return ()=>{window.removeEventListener("scroll",sync);window.removeEventListener("resize",sync);};
+  },[hasTwo]);
   const a=offers.find(o=>o.id===aId)??offers[0];
   const b=offers.find(o=>o.id===bId&&o.id!==a?.id)??offers.find(o=>o.id!==a?.id);
   if(!a||!b)return <section className="space-y-2 rounded-xl border border-border bg-card p-4">
@@ -58,6 +72,7 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
   </section>;
   const sides:[Side,Side]=[{offer:a,result:results.find(r=>r.offerId===a.id)},{offer:b,result:results.find(r=>r.offerId===b.id)}];
   const [rA,rB]=sides.map(s=>s.result);
+  const hasExtras=sides.some(({result})=>!!result?.extraPoints);
   const [dA,dB]=[a,b].map(o=>getDecisionMetrics(o,concepts));
   const [gasA,gasB]=[a,b].map(o=>annualFuelCost(o,fuel)??null);
   const hasBase=templateWeights(concepts,groups).some(g=>g.baseMax>0);
@@ -92,7 +107,7 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
     if(view!==next)window.scrollTo({top:0,behavior:"instant"});
   };
   return <div className="space-y-2">
-    <section aria-label="Puestos comparados" className="space-y-2 rounded-xl border border-border bg-card px-2.5 py-2 sm:p-4">
+    <section aria-label="Puestos comparados" className="space-y-1.5 rounded-xl border border-border bg-card px-2.5 pb-2.5 sm:space-y-2 sm:p-4">
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-black">Comparativa</h2>
         <button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-2 text-xs font-bold text-muted-foreground hover:bg-muted"
@@ -103,15 +118,15 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
           <button type="button" aria-label={`Cambiar ${offer.title}, ${offer.company}`} aria-haspopup="dialog"
             onClick={()=>setPicker(i===0?0:1)} className="flex min-h-11 min-w-0 items-start justify-between gap-1 px-2 py-2 text-left hover:bg-muted">
             <span className="min-w-0">
-              <span className="line-clamp-2 break-words text-sm font-black leading-tight">{offer.title}</span>
+              <span className="line-clamp-2 min-h-[2.5em] break-words text-sm font-black leading-tight">{offer.title}</span>
               <span className="mt-0.5 block truncate text-xs text-muted-foreground">{offer.company}</span>
             </span>
             <ChevronDown aria-hidden="true" size={14} className="mt-0.5 shrink-0 text-muted-foreground"/>
           </button>
-          <div className="mt-auto space-y-0.5 px-2 pb-2">
-            <div className="min-h-11 break-words"><ScoreLabel result={result}/></div>
+          <div className="mt-auto space-y-1 px-2 pb-2">
+            <div className={`break-words leading-tight ${hasExtras?"min-h-12":""}`}><ScoreLabel result={result}/></div>
             <div className="h-1 overflow-hidden rounded-full bg-muted" aria-hidden="true"><div className={`h-full ${i?"bg-primary":"bg-muted-foreground/60"}`} style={{width:`${result?.compositeScore??0}%`}}/></div>
-            <span className="block min-h-4 break-words text-[11px] text-muted-foreground">{result?.missingRequired?`Provisional · ${result.missingRequired} sin dato`:offer.isCurrent?"Puesto actual":" "}</span>
+            <span className="block min-h-4 break-words text-[11px] leading-tight text-muted-foreground">{result?.missingRequired?`Provisional · ${result.missingRequired} sin dato`:offer.isCurrent?"Puesto actual":" "}</span>
           </div>
         </div>)}
       </div>
@@ -121,9 +136,18 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
       </p>
     </section>
 
-    <nav aria-label="Vistas de la comparativa" className="sticky top-[6.25rem] z-20 grid grid-cols-2 gap-1 rounded-full border border-border bg-card p-1 shadow-2xs sm:top-[5.75rem]">
+    <span ref={marker} className="block h-px" aria-hidden="true"/>
+    <nav aria-label="Vistas de la comparativa" className="sticky top-[calc(2.25rem+env(safe-area-inset-top))] z-20 grid grid-cols-2 gap-1 rounded-xl border border-border bg-card p-1 shadow-2xs sm:top-[calc(5.625rem+env(safe-area-inset-top))] sm:rounded-full">
       <button type="button" aria-pressed={view==="summary"} aria-controls="job-compare-summary" className={pill} onClick={()=>switchView("summary")}><Wallet size={15} aria-hidden="true"/> Resumen</button>
       <button type="button" aria-pressed={view==="score"} aria-controls="job-compare-score" className={pill} onClick={()=>switchView("score")}><List size={15} aria-hidden="true"/> Puntuación</button>
+      {condensed&&<div className="col-span-2 grid min-w-0 grid-cols-2 gap-1 border-t border-border/70 pt-1 sm:hidden" aria-label="Puestos seleccionados">
+        {sides.map(({offer},i)=><button type="button" key={offer.id} onClick={()=>setPicker(i===0?0:1)}
+          aria-label={`Elegir otro puesto en lugar de ${offer.title}`} aria-haspopup="dialog"
+          className="flex min-h-11 min-w-0 items-center gap-1 rounded-lg px-1.5 text-left text-xs font-bold hover:bg-muted">
+          <span className={`size-1.5 shrink-0 rounded-full ${i?"bg-primary":"bg-muted-foreground"}`} aria-hidden="true"/>
+          <span className="min-w-0 flex-1 truncate">{shortName(i)}</span><ChevronDown size={12} className="shrink-0 text-muted-foreground" aria-hidden="true"/>
+        </button>)}
+      </div>}
     </nav>
 
     <section id="job-compare-summary" aria-label="Resumen de la comparativa" hidden={view!=="summary"} className="overflow-hidden rounded-xl border border-border bg-card">
@@ -131,7 +155,7 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
         <ComparisonRows rows={showMore?[...overview,...more]:overview} names={names}/>
         {showMore&&(dA.commuteUsesDefaultDays||dB.commuteUsesDefaultDays)&&<p className="px-2.5 py-1 text-[11px] text-muted-foreground">* Trayecto estimado sobre 220 días laborables si falta el calendario.</p>}
         {showMore&&<p className="px-2.5 py-1 text-[11px] text-muted-foreground">Combustible: {fuelSummary(fuel)}. El valor estimado no es el sueldo neto: incluye los beneficios valorados y solo descuenta combustible si se conoce.</p>}
-        <button type="button" aria-expanded={showMore} onClick={()=>{setShowMore(!showMore);if(showMore)window.scrollTo({top:0,behavior:"instant"});}}
+        <button type="button" aria-expanded={showMore} onClick={()=>{setShowMore(!showMore);}}
           className="flex min-h-11 w-full items-center justify-center gap-1 border-t border-border/70 px-2 text-xs font-bold text-primary hover:bg-muted">
           {showMore?"Ver menos datos":"Ver también jornada y costes"}
           {showMore?<ChevronUp aria-hidden="true" size={15}/>:<ChevronDown aria-hidden="true" size={15}/>}
@@ -198,7 +222,7 @@ function ScoreGroups({groups,sides,onOpen}:{groups:ConceptGroup[];sides:[Side,Si
             className="block min-h-11 w-full space-y-1.5 px-2.5 py-2 text-left hover:bg-muted/50 sm:px-3">
             <span className="flex items-center gap-1.5">
               <strong className="min-w-0 flex-1 break-words text-sm">{group.name}</strong>
-              {biggest?.group.id===group.id&&<span className="rounded-md bg-primary/10 px-1 py-0.5 text-[10px] font-bold text-primary">Mayor diferencia</span>}
+              {biggest?.group.id===group.id&&<span className="max-w-[42%] shrink-0 rounded-md bg-primary/10 px-1 py-0.5 text-right text-[11px] leading-tight font-bold text-primary">Mayor diferencia</span>}
               <ChevronRight className="shrink-0 text-muted-foreground" aria-hidden="true" size={16}/>
             </span>
             <span className="grid grid-cols-2 gap-3">

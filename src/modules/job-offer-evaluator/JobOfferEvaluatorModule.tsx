@@ -603,20 +603,20 @@ export function JobOfferEvaluatorModule() {
   const renderRouteFields=(withTitle:boolean)=><div className="space-y-2 rounded-lg border border-border/70 bg-muted/45 px-2.5 py-2">
     {withTitle&&<p className="text-xs font-bold">Ruta al trabajo</p>}
     {draftRemote<5?<div className="grid grid-cols-2 gap-2">
-      <label className="block min-w-0 space-y-1 text-xs font-bold">Distancia de ida
-        <span className="block text-[11px] font-normal text-muted-foreground">km</span>
+      <label className="block min-w-0 space-y-1 text-xs font-bold">Distancia
+        <span className="block text-[11px] font-normal text-muted-foreground">km de ida</span>
         <input aria-label="Distancia de ida (km)" className={inputStyle} type="number" inputMode="decimal" step="any" min={0} placeholder="Ej. 12" value={offerCommuteKm}
           onChange={event=>{setOfferCommuteKm(event.target.value);setOfferError("");}}/>
       </label>
-      <label className="block min-w-0 space-y-1 text-xs font-bold">Tiempo total
-        <span className="block text-[11px] font-normal text-muted-foreground">min/día · ida y vuelta</span>
+      <label className="block min-w-0 space-y-1 text-xs font-bold">Tiempo
+        <span className="block text-[11px] font-normal text-muted-foreground">min ida y vuelta</span>
         <input aria-label="Minutos de ida y vuelta" className={inputStyle} type="number" inputMode="decimal" step="any" min={0} max={1440} placeholder="Ej. 120" value={offerRouteMinutes}
           onChange={event=>{setOfferRouteMinutes(event.target.value);setOfferError("");}}/>
       </label>
     </div>:<p className="text-xs text-muted-foreground">Sin trayecto en un puesto 100 % remoto.</p>}
     <div className="rounded-md bg-primary/5 px-2 py-1.5">
       <p className="text-xs font-bold text-primary">Combustible estimado: {carCostText}</p>
-      {draftRemote<5&&<p className="text-[11px] text-muted-foreground">Solo depende de los km y días de oficina ({fuelSummary(fuel)}). El tiempo se puntúa aparte.</p>}
+      {draftRemote<5&&<p className="text-[11px] text-muted-foreground">Los km calculan el gasto. Los minutos puntúan aparte.</p>}
     </div>
   </div>;
   const routeValue=(c:Concept)=>{
@@ -643,7 +643,7 @@ export function JobOfferEvaluatorModule() {
   }
 
   return (
-    <div className="w-full max-w-6xl mx-auto space-y-3 pb-5 [color-scheme:light_dark] [overflow-wrap:anywhere]">
+    <div className="w-full max-w-6xl mx-auto space-y-2.5 pb-5 [color-scheme:light_dark] [overflow-wrap:anywhere]">
       {statusMessage&&<div className={statusMessage==="Guardado"?"sr-only":"rounded-xl border border-border bg-card px-3 py-2"}>
         <p role="status" className="text-xs font-semibold text-muted-foreground">{statusMessage}</p>
         {(canRetry||conflict)&&<div className="mt-1 flex flex-wrap gap-2">
@@ -658,7 +658,7 @@ export function JobOfferEvaluatorModule() {
         </div>}
       </div>}
 
-      <nav aria-label="Comparador" className="sticky top-9 z-30 grid grid-cols-3 gap-1 rounded-xl border border-border bg-card p-1 shadow-2xs">
+      <nav aria-label="Comparador" className={`z-30 grid grid-cols-3 gap-1 rounded-xl border border-border bg-card p-1 shadow-2xs ${activeTab==="comparison"?"relative sm:sticky sm:top-[calc(2.25rem+env(safe-area-inset-top))]":"sticky top-[calc(2.25rem+env(safe-area-inset-top))]"}`}>
         {([{id:"offers_crud",label:"Mis ofertas",Icon:BriefcaseBusiness},{id:"comparison",label:"Comparar",Icon:ArrowLeftRight},{id:"settings",label:"Configuración",Icon:SlidersHorizontal}] as const).map(({id,label,Icon})=>(
           <button type="button" key={id} onClick={()=>go(id)} aria-current={activeTab===id?"page":undefined} className={`min-h-11 rounded-lg px-1 py-1 text-[11px] sm:text-sm font-bold flex flex-col sm:flex-row gap-0.5 sm:gap-2 items-center justify-center ${activeTab===id?"bg-primary/10 text-primary":"text-muted-foreground hover:bg-muted"}`}>
             <Icon size={15} aria-hidden="true"/>{label}
@@ -691,7 +691,7 @@ export function JobOfferEvaluatorModule() {
                 <div className="min-w-0 flex-1">
                   <h3 className="font-black leading-tight break-words">{offer.title}</h3>
                   <p className="mt-0.5 text-xs text-muted-foreground break-words">{[offer.company,formatModalityText(offer)].filter(Boolean).join(" · ")}</p>
-                  {offer.isCurrent&&<span className="inline-block mt-1 rounded bg-emerald-500/10 px-1.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">Puesto actual</span>}
+                  {offer.isCurrent&&<span className="inline-block mt-1 rounded bg-emerald-500/10 px-1.5 text-[11px] font-bold text-emerald-700 dark:text-emerald-400">Puesto actual</span>}
                 </div>
                 <div className="shrink-0 text-right">
                   <ScoreLabel result={result}/>
@@ -723,10 +723,10 @@ export function JobOfferEvaluatorModule() {
           <div><h2 className="text-sm font-black">Tu plantilla</h2><p className="text-xs text-muted-foreground">Abre un grupo para añadir o editar conceptos.</p></div>
           <button type="button" disabled={mutationsBlocked} onClick={()=>handleOpenGroupModal()} className={primaryButton+" shrink-0"}>+ Grupo</button>
         </div>
-        <button type="button" className={compactButton+" w-full justify-between gap-2"} disabled={mutationsBlocked} onClick={()=>setShowGroupWeights(true)}>
+        <button type="button" className={compactButton+" w-full justify-between! gap-2"} disabled={mutationsBlocked} onClick={()=>setShowGroupWeights(true)}>
           <span className="flex items-center gap-2"><SlidersHorizontal aria-hidden="true" size={16}/> Pesos de grupos</span><span className="text-muted-foreground">Abrir mezclador ›</span>
         </button>
-        <button type="button" className={compactButton+" w-full justify-start gap-2 py-2 text-left"} disabled={mutationsBlocked} onClick={()=>setShowFuelSettings(true)}>
+        <button type="button" className={compactButton+" w-full justify-start! gap-2 py-2 text-left"} disabled={mutationsBlocked} onClick={()=>setShowFuelSettings(true)}>
           <Fuel aria-hidden="true" size={16} className="shrink-0"/>
           <span className="min-w-0 flex-1">Combustible del coche<span className="block font-normal text-muted-foreground">{fuelSummary(fuel)} · común a todas las ofertas</span></span>
           <span className="shrink-0 text-muted-foreground">Editar ›</span>
@@ -817,8 +817,8 @@ export function JobOfferEvaluatorModule() {
                     const title=routeTitle?"Ruta al trabajo":c.name;
                     const unit=conceptUnitText(c);
                     return <section aria-label={title} key={c.id} className="space-y-2 rounded-xl border border-border bg-card p-2 sm:p-3">
-                    <div className="flex flex-wrap items-baseline gap-1.5"><h3 className="min-w-0 break-words font-bold">{title}</h3>{c.optional&&<span className="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">Extra opcional</span>}</div>
-                    {c.description&&<p className="text-xs text-muted-foreground">{c.description}</p>}
+                    <div className="flex flex-wrap items-baseline gap-1.5"><h3 className="min-w-0 break-words font-bold">{title}</h3>{c.optional&&<span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">Extra</span>}</div>
+                    {c.description&&<p className="break-words text-xs leading-relaxed text-muted-foreground">{c.description}</p>}
                     {drivesWork&&workPatternFields}
                     {c.scoreMode!=="personal"&&(source!=="value"?
                       (!drivesCar&&<p className="rounded-lg bg-muted p-2 text-xs">Dato de la ruta: <strong>{formatValue(c,routeValue(c))}</strong></p>):
@@ -838,7 +838,7 @@ export function JobOfferEvaluatorModule() {
                     {drivesCar&&renderRouteFields(!routeTitle)}
                     {c.scoreMode&&c.scoreMode!=="objective"&&<RatingScale label="Mi valoración" accessibleLabel={`Mi valoración de ${c.name}`}
                       value={offerPersonalScores[c.id]} onChange={value=>setOfferPersonalScores(previous=>{const next={...previous};if(value===undefined)delete next[c.id];else next[c.id]=value;return next;})}/>}
-                    <Fold label="Comentario" meta={offerConceptNotes[c.id]?"Añadido":undefined} nested>
+                    <Fold label="Comentario" meta={offerConceptNotes[c.id]?"Añadido":undefined} quiet>
                       <label className="block space-y-1"><span className="sr-only">Comentario</span>
                       <input className={inputStyle} value={offerConceptNotes[c.id]??""} onChange={e=>setOfferConceptNotes(old=>({...old,[c.id]:e.target.value}))}/>
                       </label>
