@@ -27,9 +27,3 @@ export function careerLevels(concept:Concept):readonly CareerLevel[]|undefined {
   const match=Object.hasOwn(RUBRICS,concept.id)?RUBRICS[concept.id]:undefined;
   return concept.scoreMode==="personal"&&concept.unit==="SCORE_10"&&match?.name===concept.name?match.levels:undefined;
 }
-
-export const CAREER_PATHS=[
-  {label:"Aplicar ya",role:"Senior Technical PM / Product Lead industrial B2B",amount:"85–95 mil €",summary:"Prioriza plataforma, automatización o datos aplicados a operaciones. Demuestra decisiones de producto y aporta dos métricas antes/después."},
-  {label:"Salto en 6–12 meses",role:"Senior Product Manager de Data / IA aplicada",amount:"90–100 mil €",summary:"Entrega una solución con usuarios reales, mide adopción, calidad y coste, y deja claras tus decisiones sobre qué lanzar o descartar."},
-  {label:"Objetivo selectivo · 12–24 meses",role:"Senior PM / Product Lead internacional de plataforma o IA",amount:"100–120 mil €",summary:"Acredita impacto sostenido en varios equipos o clientes y dominio de plataforma. Para un puesto de gestión, demuestra además responsabilidad directa sobre personas."},
-] as const;

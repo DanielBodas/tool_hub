@@ -259,6 +259,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
     setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
 
+  const activeGates=Object.keys(gates).length;
   const weights = useMemo(()=>templateWeights(concepts,groups),[concepts,groups]);
   const weightSegments=weights.map(({group,baseMax})=>({name:group.name,value:baseMax}));
   const evaluationResults = useMemo(() => {
@@ -842,30 +843,17 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
         </Fold>
       </Editor>}
 
-      {activeTab==="settings"&&<section aria-label="Configuración de la plantilla" className="space-y-5">
-        <div className="px-1 pt-2"><h2 className="text-xl font-black tracking-tight">Configuración</h2></div>
-        <div className="grid grid-cols-2 gap-2.5">
-          <button type="button" disabled={mutationsBlocked} onClick={()=>setShowGroupWeights(true)} className="grid min-w-0 gap-2 rounded-xl border border-border bg-card p-3 text-left hover:bg-muted/50 disabled:opacity-40">
-            <SlidersHorizontal aria-hidden="true" className="text-primary" size={19}/><span className="text-sm font-bold leading-tight">Pesos de grupos</span><SegmentStrip label="Reparto de la nota base" parts={weightSegments}/>
+      {activeTab==="settings"&&<section aria-label="Configuración de la plantilla" className="space-y-3">
+        <h2 className="px-1 pt-2 text-xl font-black tracking-tight">Configuración</h2>
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" aria-haspopup="dialog" disabled={mutationsBlocked} onClick={()=>setShowGroupWeights(true)} className="grid min-w-0 content-start gap-1.5 rounded-xl border border-border bg-card p-2.5 text-left hover:bg-muted/50 disabled:opacity-40">
+            <span className="flex min-w-0 items-center gap-1.5 text-xs font-bold sm:text-sm"><SlidersHorizontal aria-hidden="true" className="shrink-0 text-primary" size={16}/> Pesos de grupos</span>
+            <SegmentStrip label="Reparto de la nota base" parts={weightSegments}/>
           </button>
-          <button type="button" disabled={mutationsBlocked} onClick={()=>setShowFuelSettings(true)} className="grid min-w-0 gap-2 rounded-xl border border-border bg-card p-3 text-left hover:bg-muted/50 disabled:opacity-40">
-            <Fuel aria-hidden="true" className="text-primary" size={19}/><span className="text-sm font-bold leading-tight">Combustible</span><span className="text-xs text-muted-foreground">{fuelSummary(fuel)}</span>
+          <button type="button" aria-haspopup="dialog" disabled={mutationsBlocked} onClick={()=>setShowDecisionGates(true)} className="grid min-w-0 content-start gap-1.5 rounded-xl border border-border bg-card p-2.5 text-left hover:bg-muted/50 disabled:opacity-40">
+            <span className="flex min-w-0 items-center gap-1.5 text-xs font-bold sm:text-sm"><ClipboardCheck aria-hidden="true" className="shrink-0 text-primary" size={16}/> Imprescindibles</span>
+            <span className="text-[11px] text-muted-foreground">{activeGates===0?"Sin mínimos":activeGates===1?"1 mínimo activo":`${activeGates} mínimos activos`}</span>
           </button>
-        </div>
-        <div className="space-y-2">
-          <button type="button" disabled={mutationsBlocked} className={compactButton+" w-full justify-start gap-2 px-3"} onClick={()=>setShowDecisionGates(true)}>
-            <ClipboardCheck size={16} aria-hidden="true"/> Editar imprescindibles
-          </button>
-          <button type="button" disabled={mutationsBlocked} className={compactButton+" w-full justify-start gap-2 px-3"} onClick={()=>setShowMarketBenchmark(true)}>
-            <ChartNoAxesCombined size={16} aria-hidden="true"/> Baremo salarial y carrera
-          </button>
-          <DecisionProfileControls groups={groups} disabled={mutationsBlocked} onSelect={next=>{
-            const ids=["g_direct","g_flexibility","g_role","g_environment"];
-            if(groups.some(g=>g.weightLocked&&g.weight!==next[ids.indexOf(g.id)])){
-              setStatusMessage("Desbloquea los grupos que cambiarían al aplicar este reparto.");return;
-            }
-            void saveData(offers,concepts,groups.map(g=>({...g,weight:next[ids.indexOf(g.id)]})));
-          }}/>
         </div>
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2 px-1">
@@ -896,7 +884,27 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
             </Fold>;
           })}
         </div>
-        {!sandbox&&<button type="button" className={compactButton} disabled={isSaving||canRetry||conflict} onClick={onExample}>Ver ejemplo con dos puestos</button>}
+        <Fold label="Otros ajustes">
+          <div className="space-y-2">
+            <div className="divide-y divide-border/70 rounded-lg border border-border/70 bg-card">
+              <button type="button" aria-haspopup="dialog" disabled={mutationsBlocked} onClick={()=>setShowMarketBenchmark(true)} className="flex min-h-11 w-full items-center gap-2 px-2.5 py-2 text-left text-xs font-bold disabled:opacity-50">
+                <ChartNoAxesCombined size={15} aria-hidden="true" className="shrink-0 text-primary"/>
+                <span className="min-w-0 flex-1">Baremo salarial</span><ChevronRight size={14} aria-hidden="true" className="shrink-0 text-muted-foreground"/>
+              </button>
+              <button type="button" aria-haspopup="dialog" disabled={mutationsBlocked} onClick={()=>setShowFuelSettings(true)} className="flex min-h-11 w-full items-center gap-2 px-2.5 py-2 text-left text-xs font-bold disabled:opacity-50">
+                <Fuel size={15} aria-hidden="true" className="shrink-0 text-primary"/>
+                <span className="min-w-0 flex-1">Combustible</span><span className="text-right text-[11px] font-normal text-muted-foreground">{fuelSummary(fuel)}</span><ChevronRight size={14} aria-hidden="true" className="shrink-0 text-muted-foreground"/>
+              </button>
+            </div>
+            <DecisionProfileControls groups={groups} disabled={mutationsBlocked} onSelect={next=>{
+              const ids=["g_direct","g_flexibility","g_role","g_environment"];
+              if(groups.some(g=>g.weightLocked&&g.weight!==next[ids.indexOf(g.id)])){
+                setStatusMessage("Desbloquea los grupos que cambiarían al aplicar este reparto.");return;
+              }
+              void saveData(offers,concepts,groups.map(g=>({...g,weight:next[ids.indexOf(g.id)]})));
+            }}/>
+          </div>
+        </Fold>
       </section>}
 
       {/* MODAL: EDIT / ADD OFFER WITH CAR COMMUTE CALCULATOR                       */}
