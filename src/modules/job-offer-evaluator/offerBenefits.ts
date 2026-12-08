@@ -1,13 +1,15 @@
 import {readAmount} from "./decisionMetrics.ts";
 import type {Concept,JobOffer} from "./types";
 
+export const DEFAULT_MEAL_SAVING=8;
+export const MAX_MEAL_SAVING=100;
+export const isMealSaving=(value:unknown):value is number=>readAmount(value,MAX_MEAL_SAVING)!==null;
+export const readMealSaving=(value:unknown)=>isMealSaving(value)?value:DEFAULT_MEAL_SAVING;
 export const MEAL_ID="c_meal_vouchers";
 export const mealTypes=["Sin ayuda","Comedor pagado","Cheque restaurante"] as const;
-export const mealFields={kind:"meal_kind",days:"meal_days",saving:"meal_saving",face:"meal_face",used:"meal_used"} as const;
+export const mealFields={kind:"meal_kind",face:"meal_face",used:"meal_used"} as const;
 export const equityFields={kind:"equity_kind",investment:"equity_investment",value:"equity_employer_value"} as const;
 export const benefitNumbers={
-  [mealFields.days]:{label:"Comidas cubiertas al año",max:366},
-  [mealFields.saving]:{label:"Gasto que evitas por comida (€)",max:500},
   [mealFields.face]:{label:"Importe del cheque (€/año)",max:1e6},
   [mealFields.used]:{label:"Importe que aprovecharías (€/año)",max:1e6},
   [equityFields.investment]:{label:"Dinero que aportas tú (€)",max:1e9},
@@ -23,13 +25,15 @@ export const mealKind=(values:JobOffer["values"])=>{
   const n=values[mealFields.kind];
   return n===0||n===1||n===2?n:null;
 };
-export function mealBenefit(values:JobOffer["values"],concept?:Concept){
+export function mealBenefit({values,annualWorkDays}:Pick<JobOffer,"values"|"annualWorkDays">,concept?:Concept,mealSaving=DEFAULT_MEAL_SAVING){
+  const saving=readMealSaving(mealSaving);
   const kind=mealKind(values);
   const number=(field:keyof typeof benefitNumbers)=>readAmount(values[field],benefitNumbers[field].max);
-  const days=number(mealFields.days),saving=number(mealFields.saving),face=number(mealFields.face),used=number(mealFields.used);
+  const days=typeof annualWorkDays==="number"&&Number.isInteger(annualWorkDays)&&annualWorkDays>=1&&annualWorkDays<=366?annualWorkDays:null;
+  const face=number(mealFields.face),used=number(mealFields.used);
   const old=isMealBenefit(concept)?readAmount(values[MEAL_ID]):null;
   const legacy=old===null?null:readAmount(old*(concept?.unit==="EUR_MONTH"?12:1));
-  const annual=kind===0?0:kind===1?days!==null&&Number.isInteger(days)&&saving!==null?days*saving:null
+  const annual=kind===0?0:kind===1?days!==null?Math.round(days*saving*100)/100:null
     :kind===2?face===0?0:face!==null&&used!==null&&used<=face?used:null:legacy;
   return {kind,annual,days,saving,face};
 }
@@ -47,7 +51,7 @@ export function validateBenefitValues(values:JobOffer["values"]){
   }
   for(const [key,{max}] of Object.entries(benefitNumbers)){
     const value=values[key];if(value===undefined)continue;
-    if(readAmount(value,max)===null||(key===mealFields.days&&!Number.isInteger(value)))return false;
+    if(readAmount(value,max)===null)return false;
   }
   const face=readAmount(values[mealFields.face]),used=readAmount(values[mealFields.used]);
   return mealKind(values)!==2||face===null||used===null||used<=face;

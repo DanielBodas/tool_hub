@@ -17,10 +17,11 @@ import { comparisonFuel } from "./decisionComparison";
 import { validScorePoints } from "./scoreCurves";
 import { RatingScale } from "./RatingScale";
 import { WorkCalendarFields, WorkPatternFields } from "./WorkPatternFields";
-import { BriefcaseBusiness, SlidersHorizontal, ArrowLeftRight, Plus, Pencil, Gauge, Fuel, ChevronRight, Layers, MessageSquare, CalendarDays, ClipboardCheck, ChartNoAxesCombined } from "lucide-react";
+import { BriefcaseBusiness, SlidersHorizontal, ArrowLeftRight, Plus, Pencil, Gauge, Fuel, Utensils, ChevronRight, Layers, MessageSquare, CalendarDays, ClipboardCheck, ChartNoAxesCombined } from "lucide-react";
 import { FuelSettingsEditor } from "./FuelSettingsEditor";
+import { MealSettingsEditor } from "./MealSettingsEditor";
 import { EquityFields, MealFields } from "./BenefitFields";
-import {benefitNumbers,equityBenefit,equityFields,isMealBenefit,mealBenefit,mealFields,mealLabel,mealTypes,validateBenefitValues} from "./offerBenefits";
+import {DEFAULT_MEAL_SAVING,readMealSaving,benefitNumbers,equityBenefit,equityFields,isMealBenefit,mealBenefit,mealFields,mealLabel,mealTypes,validateBenefitValues} from "./offerBenefits";
 import { BonusFields } from "./BonusFields";
 import { annualBonusAmount, BONUS_ID, isMonetaryBonus } from "./bonusAmount";
 import { GroupWeightsMixer } from "./GroupWeightsMixer";
@@ -59,7 +60,7 @@ export function JobOfferEvaluatorModule() {
   const openExample=()=>{
     let stored:DecisionWorkspace|null=null;
     try{stored=readDecisionExample(JSON.parse(localStorage.getItem(exampleKey)??"null"));}catch{}
-    setExample(stored??{...defaultTemplate,offers:createDecisionDemoOffers(),fuel:DEFAULT_FUEL_SETTINGS,gates:{maxCommuteHoursPerWeek:4}});
+    setExample(stored??{...defaultTemplate,offers:createDecisionDemoOffers(),fuel:DEFAULT_FUEL_SETTINGS,mealSaving:DEFAULT_MEAL_SAVING,gates:{maxCommuteHoursPerWeek:4}});
     window.scrollTo({top:0,behavior:"instant"});
   };
   return <JobOffersWorkspace key={example?"example":"decision"} sandbox={example}
@@ -73,6 +74,8 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
   const [concepts, setConcepts] = useState<Concept[]>(sandbox?.concepts??defaultTemplate.concepts);
   const [offers, setOffers] = useState<JobOffer[]>(sandbox?.offers??[]);
   const [fuel,setFuel]=useState<FuelSettings>(sandbox?.fuel??DEFAULT_FUEL_SETTINGS);
+  const [mealSaving,setMealSaving]=useState(sandbox?.mealSaving??DEFAULT_MEAL_SAVING);
+  const [showMealSettings,setShowMealSettings]=useState(false);
   const [gates,setGates]=useState<DecisionGates>(sandbox?.gates??EMPTY_DECISION_GATES);
   const [showFuelSettings,setShowFuelSettings]=useState(false);
   const [showDecisionGates,setShowDecisionGates]=useState(false);
@@ -157,7 +160,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
     if(sandbox)return;
     let disposed = false;
     async function loadData() {
-      let draft: {offers:JobOffer[];concepts:Concept[];groups:ConceptGroup[];fuel?:FuelSettings;gates?:DecisionGates;revision:string|null} | null = null;
+      let draft: {offers:JobOffer[];concepts:Concept[];groups:ConceptGroup[];fuel?:FuelSettings;mealSaving?:number;gates?:DecisionGates;revision:string|null} | null = null;
       try {
         const candidate=JSON.parse(localStorage.getItem(localKey)??"null");
         if(candidate&&Array.isArray(candidate.offers)&&Array.isArray(candidate.groups)&&Array.isArray(candidate.concepts)&&
@@ -167,7 +170,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
           (candidate.revision===null||typeof candidate.revision==="string"))draft=candidate;
       } catch {}
       const applyWorkspace=(data:NonNullable<typeof draft>)=>{
-        setOffers(data.offers);setConcepts(data.concepts.map(normalizeOfferConcept));setGroups(data.groups);setFuel(readFuelSettings(data.fuel));setGates(readDecisionGates(data.gates));
+        setOffers(data.offers);setConcepts(data.concepts.map(normalizeOfferConcept));setGroups(data.groups);setFuel(readFuelSettings(data.fuel));setMealSaving(readMealSaving(data.mealSaving));setGates(readDecisionGates(data.gates));
       };
       try {
         const res=await fetch("/api/job-offer-evaluator",{cache:"no-store",signal:AbortSignal.timeout(12000)});
@@ -177,7 +180,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
         revision.current=data.revision;
         setLoadBlocked(false);
         if(draft && draft.revision===data.revision){
-          applyWorkspace({...draft,fuel:draft.fuel??data.fuel,gates:draft.gates??data.gates});
+          applyWorkspace({...draft,fuel:draft.fuel??data.fuel,mealSaving:draft.mealSaving??data.mealSaving,gates:draft.gates??data.gates});
           setCanRetry(true);setStatusMessage("Cambios pendientes de sincronizar");
         }else{
           applyWorkspace(data);
@@ -215,16 +218,16 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
     return !localWarning||window.confirm("El navegador no pudo guardar esta prueba. ¿Salir y perder los cambios sin guardar?");
   }
 
-  async function saveData(nextOffers:JobOffer[],nextConcepts:Concept[],nextGroups:ConceptGroup[],nextFuel:FuelSettings=fuel,nextGates:DecisionGates=gates) {
+  async function saveData(nextOffers:JobOffer[],nextConcepts:Concept[],nextGroups:ConceptGroup[],nextFuel:FuelSettings=fuel,nextGates:DecisionGates=gates,nextMealSaving=mealSaving) {
     if(sandbox){
-      setOffers(nextOffers);setConcepts(nextConcepts);setGroups(nextGroups);setFuel(nextFuel);setGates(nextGates);
-      savePreview({offers:nextOffers,concepts:nextConcepts,groups:nextGroups,fuel:nextFuel,gates:nextGates});
+      setOffers(nextOffers);setConcepts(nextConcepts);setGroups(nextGroups);setFuel(nextFuel);setMealSaving(nextMealSaving);setGates(nextGates);
+      savePreview({offers:nextOffers,concepts:nextConcepts,groups:nextGroups,fuel:nextFuel,mealSaving:nextMealSaving,gates:nextGates});
       return;
     }
     if(writing.current||conflict||loadBlocked)return;
     writing.current=true;setIsSaving(true);
-    setOffers(nextOffers);setConcepts(nextConcepts);setGroups(nextGroups);setFuel(nextFuel);setGates(nextGates);
-    const snapshot={offers:nextOffers,concepts:nextConcepts,groups:nextGroups,fuel:nextFuel,gates:nextGates,revision:revision.current};
+    setOffers(nextOffers);setConcepts(nextConcepts);setGroups(nextGroups);setFuel(nextFuel);setMealSaving(nextMealSaving);setGates(nextGates);
+    const snapshot={offers:nextOffers,concepts:nextConcepts,groups:nextGroups,fuel:nextFuel,mealSaving:nextMealSaving,gates:nextGates,revision:revision.current};
     unsynced.current=JSON.stringify(snapshot);
     let backedUp=false;
     try{localStorage.setItem(localKey,unsynced.current);backedUp=true;}catch{}
@@ -265,8 +268,8 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
   const weights = useMemo(()=>templateWeights(concepts,groups),[concepts,groups]);
   const weightSegments=weights.map(({group,baseMax})=>({name:group.name,value:baseMax}));
   const evaluationResults = useMemo(() => {
-    return evaluateJobOffers(offers, concepts, groups,fuel);
-  }, [offers, concepts, groups,fuel]);
+    return evaluateJobOffers(offers, concepts, groups,fuel,mealSaving);
+  }, [offers, concepts, groups,fuel,mealSaving]);
 
   const selectedDetail=offers.find(offer=>offer.id===offerDetailId);
   const selectedResult=evaluationResults.find(result=>result.offerId===offerDetailId);
@@ -365,7 +368,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
       const next={...previous};
       if(value===undefined)delete next[key];else next[key]=value;
       if(key===mealFields.kind&&value!==previous[key]) {
-        for(const field of [mealFields.days,mealFields.saving,mealFields.face,mealFields.used])delete next[field];
+        for(const field of [mealFields.face,mealFields.used])delete next[field];
       }
       if(key===equityFields.kind&&value!==previous[key]) {
         delete next[equityFields.investment];delete next[equityFields.value];
@@ -377,9 +380,10 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
   const equityEditor=<Fold label="Acciones para empleados" quiet nested meta={equityBenefit(offerValues).kind==="available"?"Disponible":undefined}>
     <EquityFields values={offerValues} onChange={setBenefitValue}/>
   </Fold>;
-  const fallbackMeal=!concepts.some(isMealBenefit)&&<Fold label="Comida" quiet nested>
-    <MealFields values={offerValues} onChange={setBenefitValue}/>
-  </Fold>;
+  const mealOffer={values:offerValues,annualWorkDays:offerAnnualDays===""?undefined:Number(offerAnnualDays)};
+  const renderMealFields=(concept?:Concept)=><MealFields {...mealOffer} mealSaving={mealSaving} concept={concept}
+    onChange={setBenefitValue} onCalendar={()=>{setOfferSection("position");setInvalidOfferField("Días trabajados al año");}}/>;
+  const fallbackMeal=!concepts.some(isMealBenefit)&&<Fold label="Comida" quiet nested>{renderMealFields()}</Fold>;
 
   const handleSaveOffer = () => {
     if(!offerTitle.trim()||!offerCompany.trim()){
@@ -413,8 +417,8 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
     }
     if(!validateBenefitValues(offerValues)){
       const invalid=Object.entries(benefitNumbers).find(([key,{max}])=>offerValues[key]!==undefined&&
-        (readAmount(offerValues[key],max)===null||(key===mealFields.days&&!Number.isInteger(offerValues[key]))));
-      offerValidationError(invalid?"Revisa el importe o número de comidas.":"El valor que aprovechas no puede superar el importe del cheque.",
+        readAmount(offerValues[key],max)===null);
+      offerValidationError(invalid?"Revisa el importe.":"El valor que aprovechas no puede superar el importe del cheque.",
         invalid?.[1].label??benefitNumbers[mealFields.used].label);
       return;
     }
@@ -811,7 +815,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
 
       {sandbox&&<DecisionExampleBanner onExit={()=>{if(allowLeavingPreview())onExit();}}/>}
       {activeTab==="comparison"&&<OfferComparison offers={offers} results={evaluationResults}
-        groups={groups} concepts={concepts} fuel={fuel} formatValue={formatValue}
+        groups={groups} concepts={concepts} fuel={fuel} mealSaving={mealSaving} formatValue={formatValue}
         decisionGates={gates} onEditGates={mutationsBlocked?undefined:()=>setShowDecisionGates(true)}
         aId={offerIdA} bId={offerIdB} onA={setOfferIdA} onB={setOfferIdB}
         onSwap={()=>{setOfferIdA(offerIdB);setOfferIdB(offerIdA);}}
@@ -864,7 +868,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
         </div>
         <DecisionOfferGateSummary offer={selectedDetail} concepts={concepts} gates={gates}/>
         <h3 className="font-bold">Puntos por grupo</h3>
-        <PointsBreakdown result={selectedResult} offer={selectedDetail} concepts={concepts} fuel={fuel} formatValue={formatValue} formatCurrency={formatCurrency}/>
+        <PointsBreakdown result={selectedResult} offer={selectedDetail} concepts={concepts} fuel={fuel} mealSaving={mealSaving} formatValue={formatValue} formatCurrency={formatCurrency}/>
         <Fold quiet label="Más información">
           <div className="space-y-2 text-xs">
 
@@ -925,6 +929,11 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
               <button type="button" aria-haspopup="dialog" disabled={mutationsBlocked} onClick={()=>setShowFuelSettings(true)} className="flex min-h-11 w-full items-center gap-2 px-2.5 py-2 text-left text-xs font-bold disabled:opacity-50">
                 <Fuel size={15} aria-hidden="true" className="shrink-0 text-primary"/>
                 <span className="min-w-0 flex-1">Combustible</span><span className="text-right text-[11px] font-normal text-muted-foreground">{fuelSummary(fuel)}</span><ChevronRight size={14} aria-hidden="true" className="shrink-0 text-muted-foreground"/>
+              </button>
+              <button type="button" aria-haspopup="dialog" disabled={mutationsBlocked} onClick={()=>setShowMealSettings(true)} className="flex min-h-11 w-full items-center gap-2 px-2.5 py-2 text-left text-xs font-bold disabled:opacity-50">
+                <Utensils size={15} aria-hidden="true" className="shrink-0 text-primary"/>
+                <span className="min-w-0 flex-1">Ahorro por comida</span><span className="text-right text-[11px] font-normal text-muted-foreground">{pointsText(mealSaving)} €/comida</span>
+                <ChevronRight size={14} aria-hidden="true" className="shrink-0 text-muted-foreground"/>
               </button>
             </div>
             <DecisionProfileControls groups={groups} disabled={mutationsBlocked} onSelect={next=>{
@@ -987,7 +996,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
                   const needsOpinion=mode==="personal"||(mode==="both"&&(c.personalWeight??50)>0);
                   const missingDatum=conceptSource(c)!=="value"?routeValue(c)===undefined
                     :isMonetaryBonus(c)&&offerBonusMode==="percent"?draftBonusAmount===null
-                    :c.id==="c_telework"?draftRemote<0:isMealBenefit(c)?mealBenefit(offerValues,c).annual===null:offerValues[c.id]===undefined;
+                    :c.id==="c_telework"?draftRemote<0:isMealBenefit(c)?mealBenefit(mealOffer,c,mealSaving).annual===null:offerValues[c.id]===undefined;
                   return !c.optional&&((needsDatum&&missingDatum)||(needsOpinion&&!(c.id==="c_commute"&&draftRemote===5)&&offerPersonalScores[c.id]===undefined));
                 }).length;
                 return <Fold key={group.id} label={group.name} name="offer-editor" meta={eligible>0?<span className="block min-w-10 space-y-0.5">
@@ -1010,9 +1019,9 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
                     {drivesWork&&workPatternFields}
                     {c.id==="c_team_direct"&&!roleLevels&&teamConfirmation}
                     {isMealBenefit(c)?<Fold label="Editar ayuda de comida" quiet bare meta={(()=>{
-                      const kind=mealBenefit(offerValues,c).kind;return kind===null?undefined:mealTypes[kind];
+                      const kind=mealBenefit(mealOffer,c,mealSaving).kind;return kind===null?undefined:mealTypes[kind];
                     })()}>
-                      <MealFields values={offerValues} onChange={setBenefitValue} concept={c}/>
+                      {renderMealFields(c)}
                     </Fold>:c.scoreMode!=="personal"&&(source!=="value"?
                       (!drivesCar&&<p className="rounded-lg bg-muted p-2 text-xs">Dato de la ruta: <strong>{formatValue(c,routeValue(c))}</strong></p>):
                       c.id==="c_telework"?null:
@@ -1083,6 +1092,8 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
         }}/>}
       {showDecisionGates&&<DecisionGatesEditor gates={gates} onClose={()=>setShowDecisionGates(false)}
         onSave={next=>{void saveData(offers,concepts,groups,fuel,next);setShowDecisionGates(false);}}/>}
+      {showMealSettings&&<MealSettingsEditor saving={mealSaving} onClose={()=>setShowMealSettings(false)}
+        onSave={next=>{void saveData(offers,concepts,groups,fuel,gates,next);setShowMealSettings(false);}}/>}
       {showFuelSettings&&<FuelSettingsEditor fuel={fuel} onClose={()=>setShowFuelSettings(false)}
         onSave={next=>{saveData(offers,concepts,groups,next);setShowFuelSettings(false);}}/>}
       {showGroupWeights&&<GroupWeightsMixer groups={groups} concepts={concepts}

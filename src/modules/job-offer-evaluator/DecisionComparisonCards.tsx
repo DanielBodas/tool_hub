@@ -47,10 +47,10 @@ export function DecisionGateDetails({results,names,onEdit}:{results:readonly [Ga
   </Fold>;
 }
 
-export function DecisionBenefits({offers,concepts,money,oneTimeMoney}:{offers:[JobOffer,JobOffer];concepts:Concept[];money:(value:number)=>string;oneTimeMoney:(value:number)=>string}){
-  const left=comparisonBenefits(offers[0],concepts);
-  const right=comparisonBenefits(offers[1],concepts);
-  const meals=offers.map(o=>mealBenefit(o.values,concepts.find(c=>c.id===MEAL_ID)));
+export function DecisionBenefits({offers,concepts,money,oneTimeMoney,mealSaving}:{offers:[JobOffer,JobOffer];concepts:Concept[];money:(value:number)=>string;oneTimeMoney:(value:number)=>string;mealSaving:number}){
+  const left=comparisonBenefits(offers[0],concepts,mealSaving);
+  const right=comparisonBenefits(offers[1],concepts,mealSaving);
+  const meals=offers.map(o=>mealBenefit(o,concepts.find(c=>c.id===MEAL_ID),mealSaving));
   const equities=offers.map(o=>equityBenefit(o.values));
   const names:{key:"health"|"pension"|"transport";id:string;label:string}[]=[
     {key:"health",id:"c_health",label:"Seguro médico"},
@@ -76,7 +76,7 @@ export function DecisionBenefits({offers,concepts,money,oneTimeMoney}:{offers:[J
             {m.kind===1&&m.days!==null&&<span className="block text-muted-foreground">{m.days} comidas al año</span>}
             {m.kind===2&&m.face!==null&&<span className="block text-muted-foreground">{money(m.face)} ofrecidos</span>}
             {m.kind!==0&&(m.kind!==null||m.annual!==null)&&
-              <span className="block">{m.annual===null?"Valor por estimar":`${money(m.annual)} aprovechables`}</span>}
+              <span className="block">{m.annual===null?(m.kind===1?"Faltan días trabajados":"Valor por estimar"):`${money(m.annual)} aprovechables`}</span>}
           </div>)}
         </dd>
       </div>}

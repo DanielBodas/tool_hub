@@ -16,8 +16,8 @@ export function ScoreLabel({result}:{result?:EvaluationResult}){
   </>;
 }
 
-export function PointsBreakdown({result,offer,concepts,fuel,formatValue,formatCurrency}:{
-  result:EvaluationResult;offer:JobOffer;concepts:Concept[];fuel:FuelSettings;formatValue:(c:Concept,v:number|boolean|undefined)=>string;formatCurrency:(v:number)=>string;
+export function PointsBreakdown({result,offer,concepts,fuel,mealSaving,formatValue,formatCurrency}:{
+  result:EvaluationResult;offer:JobOffer;concepts:Concept[];fuel:FuelSettings;mealSaving:number;formatValue:(c:Concept,v:number|boolean|undefined)=>string;formatCurrency:(v:number)=>string;
 }){
   return <div className="space-y-1.5">
     {result.groupResults.filter(g=>g.criteria.length>0).map(g=><Fold nested key={g.groupId} name={`points-${offer.id}`} label={g.groupName}
@@ -25,9 +25,9 @@ export function PointsBreakdown({result,offer,concepts,fuel,formatValue,formatCu
       <ul className="divide-y divide-border">
         {g.criteria.map(item=>{
           const c=concepts.find(x=>x.id===item.conceptId);if(!c)return null;
-          const v=objectiveValue(c,offer,fuel,concepts);
+          const v=objectiveValue(c,offer,fuel,concepts,mealSaving);
           const personal=personalOpinion(c,offer);
-          const meal=isMealBenefit(c)?mealBenefit(offer.values,c):null;
+          const meal=isMealBenefit(c)?mealBenefit(offer,c,mealSaving):null;
           const km=c.id==="c_commute"?routeDistance(offer):null;
           const time=c.id==="c_commute"?routeMinutes(offer):null;
           return <li key={c.id} className="py-2 space-y-1">

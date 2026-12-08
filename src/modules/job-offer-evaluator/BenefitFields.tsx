@@ -13,15 +13,17 @@ function BenefitNumber({field,values,onChange}:Props&{field:keyof typeof benefit
   const value=values[field];
   return <label className="block min-w-0 space-y-1 text-xs font-semibold">
     <span>{label}</span>
-    <input aria-label={label} type="number" inputMode={field===mealFields.days?"numeric":"decimal"} min={0} max={max}
-      step={field===mealFields.days?"1":"any"} className={inputStyle} value={typeof value==="number"?value:""}
+    <input aria-label={label} type="number" inputMode="decimal" min={0} max={max}
+      step="any" className={inputStyle} value={typeof value==="number"?value:""}
       onChange={e=>onChange(field,e.target.value===""?undefined:e.target.valueAsNumber)}/>
   </label>;
 }
 
-export function MealFields({values,onChange,concept}:Props&{concept?:Concept}){
+export function MealFields({values,onChange,concept,annualWorkDays,mealSaving,onCalendar}:Props&{
+  concept?:Concept;annualWorkDays?:number;mealSaving:number;onCalendar:()=>void;
+}){
   const id=useId();
-  const meal=mealBenefit(values,concept);
+  const meal=mealBenefit({values,annualWorkDays},concept,mealSaving);
   return <div className="space-y-2">
     <label htmlFor={id} className="block text-xs font-semibold">Tipo de ayuda de comida</label>
     <select id={id} className={inputStyle} value={meal.kind??""}
@@ -30,8 +32,8 @@ export function MealFields({values,onChange,concept}:Props&{concept?:Concept}){
       {mealTypes.map((name,i)=><option key={name} value={i}>{name}</option>)}
     </select>
     {meal.kind===1&&<>
-      <BenefitNumber field={mealFields.days} values={values} onChange={onChange}/>
-      <BenefitNumber field={mealFields.saving} values={values} onChange={onChange}/>
+      {meal.days===null?<button type="button" className={compactButton} onClick={onCalendar}>Añadir días trabajados</button>:
+        <p className="text-xs text-muted-foreground">{meal.days} días trabajados × {euros.format(meal.saving)} por comida</p>}
     </>}
     {meal.kind===2&&<>
       <BenefitNumber field={mealFields.face} values={values} onChange={onChange}/>

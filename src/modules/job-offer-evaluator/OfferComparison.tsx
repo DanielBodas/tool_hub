@@ -51,8 +51,8 @@ function ComparisonRows({rows,names}:{rows:Row[];names:[string,string]}){
   </dl>;
 }
 
-export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA,onB,onSwap,formatValue,onAdd,decisionGates,onEditGates}:{
-  offers:JobOffer[];results:EvaluationResult[];groups:ConceptGroup[];concepts:Concept[];fuel:FuelSettings;
+export function OfferComparison({offers,results,groups,concepts,fuel,mealSaving,aId,bId,onA,onB,onSwap,formatValue,onAdd,decisionGates,onEditGates}:{
+  offers:JobOffer[];results:EvaluationResult[];groups:ConceptGroup[];concepts:Concept[];fuel:FuelSettings;mealSaving:number;
   aId:string;bId:string;onA:(id:string)=>void;onB:(id:string)=>void;onSwap:()=>void;
   formatValue:(c:Concept,v:number|boolean|undefined)=>string;onAdd?:()=>void;
   decisionGates:DecisionGates;onEditGates?:()=>void;
@@ -183,7 +183,7 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
           <h2 className="border-b border-border/70 bg-muted/40 px-3 py-2 text-sm font-black">Dinero y beneficios</h2>
           <ComparisonRows rows={pay} names={names}/>
           <p className="px-3 pb-2 text-[11px] text-muted-foreground">Importes brutos anuales, no sueldo neto. «—» significa que falta el dato. El coste no se resta del sueldo.</p>
-          <DecisionBenefits offers={[a,b]} concepts={concepts} money={eurosYear} oneTimeMoney={money}/>
+          <DecisionBenefits offers={[a,b]} concepts={concepts} money={eurosYear} oneTimeMoney={money} mealSaving={mealSaving}/>
           {contextRows.length>0&&<Fold inset label="Pagos puntuales y presupuesto" meta="No son fijo"><ComparisonRows rows={contextRows} names={names}/></Fold>}
           <h2 className="border-y border-border/70 bg-muted/40 px-3 py-2 text-sm font-black">Tiempo y conciliación</h2>
           <ComparisonRows rows={showMore?[...daily,...dailyMore]:daily} names={names}/>
@@ -203,7 +203,7 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
 
     {view==="score"&&selected&&<Editor title={selected.group.name} onClose={closeGroup}
       footer={<button type="button" className={primaryButton+" w-full sm:w-auto"} onClick={closeGroup}>Volver a puntuación</button>}>
-      <GroupBreakdown group={selected.group} items={selected.items} concepts={concepts} sides={sides} fuel={fuel} formatValue={formatValue}/>
+      <GroupBreakdown group={selected.group} items={selected.items} concepts={concepts} sides={sides} fuel={fuel} mealSaving={mealSaving} formatValue={formatValue}/>
     </Editor>}
     {picker!==null&&<Editor title="Cambiar puesto" onClose={()=>setPicker(null)} footer={<button type="button" className={compactButton+" w-full sm:w-auto"} onClick={()=>setPicker(null)}>Cancelar</button>}>
       <div className="grid gap-1.5">
@@ -295,8 +295,8 @@ function ScoreGroups({groups,sides,onOpen}:{groups:ConceptGroup[];sides:[Side,Si
   </div>;
 }
 
-function GroupBreakdown({group,items,concepts,sides,fuel,formatValue}:{
-  group:ConceptGroup;items:Concept[];concepts:Concept[];sides:[Side,Side];fuel:FuelSettings;formatValue:(c:Concept,v:number|boolean|undefined)=>string;
+function GroupBreakdown({group,items,concepts,sides,fuel,mealSaving,formatValue}:{
+  group:ConceptGroup;items:Concept[];concepts:Concept[];sides:[Side,Side];fuel:FuelSettings;mealSaving:number;formatValue:(c:Concept,v:number|boolean|undefined)=>string;
 }){
   const scores=sides.map(side=>groupScore(side,group.id));
   const max=scores[0]?.baseMax??scores[1]?.baseMax??0;
@@ -314,8 +314,8 @@ function GroupBreakdown({group,items,concepts,sides,fuel,formatValue}:{
         {c.description&&<p className="break-words text-xs text-muted-foreground">{c.description}</p>}
         <div className="grid grid-cols-2 gap-2">
           {sides.map(({offer},i)=>{
-            const value=objectiveValue(c,offer,fuel,concepts);
-            const meal=isMealBenefit(c)?mealBenefit(offer.values,c):null;
+            const value=objectiveValue(c,offer,fuel,concepts,mealSaving);
+            const meal=isMealBenefit(c)?mealBenefit(offer,c,mealSaving):null;
             const score=scores[i]?.criteria.find(x=>x.conceptId===c.id);
             const personal=personalOpinion(c,offer),note=offer.conceptNotes?.[c.id];
             const amount=conceptSource(c)!=="value"||c.scoreMode==="personal"?0:calculateConceptMonetaryValue(c,value);

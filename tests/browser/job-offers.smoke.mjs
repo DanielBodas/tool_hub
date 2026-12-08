@@ -161,8 +161,15 @@ try{
      await form.getByRole('alert').getByText(/no puede superar/).waitFor();
      await form.getByRole('button',{name:'Aprovecharía todo'}).click();
    }else{
-     await form.getByRole('spinbutton',{name:'Comidas cubiertas al año'}).fill('150');
-     await form.getByRole('spinbutton',{name:'Gasto que evitas por comida (€)'}).fill('9');
+     assert.equal(await form.getByRole('spinbutton',{name:'Comidas cubiertas al año'}).count(),0);
+     assert.equal(await form.getByRole('spinbutton',{name:'Gasto que evitas por comida (€)'}).count(),0);
+     await form.getByRole('button',{name:'Añadir días trabajados',exact:true}).click();
+     const days=form.getByRole('spinbutton',{name:'Días trabajados al año',exact:true});
+     await days.waitFor();
+     assert.equal(await days.evaluate(el=>el===document.activeElement),true);
+     await days.fill('150');
+     await form.getByRole('button',{name:'Evaluación',exact:true}).click();
+     await form.getByText(/150 días trabajados × 8/).waitFor();
      await form.getByText('Acciones para empleados',{exact:true}).click();
      await form.getByRole('combobox',{name:'Plan de compra de acciones'}).selectOption('1');
      await form.getByRole('spinbutton',{name:'Dinero que aportas tú (€)'}).fill('2100');
@@ -223,12 +230,26 @@ try{
  await p.getByText('No cumple mínimos',{exact:true}).waitFor();
  const comparable=p.getByRole('region',{name:'Resumen de la comparativa'});
  await comparable.getByText('Beneficios no salariales',{exact:true}).click();
- for(const pattern of ['Comedor pagado','Cheque restaurante','150 comidas al año',/1[.\s]?350 €/ , /1[.\s]?200 €.*ofrecidos/,/400 €.*ventaja estimada/,/2[.\s]?100\s*€ de aportación propia/]){
+ for(const pattern of ['Comedor pagado','Cheque restaurante','150 comidas al año',/1[.\s]?200 €.*aprovechables/, /1[.\s]?200 €.*ofrecidos/,/400 €.*ventaja estimada/,/2[.\s]?100\s*€ de aportación propia/]){
    await comparable.getByText(pattern,{exact:true}).first().waitFor();
  }
- assert.equal(north.values.meal_days,150);assert.equal(north.values.equity_employer_value,400);
+ assert.equal(north.annualWorkDays,150);assert.equal(north.values.meal_days,undefined);assert.equal(north.values.equity_employer_value,400);
  assert.equal(savedValues.meal_face,1200);assert.equal(savedValues.meal_used,1200);
  await checkOverflow();
+
+ await nav('Configuración').click();
+ await p.getByText('Otros ajustes',{exact:true}).click();
+ await p.getByRole('button',{name:/Ahorro por comida/}).click();
+ const mealSettings=p.getByRole('dialog',{name:'Ahorro por comida'});
+ const sharedPrice=mealSettings.getByRole('spinbutton',{name:'Gasto evitado por comida (€)'});
+ assert.equal(await sharedPrice.inputValue(),'8');
+ await sharedPrice.fill('9');
+ const pricePost=post();await mealSettings.getByRole('button',{name:'Guardar ahorro'}).click();assert.equal((await pricePost).status(),200);
+ assert.equal((await (await context.request.get(api)).json()).mealSaving,9);
+ await nav('Comparar').click();
+ await comparable.getByText('Beneficios no salariales',{exact:true}).click();
+ await comparable.getByText(/1[.\s]?350 €.*aprovechables/).waitFor();
+ await comparable.getByText(/1[.\s]?200 €.*aprovechables/).waitFor();
  await comparable.getByRole('button',{name:'Ver jornada y trayecto al detalle'}).click();
  await comparable.getByText('Sueldo fijo por hora',{exact:false}).first().scrollIntoViewIfNeeded();
  const anchored=p.getByRole('navigation',{name:'Vistas de la comparativa'});
@@ -294,6 +315,7 @@ try{
  await editor.getByRole('button',{name:'Cancelar',exact:true}).click();
 
  const badGates=await context.request.post(api,{data:{...data,type:'full_sync',gates:{maxCommuteHoursPerWeek:-1}}});assert.equal(badGates.status(),400);
+ assert.equal((await context.request.post(api,{data:{...data,type:'full_sync',mealSaving:-1}})).status(),400);
  const ghost=await context.request.post(api,{data:{...data,type:'full_sync',offers:data.offers.map(o=>({...o,values:{notANumber:"unknown"}}))}});assert.equal(ghost.status(),400);
  const p2=await context.newPage();p2.on('pageerror',e=>errors.push(e.message));await p2.goto(url);await nav('Mis ofertas',p2).waitFor();
  await nav('Mis ofertas').click();

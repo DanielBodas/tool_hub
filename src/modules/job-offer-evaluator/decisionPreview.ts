@@ -1,8 +1,9 @@
+import {readMealSaving} from "./offerBenefits";
 import {readDecisionGates,type DecisionGates} from "./decisionGates";
 import {normalizeOfferConcept,readFuelSettings,type FuelSettings} from "./initialData";
 import type {Concept,ConceptGroup,JobOffer} from "./types";
 
-export type DecisionWorkspace={offers:JobOffer[]; concepts:Concept[]; groups:ConceptGroup[]; fuel:FuelSettings; gates:DecisionGates};
+export type DecisionWorkspace={offers:JobOffer[]; concepts:Concept[]; groups:ConceptGroup[]; fuel:FuelSettings; mealSaving:number; gates:DecisionGates};
 export const exampleKey="toolhub_job_offer_decision_preview_v1_demo";
 
 export function readDecisionExample(value:unknown):DecisionWorkspace|null {
@@ -12,5 +13,5 @@ export function readDecisionExample(value:unknown):DecisionWorkspace|null {
     !input.offers.every(o=>o&&typeof o.id==="string"&&typeof o.title==="string"&&typeof o.company==="string"&&o.values&&typeof o.values==="object")||
     !input.concepts.every(c=>c&&typeof c.id==="string"&&typeof c.groupId==="string"&&typeof c.name==="string"&&typeof c.weight==="number")||
     !input.groups.every(g=>g&&typeof g.id==="string"&&typeof g.name==="string"))return null;
-  return {offers:input.offers,concepts:input.concepts.map(normalizeOfferConcept),groups:input.groups,fuel:readFuelSettings(input.fuel),gates:readDecisionGates(input.gates)};
+  return {offers:input.offers,concepts:input.concepts.map(normalizeOfferConcept),groups:input.groups,fuel:readFuelSettings(input.fuel),mealSaving:readMealSaving(input.mealSaving),gates:readDecisionGates(input.gates)};
 }

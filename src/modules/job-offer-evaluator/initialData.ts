@@ -1,4 +1,4 @@
-import {isMealBenefit,mealBenefit,mealKind} from "./offerBenefits.ts";
+import {DEFAULT_MEAL_SAVING,isMealBenefit,mealBenefit,mealKind} from "./offerBenefits.ts";
 import {percentBonusForConcept, isMonetaryBonus} from "./bonusAmount.ts";
 import {remoteDaysPerWeek,routeDistance,routeHoursPerWeek,routeMinutes} from "./decisionMetrics.ts";
 import {isScoreFunction, scoreAt, validScorePoints} from "./scoreCurves.ts";
@@ -299,7 +299,7 @@ export function scoreScale(concept: Concept): [number, number] {
   return [concept.scoreZero ?? scale[0], concept.scoreTen ?? scale[1]];
 }
 
-export function objectiveValue(concept: Concept, offer: JobOffer,fuel:FuelSettings=DEFAULT_FUEL_SETTINGS,concepts?:Concept[]): number | boolean | undefined {
+export function objectiveValue(concept: Concept, offer: JobOffer,fuel:FuelSettings=DEFAULT_FUEL_SETTINGS,concepts?:Concept[],mealSaving=DEFAULT_MEAL_SAVING): number | boolean | undefined {
   const source=conceptSource(concept);
   if(source==="fuel")return annualFuelCost(offer,fuel);
   if(source==="commute_time")return routeMinutes(offer)??undefined;
@@ -308,7 +308,7 @@ export function objectiveValue(concept: Concept, offer: JobOffer,fuel:FuelSettin
   if(concept.id==="c_telework")return remoteDaysPerWeek(offer)??undefined;
   if(isMonetaryBonus(concept)&&offer.annualBonusPercent!==undefined)return percentBonusForConcept(offer,concept,concepts);
   if(isMealBenefit(concept)&&mealKind(offer.values)!==null){
-    const annual=mealBenefit(offer.values,concept).annual;
+    const annual=mealBenefit(offer,concept,mealSaving).annual;
     return annual===null?undefined:concept.unit==="EUR_MONTH"?annual/12:annual;
   }
   return offer.values[concept.id];
@@ -320,11 +320,11 @@ export function personalOpinion(concept:Concept,offer:JobOffer):number|null {
   return typeof personal==="number"&&Number.isFinite(personal)&&personal>=0&&personal<=10?personal:null;
 }
 
-export function conceptScore(concept: Concept, offer: JobOffer,fuel:FuelSettings=DEFAULT_FUEL_SETTINGS,concepts?:Concept[]): number | null {
+export function conceptScore(concept: Concept, offer: JobOffer,fuel:FuelSettings=DEFAULT_FUEL_SETTINGS,concepts?:Concept[],mealSaving=DEFAULT_MEAL_SAVING): number | null {
   const mode = concept.scoreMode ?? "objective";
   const opinion = personalOpinion(concept,offer);
   if (mode === "personal") return opinion;
-  const raw = objectiveValue(concept, offer,fuel,concepts);
+  const raw = objectiveValue(concept, offer,fuel,concepts,mealSaving);
   const x = typeof raw === "boolean" ? Number(raw) : raw;
   const [zero, ten] = scoreScale(concept);
   const fit=concept.scoreFunction;
@@ -360,7 +360,7 @@ export function templateWeights(concepts: Concept[], groups: ConceptGroup[]) {
   });
 }
 
-export function evaluateJobOffers(offers: JobOffer[], concepts: Concept[], groups: ConceptGroup[],fuel:FuelSettings=DEFAULT_FUEL_SETTINGS): EvaluationResult[] {
+export function evaluateJobOffers(offers: JobOffer[], concepts: Concept[], groups: ConceptGroup[],fuel:FuelSettings=DEFAULT_FUEL_SETTINGS,mealSaving=DEFAULT_MEAL_SAVING): EvaluationResult[] {
   const weights=templateWeights(concepts,groups);
   const raw = offers.map(offer => {
     let money=0,missingRequired=0,missingOptional=0,base=0,extra=0,basePresent=0;
@@ -368,8 +368,8 @@ export function evaluateJobOffers(offers: JobOffer[], concepts: Concept[], group
     const groupResults:ConceptGroupResult[]=weights.map(({group,criteria,baseMax})=>{
       let groupMoney=0,groupBase=0,groupExtra=0;
       const contributions=criteria.map(({concept:c,maxPoints}):ConceptPoints=>{
-        if(conceptSource(c)==="value"&&c.scoreMode!=="personal")groupMoney+=calculateConceptMonetaryValue(c,objectiveValue(c,offer,fuel,concepts));
-        const score10=conceptScore(c,offer,fuel,concepts);
+        if(conceptSource(c)==="value"&&c.scoreMode!=="personal")groupMoney+=calculateConceptMonetaryValue(c,objectiveValue(c,offer,fuel,concepts,mealSaving));
+        const score10=conceptScore(c,offer,fuel,concepts,mealSaving);
         let points:number|null=maxPoints===0?0:score10===null?null:score10/10*maxPoints;
         if(c.optional){
           if(score10===null&&maxPoints>0)missingOptional++;

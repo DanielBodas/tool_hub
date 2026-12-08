@@ -26,7 +26,7 @@ const annualMoney=(concept:Concept|undefined,value:unknown):number|null=>{
   return concept.unit==="EUR_YEAR"?amount:concept.unit==="EUR_MONTH"?readAmount(amount*12):null;
 };
 
-export function comparisonBenefits(offer:JobOffer,concepts:Concept[]) {
+export function comparisonBenefits(offer:JobOffer,concepts:Concept[],mealSaving?:number) {
   const values=offer.values??{};
   const find=(id:string)=>concepts.find(c=>c.id===id);
   const health=find("c_health");
@@ -35,7 +35,7 @@ export function comparisonBenefits(offer:JobOffer,concepts:Concept[]) {
   return {
     health:medical?(raw===true||raw===1?true:raw===false||raw===0?false:null):null,
     pension:annualMoney(find("c_pension"),values.c_pension),
-    meal:mealBenefit(values,find(MEAL_ID)).annual,
+    meal:mealBenefit(offer,find(MEAL_ID),mealSaving).annual,
     transport:annualMoney(find("c_transport"),values.c_transport),
 
   };
