@@ -9,8 +9,10 @@ try {
   const path = origin + "/tools/baby-inventory";
   const api = origin + "/api/baby-inventory";
   await page.goto(path);
-  await expect(page.getByRole("heading", { name: "Inventario privado" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Inventario y ofertas de bebé" })).toBeVisible();
   assert.equal((await page.request.get(api)).status(), 401);
+  assert.equal((await page.request.get(api, { headers:{ cookie:"auth_tool_baby-inventory=true; auth_dashboard=true" } })).status(), 401);
+  assert.equal((await page.request.post(origin + "/api/auth/unlock", { data:{ type:"tool",toolId:"baby-inventory",pin:"wrong" } })).status(), 401);
   assert.equal((await page.request.put(api, { data: {} })).status(), 401);
   const { csrfToken } = await (await page.request.get(origin + "/api/auth/csrf")).json();
   await page.request.post(origin + "/api/auth/callback/credentials", { form:{ csrfToken, code:process.env.BABY_INVENTORY_TEST_ADMIN_CODE, callbackUrl: origin + "/dashboard", json:"true" } });

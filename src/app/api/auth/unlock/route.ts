@@ -4,10 +4,29 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
 import { loadAllToolEnvs } from "@/lib/env";
 import { isUserAllowedForTool } from "@/lib/toolAccess";
+import { babyAccess, INVENTORY_COOKIE, mintInventoryPinCookie, PIN_MAX_AGE } from "@/modules/baby-inventory/access";
+import { TOOL_ID as INVENTORY_ID } from "@/modules/baby-inventory/model";
 
 export async function POST(request: Request) {
   loadAllToolEnvs();
   const { pin, toolId, type } = await request.json();
+
+  if (type === "tool" && toolId === INVENTORY_ID) {
+    if (request.headers.get("sec-fetch-site") === "cross-site" || typeof pin !== "string" || pin.length > 64) {
+      return NextResponse.json({ success: false }, { status: 400 });
+    }
+    if (!pin) {
+      const { allowed } = await babyAccess();
+      return NextResponse.json(allowed ? { success: true } : { success: false, reason: "not_allowed" }, { status: allowed ? 200 : 403 });
+    }
+    const token = mintInventoryPinCookie(pin);
+    if (!token) return NextResponse.json({ success: false, error: "Invalid PIN" }, { status: 401 });
+    const response = NextResponse.json({ success: true });
+    response.cookies.set(INVENTORY_COOKIE, token, {
+      httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", maxAge: PIN_MAX_AGE, path: "/",
+    });
+    return response;
+  }
 
   let securePin = "";
   let cookieName = "";
