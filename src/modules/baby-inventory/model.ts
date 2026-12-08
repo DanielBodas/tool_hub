@@ -78,3 +78,20 @@ export function validInventory(v: unknown): v is Inventory {
   }
   return true;
 }
+
+export function quickUnitPrice(price: string, quantity: string, shipping = "", freeUnits = "") {
+  const money = (input: string) => {
+    const s = input.trim();
+    return /^\d{1,7}([.,]\d{1,2})?$/.test(s) ? Math.round(Number(s.replace(",", ".")) * 100) : NaN;
+  };
+  const count = (input: string) => {
+    const s = input.trim();
+    return /^\d{1,7}$/.test(s) ? Number(s) : NaN;
+  };
+  const paid = count(quantity);
+  const totalUnits = paid + (freeUnits.trim() ? count(freeUnits) : 0);
+  const totalCents = money(price) + (shipping.trim() ? money(shipping) : 0);
+  return paid > 0 && Number.isFinite(totalUnits) && Number.isFinite(totalCents)
+    ? { totalUnits, totalCents, centsPerUnit: totalCents / totalUnits }
+    : null;
+}

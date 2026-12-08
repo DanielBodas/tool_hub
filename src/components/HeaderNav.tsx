@@ -21,25 +21,25 @@ export function HeaderNav() {
   // PWA Install State
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [showIosInstructions, setShowIosInstructions] = useState(false);
-  const [isStandalone] = useState(() => {
-    if (typeof window !== "undefined") {
-      return (
-        window.matchMedia("(display-mode: standalone)").matches ||
-        !!(window.navigator as unknown as { standalone?: boolean }).standalone
-      );
-    }
-    return false;
-  });
+  const [isStandalone, setIsStandalone] = useState(false);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
+      const media = window.matchMedia("(display-mode: standalone)");
+      const syncStandalone = () => setIsStandalone(media.matches || !!(window.navigator as Navigator & { standalone?: boolean }).standalone);
+      const frame = window.requestAnimationFrame(syncStandalone);
+      media.addEventListener("change", syncStandalone);
       const handleBeforeInstall = (e: Event) => {
         e.preventDefault();
         setDeferredPrompt(e as BeforeInstallPromptEvent);
       };
 
       window.addEventListener("beforeinstallprompt", handleBeforeInstall);
-      return () => window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
+      return () => {
+        window.cancelAnimationFrame(frame);
+        media.removeEventListener("change", syncStandalone);
+        window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
+      };
     }
   }, []);
 
@@ -67,7 +67,7 @@ export function HeaderNav() {
 
   return (
     <>
-      <div className="flex items-center gap-1.5 sm:gap-2.5">
+      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
         {/* Discreet PWA Install Icon Button in Top Header Nav */}
         {!isStandalone && (
           <button
