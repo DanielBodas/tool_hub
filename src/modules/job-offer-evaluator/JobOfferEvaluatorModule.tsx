@@ -860,7 +860,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
         </div>}
       </div>}
 
-      <nav aria-label="Comparador" className={`z-30 grid grid-cols-3 gap-1 rounded-xl border border-border bg-card p-1 shadow-2xs ${activeTab==="comparison"?"relative sm:sticky sm:top-[calc(2.25rem+env(safe-area-inset-top))]":"sticky top-[calc(2.25rem+env(safe-area-inset-top))]"}`}>
+      <nav aria-label="Comparador" className={`z-30 grid grid-cols-3 gap-1 rounded-xl border border-border bg-card p-1 shadow-2xs ${activeTab==="comparison"?"relative sm:sticky sm:top-[var(--app-header-height)]":"sticky top-[var(--app-header-height)]"}`}>
         {([{id:"offers_crud",label:"Mis ofertas",Icon:BriefcaseBusiness},{id:"comparison",label:"Comparar",Icon:ArrowLeftRight},{id:"settings",label:"Configuración",Icon:SlidersHorizontal}] as const).map(({id,label,Icon})=>(
           <button type="button" key={id} onClick={()=>go(id)} aria-current={activeTab===id?"page":undefined} className={`min-h-11 rounded-lg px-1 py-1 text-[11px] sm:text-sm font-bold flex flex-col sm:flex-row gap-0.5 sm:gap-2 items-center justify-center ${activeTab===id?"bg-primary/10 text-primary":"text-muted-foreground hover:bg-muted"}`}>
             <Icon size={15} aria-hidden="true"/>{label}

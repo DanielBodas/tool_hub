@@ -62,8 +62,8 @@ Access to every tool is controlled by three ordered tiers:
    - Calling `lock()` or `/api/auth/logout` clears all server HTTP cookies (`auth_dashboard`, `auth_tool_*`, NextAuth tokens) and client `localStorage`, then redirects to `/login`.
 
 ### 🎨 2.5 Maximized Full-Viewport UX (`ToolBaseLayout`)
-- Global headers (`AppHeader`) and footers (`AppFooter`) automatically **hide** when visiting any tool route (`/tools/*`).
-- Tools are wrapped in `ToolBaseLayout` which renders a compact 48px top-bar (`← Salir al Dashboard`, Tool Title, Logout) and gives **95%+ of the screen height and width** to the mini-tool workspace.
+- The root `AppHeader` remains mounted on every route, changing its compact content to Panel, Tool Title, and Logout inside tools. It owns the iOS top safe area; `AppFooter` remains hidden inside tools.
+- `ToolBaseLayout` wraps module content only. Use `--app-header-height` for sticky sub-navigation and fixed workspace panels. Keep route and data loading below the shared header; `StartupSplash` runs only for the initial document load.
 
 ---
 
@@ -200,11 +200,11 @@ tool_hub/
 │   │   ├── login/                    # Unified authentication portal
 │   │   └── tools/[toolId]/           # Dynamic tool container pages
 │   ├── components/                   # Shared UI components
-│   │   ├── AppHeader.tsx             # Global header (hides on /tools/*)
+│   │   ├── AppHeader.tsx             # Persistent global / tool header
 │   │   ├── AppFooter.tsx             # Global footer (hides on /tools/*)
 │   │   ├── HeaderNav.tsx             # Unified header status & logout control
 │   │   ├── SecurityProvider.tsx      # Security context & localStorage manager
-│   │   ├── ToolBaseLayout.tsx        # Compact 48px top-bar container for tools
+│   │   ├── ToolBaseLayout.tsx        # Shared content-only workspace for tools
 │   │   └── ToolSecurityGate.tsx      # Tool-specific PIN unlock screen
 │   ├── config/
 │   │   └── tools.ts                  # Auto-discovery scanner for src/modules/

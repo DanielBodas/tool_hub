@@ -6,6 +6,8 @@ import { SecurityProvider } from "@/components/SecurityProvider";
 import { AppHeader } from "@/components/AppHeader";
 import { AppFooter } from "@/components/AppFooter";
 import { cookies } from "next/headers";
+import { getTools } from "@/config/tools";
+import { StartupSplash } from "@/components/StartupSplash";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -20,8 +22,6 @@ const geistMono = Geist_Mono({
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
-  userScalable: false,
   themeColor: "#090d16",
   viewportFit: "cover",
 };
@@ -35,10 +35,10 @@ export const metadata: Metadata = {
   },
   appleWebApp: {
     capable: true,
-    statusBarStyle: "default",
+    statusBarStyle: "black-translucent",
     title: "ToolHub",
     startupImage: [{
-      url: "/ios-launch-image",
+      url: "/ios-launch-image?v=2",
       media: "(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)",
     }],
   },
@@ -50,7 +50,8 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const cookieStore = await cookies();
+  const [cookieStore, tools] = await Promise.all([cookies(), getTools()]);
+  const toolTitles = tools.map(({ id, name, shortName }) => ({ id, name, shortName }));
   const initialUnlockedTools: string[] = [];
 
   for (const cookie of cookieStore.getAll()) {
@@ -64,12 +65,13 @@ export default async function RootLayout({
   return (
     <html lang="es">
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased min-h-screen flex flex-col bg-background text-foreground transition-colors duration-300`}
+        className={`${geistSans.variable} ${geistMono.variable} antialiased min-h-dvh flex flex-col bg-background text-foreground transition-colors duration-300`}
       >
         <AuthProvider>
           <SecurityProvider initialUnlockedTools={initialUnlockedTools}>
-            <AppHeader />
-            <main className="flex-grow flex flex-col">{children}</main>
+            <StartupSplash />
+            <AppHeader tools={toolTitles} />
+            <main id="app-workspace" className="flex flex-1 min-w-0 flex-col">{children}</main>
             <AppFooter />
           </SecurityProvider>
         </AuthProvider>

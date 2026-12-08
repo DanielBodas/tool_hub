@@ -1290,8 +1290,8 @@ export function BabyLeavePlannerModule() {
         /* --- SIDEBARS RESPONSIVE --- */
         .sidebar-fixed {
           position: fixed;
-          top: 36px; /* Offset ToolBaseLayout top bar height */
-          height: calc(100vh - 36px);
+          top: var(--app-header-height);
+          height: calc(100dvh - var(--app-header-height) - env(safe-area-inset-bottom, 0px));
           width: 85%;
           max-width: 320px;
           background: white;
@@ -1386,7 +1386,7 @@ export function BabyLeavePlannerModule() {
         .filter-bar-container {
           display: flex;
           justify-content: center;
-          margin-bottom: 20px;
+          margin-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
           padding-top: 10px;
         }
 
@@ -1712,7 +1712,7 @@ export function BabyLeavePlannerModule() {
         /* --- BOTÓN FLOTANTE SELECCIÓN --- */
         #floating-wrapper {
           position: fixed;
-          bottom: 20px;
+          bottom: calc(20px + env(safe-area-inset-bottom, 0px));
           left: 50%;
           transform: translateX(-50%) translateY(150px);
           transition: transform 0.3s cubic-bezier(0.16, 1, 0.3, 1);
@@ -1796,7 +1796,7 @@ export function BabyLeavePlannerModule() {
           font-size: 1.1rem;
           font-weight: 900;
           color: #0f172a;
-          margin-bottom: 20px;
+          margin-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
           padding-bottom: 12px;
           border-bottom: 3px solid #f1f5f9;
           display: flex;
@@ -2165,7 +2165,7 @@ export function BabyLeavePlannerModule() {
 
         {/* Sticky Filter & Festivos Capsule Bar on Scroll */}
         {globalData.birthDate && isLoaded && (
-          <div className="sticky top-12 z-30 flex justify-center py-1 transition-all duration-200 pointer-events-none">
+          <div className="sticky top-[var(--app-header-height)] z-20 flex justify-center py-1 transition-all duration-200 pointer-events-none">
             <div className="pointer-events-auto flex items-center p-1.5 bg-white/95 dark:bg-slate-800/95 backdrop-blur-xl rounded-2xl border border-slate-200/90 dark:border-slate-700/90 shadow-lg shadow-slate-900/5 gap-1.5 transition-all">
               {/* Integrated Segmented Filters */}
               <div className="flex items-center gap-1 pr-1.5 border-r border-slate-200/80 dark:border-slate-700/80">
