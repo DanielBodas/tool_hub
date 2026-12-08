@@ -1,3 +1,4 @@
+import {workCalendar} from "./workCalendar.ts";
 import {annualBonusAmount} from "./bonusAmount.ts";
 import type { Concept, JobOffer } from "./types";
 
@@ -52,8 +53,7 @@ export function getDecisionMetrics(offer: JobOffer,concepts?:Concept[]) {
   };
   const fixed = manualValue("c_salary_base","EUR_YEAR");
   const bonus = annualBonusAmount(offer,concepts);
-  const annualHours = readAmount(offer.annualWorkHours, 8760) || null;
-  const annualDays = readAmount(offer.annualWorkDays, 366) || null;
+  const {hours:annualHours,days:annualDays,estimatedHours,estimatedDays}=workCalendar(offer);
   const vacation = manualValue("c_vacation","DAYS_YEAR",366);
   const remote=remoteDaysPerWeek(offer);
   const officeDays=remote===null?null:5-remote;
@@ -63,7 +63,7 @@ export function getDecisionMetrics(offer: JobOffer,concepts?:Concept[]) {
       : commuteMinutes * (annualDays ?? 220) * (officeDays / 5) / 60;
 
   return {
-    fixed, bonus, annualHours, annualDays, vacation, remote, commuteHours,commuteMinutes,commuteKm:routeDistance(offer),commuteHoursWeek:routeHoursPerWeek(offer),
+    fixed, bonus, annualHours, annualDays, estimatedHours, estimatedDays, vacation, remote, commuteHours,commuteMinutes,commuteKm:routeDistance(offer),commuteHoursWeek:routeHoursPerWeek(offer),
     commuteUsesDefaultDays: commuteHours !== null && commuteHours > 0 && annualDays === null,
     cashTotal: fixed === null || bonus === null ? null : fixed + bonus,
     fixedPerHour: fixed === null || annualHours === null ? null : fixed / annualHours,

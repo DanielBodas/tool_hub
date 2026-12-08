@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { Meter, NumberStepper, SegmentStrip, YesNo, groupTone } from "./VisualControls";
 import { OfferDetailSummary } from "./OfferDetailSummary";
+import {isWorkHoursPerDay,workCalendar} from "./workCalendar";
 import {TEAM_CLIMATE,climateAnchors,climateObservation} from "./teamClimate";
 import { OfferDecisionGates } from "./DecisionComparisonCards";
 import { OfferComparison } from "./OfferComparison";
@@ -114,6 +115,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
   const [offerOfficeDays, setOfferOfficeDays] = useState<number|null>(null);
   const [offerAnnualHours, setOfferAnnualHours] = useState("");
   const [offerAnnualDays, setOfferAnnualDays] = useState("");
+  const [offerDailyHours,setOfferDailyHours]=useState("");
   const [offerIsCurrent, setOfferIsCurrent] = useState<boolean>(false);
   const [offerStatus, setOfferStatus] = useState<OfferStatus>("received");
   const [offerBonusMode,setOfferBonusMode]=useState<"amount"|"percent">("amount");
@@ -315,6 +317,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
       setOfferOfficeDays(confirmed);
       setOfferAnnualHours(offerToEdit.annualWorkHours?.toString() ?? "");
       setOfferAnnualDays(offerToEdit.annualWorkDays?.toString() ?? "");
+      setOfferDailyHours(offerToEdit.workHoursPerDay?.toString()??"");
       setOfferIsCurrent(offerToEdit.isCurrent);
       setOfferStatus(offerToEdit.status);
       setOfferBonusMode(offerToEdit.annualBonusPercent===undefined?"amount":"percent");
@@ -335,6 +338,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
       setOfferOfficeDays(null);
       setOfferAnnualHours("");
       setOfferAnnualDays("");
+      setOfferDailyHours("");
       setOfferIsCurrent(offers.length === 0);
       setOfferStatus("received");
       setOfferBonusMode("amount");setOfferBonusPercent("");
@@ -389,7 +393,9 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
   const equityEditor=<Fold label="Acciones para empleados" quiet nested meta={equityBenefit(offerValues).kind==="available"?"Disponible":undefined}>
     <EquityFields values={offerValues} onChange={setBenefitValue}/>
   </Fold>;
-  const mealOffer={values:offerValues,annualWorkDays:offerAnnualDays===""?undefined:Number(offerAnnualDays)};
+  const mealOffer={values:offerValues,annualWorkDays:offerAnnualDays===""?undefined:Number(offerAnnualDays),
+    annualWorkHours:offerAnnualHours===""?undefined:Number(offerAnnualHours),workHoursPerDay:offerDailyHours===""?undefined:Number(offerDailyHours)};
+  const calendar=workCalendar(mealOffer);
   const renderMealFields=(concept?:Concept)=><MealFields {...mealOffer} mealSaving={mealSaving} concept={concept}
     onChange={setBenefitValue} onCalendar={()=>{setOfferSection("position");setInvalidOfferField("Días trabajados al año");}}/>;
   const fallbackMeal=!concepts.some(isMealBenefit)&&<Fold label="Comida" quiet nested>{renderMealFields()}</Fold>;
@@ -401,6 +407,10 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
     }
     const annualWorkHours=offerAnnualHours===""?undefined:readAmount(Number(offerAnnualHours),8760);
     const annualWorkDays=offerAnnualDays===""?undefined:readAmount(Number(offerAnnualDays),366);
+    const workHoursPerDay=offerDailyHours===""?undefined:Number(offerDailyHours);
+    if(workHoursPerDay!==undefined&&!isWorkHoursPerDay(workHoursPerDay)){
+      offerValidationError("Introduce una jornada de 0,25 a 24 horas.","Horas de una jornada");return;
+    }
     if(offerAnnualHours!==""&&!annualWorkHours){
       offerValidationError("Introduce horas válidas o deja el campo en blanco.","Horas de trabajo al año");return;
     }
@@ -472,6 +482,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
       createdAt: editingOffer?.createdAt ?? new Date().toISOString(),
       annualWorkHours: annualWorkHours ?? undefined,
       annualWorkDays: annualWorkDays ?? undefined,
+      workHoursPerDay,
       commuteKmOneWay:offerCommuteKm===""?undefined:(readAmount(Number(offerCommuteKm))??undefined),
       commuteMinutesRoundTrip:routeMinutesToSave,
       updatedAt: new Date().toISOString(),
@@ -511,6 +522,8 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
       status: "received",
       values,
       annualWorkDays: readAmount(Number(offerAnnualDays), 366) ?? undefined,
+      annualWorkHours: readAmount(Number(offerAnnualHours), 8760) ?? undefined,
+      workHoursPerDay:offerDailyHours===""?undefined:Number(offerDailyHours),
       commuteKmOneWay: offerCommuteKm === "" ? undefined : Number(offerCommuteKm),
       commuteMinutesRoundTrip:offerRouteMinutes===""?undefined:Number(offerRouteMinutes)*2,
     };
@@ -522,6 +535,8 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
     draftRemote,
     offerValues,
     offerAnnualDays,
+    offerAnnualHours,
+    offerDailyHours,
     offerCommuteKm,
     offerRouteMinutes,
     fuel,
@@ -983,7 +998,8 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
               </div>
               <div className="mt-2">
                 <Fold label="Calendario laboral" quiet icon={CalendarDays}>
-                  <WorkCalendarFields hours={offerAnnualHours} days={offerAnnualDays}
+                  <WorkCalendarFields hours={offerAnnualHours} days={offerAnnualDays} dailyHours={offerDailyHours} calendar={calendar}
+                    onDailyHours={v=>{setOfferDailyHours(v);setOfferError("");setInvalidOfferField("");}}
                     onHours={v=>{setOfferAnnualHours(v);setOfferError("");setInvalidOfferField("");}} onDays={v=>{setOfferAnnualDays(v);setOfferError("");setInvalidOfferField("");}}/>
                 </Fold>
               </div>

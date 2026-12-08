@@ -75,6 +75,7 @@ export interface JobOffer {
   personalScores?: Record<string, number>;
   conceptNotes?: Record<string, string>; // Justification / notes per concept value
   annualWorkHours?: number;              // Contractual working time, not including travel
+  workHoursPerDay?: number;              // Assumption for a missing calendar field
   annualWorkDays?: number;               // Actual working days excluding leave and holidays
   commuteMinutesRoundTrip?: number;      // Total travel minutes on an on-site day
   commuteKmOneWay?: number;               // Distance in km (one-way)

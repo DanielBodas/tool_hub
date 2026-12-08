@@ -1,3 +1,4 @@
+import {workCalendar} from "./workCalendar.ts";
 import {DEFAULT_MEAL_SAVING,isMealBenefit,mealBenefit,mealKind} from "./offerBenefits.ts";
 import {percentBonusForConcept, isMonetaryBonus} from "./bonusAmount.ts";
 import {remoteDaysPerWeek,routeDistance,routeHoursPerWeek,routeMinutes} from "./decisionMetrics.ts";
@@ -242,10 +243,7 @@ export function annualFuelCost(offer: JobOffer,fuel:FuelSettings=DEFAULT_FUEL_SE
   const kmOneWay=routeDistance(offer);
   if(kmOneWay===null)return undefined;
 
-  const workingWeeksPerYear =
-    typeof offer.annualWorkDays === "number" && offer.annualWorkDays > 0 && offer.annualWorkDays <= 366
-      ? offer.annualWorkDays / 5
-      : 44; // Default estimate: 220 working days
+  const workingWeeksPerYear = (workCalendar(offer).days??220)/5;
   const presencialDaysPerYear = presencialDaysPerWeek * workingWeeksPerYear;
 
   const kmPerYear = presencialDaysPerYear * (kmOneWay * 2);

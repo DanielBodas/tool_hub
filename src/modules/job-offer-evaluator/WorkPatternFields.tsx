@@ -1,4 +1,5 @@
 "use client";
+import {DEFAULT_HOURS_PER_DAY,type workCalendar} from "./workCalendar";
 import {Building2,House,CalendarDays} from "lucide-react";
 import {inputStyle} from "./ScoringFields";
 import {pointsText} from "./PointsBreakdown";
@@ -38,16 +39,26 @@ export function WorkPatternFields({modality,remote,known=true,onModality,onRemot
   </div>;
 }
 
-export function WorkCalendarFields({hours,days,onHours,onDays}:{
-  hours:string;days:string;onHours:(value:string)=>void;onDays:(value:string)=>void;
+export function WorkCalendarFields({hours,days,dailyHours,calendar,onHours,onDays,onDailyHours}:{
+  hours:string;days:string;dailyHours:string;calendar:ReturnType<typeof workCalendar>;
+  onHours:(value:string)=>void;onDays:(value:string)=>void;onDailyHours:(value:string)=>void;
 }){
-  return <div className="grid grid-cols-2 gap-2">
+  return <div className="space-y-2">
+    <p className="text-xs text-muted-foreground">Con uno de los dos datos basta. Si sabes los dos, escribe ambos y se respetarán.</p>
+    <div className="grid grid-cols-2 gap-2">
       <label className="min-w-0 space-y-1 text-xs font-bold">Horas al año
-        <input aria-label="Horas de trabajo al año" type="number" min={1} max={8760} step="any" placeholder="Opcional" className={inputStyle} value={hours} onChange={e=>onHours(e.target.value)}/>
+        <input aria-label="Horas de trabajo al año" type="number" min={1} max={8760} step="any" placeholder={calendar.estimatedHours?`≈ ${pointsText(calendar.hours)}`:"Opcional"} className={inputStyle} value={hours} onChange={e=>onHours(e.target.value)}/>
       </label>
       <label className="min-w-0 space-y-1 text-xs font-bold">Días al año
-        <input aria-label="Días trabajados al año" type="number" min={1} max={366} placeholder="Opcional" className={inputStyle} value={days} onChange={e=>onDays(e.target.value)}/>
+        <input aria-label="Días trabajados al año" type="number" min={1} max={366} placeholder={calendar.estimatedDays?`≈ ${pointsText(calendar.days)}`:"Opcional"} className={inputStyle} value={days} onChange={e=>onDays(e.target.value)}/>
       </label>
-      <p className="col-span-2 text-xs text-muted-foreground">Según el calendario laboral, sin vacaciones, festivos ni trayectos.</p>
+    </div>
+    {(calendar.estimatedDays||calendar.estimatedHours)&&<p aria-live="polite" className="rounded-lg bg-primary/5 px-2.5 py-2 text-xs">
+      <strong>{calendar.estimatedHours?`≈ ${pointsText(calendar.hours)} h al año`:`≈ ${pointsText(calendar.days)} días al año`}</strong> · Estimación a {pointsText(calendar.hoursPerDay)} h/día.
+    </p>}
+    <label className="grid max-w-48 min-w-0 gap-1 text-xs font-bold">Horas de una jornada
+      <input aria-label="Horas de una jornada" type="number" min={0.25} max={24} step="any" placeholder={String(DEFAULT_HOURS_PER_DAY)} className={inputStyle} value={dailyHours} onChange={e=>onDailyHours(e.target.value)}/>
+    </label>
+    <p className="text-xs text-muted-foreground">Solo para estimar. Cuenta días trabajados, sin vacaciones ni festivos; no sumes el trayecto.</p>
   </div>;
 }

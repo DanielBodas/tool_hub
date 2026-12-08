@@ -16,7 +16,7 @@ import {getDecisionMetrics} from "./decisionMetrics";
 import type {Concept,ConceptGroup,ConceptGroupResult,EvaluationResult,JobOffer} from "./types";
 
 type Side={offer:JobOffer; result?:EvaluationResult};
-type Row={label:string;a:number|null;b:number|null;format:(v:number)=>string;delta?:(v:number)=>string;hint?:string; icon?:LucideIcon};
+type Row={label:string;a:number|null;b:number|null;format:(v:number)=>string;delta?:(v:number)=>string;hint?:string; estimated?:readonly [boolean,boolean]; icon?:LucideIcon};
 type View="summary"|"score";
 const pill="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-bold text-muted-foreground hover:bg-muted aria-pressed:bg-primary/10 aria-pressed:text-primary";
 
@@ -28,7 +28,7 @@ const complete=(r?:EvaluationResult)=>!!r&&r.finalScore!==null&&r.missingRequire
 
 function ComparisonRows({rows,names}:{rows:Row[];names:[string,string]}){
   return <dl className="divide-y divide-border/70">
-    {rows.map(({label,a,b,format,delta,hint,icon:Icon})=>{
+    {rows.map(({label,a,b,format,delta,hint,estimated,icon:Icon})=>{
       const difference=a!==null&&b!==null?b-a:null;
       const scale=a!==null&&b!==null&&a>=0&&b>=0?Math.max(a,b):0;
       return <div key={label} className="px-3 py-2.5">
@@ -37,14 +37,14 @@ function ComparisonRows({rows,names}:{rows:Row[];names:[string,string]}){
             {Icon&&<Icon aria-hidden="true" size={14} className="shrink-0 text-primary"/>}
             <span>{label}{hint&&<span className="ml-1 font-normal text-muted-foreground">{hint}</span>}</span>
           </span>
-          {difference!==null&&Math.abs(difference)>1e-8&&delta&&<span className="shrink-0 whitespace-nowrap rounded bg-primary/10 px-1.5 py-0.5 text-[11px] leading-tight text-primary">
+          {difference!==null&&Math.abs(difference)>1e-8&&delta&&!estimated?.some(Boolean)&&<span className="shrink-0 whitespace-nowrap rounded bg-primary/10 px-1.5 py-0.5 text-[11px] leading-tight text-primary">
             <span className="sr-only">Diferencia de {names[1]} respecto a {names[0]}: </span>{signed(difference,delta)}
           </span>}
         </dt>
         <dd className="mt-1 grid grid-cols-2 gap-3 text-base font-black tabular-nums">
           {[a,b].map((value,i)=><div key={i} className={`min-w-0 break-words ${i?"border-l border-border/70 pl-3":""}`}>
             <span className="sr-only">{names[i]}: </span>
-            {value===null?<span className="text-sm font-normal text-muted-foreground"><span aria-hidden="true">—</span><span className="sr-only">Sin dato</span></span>:format(value)}
+            {value===null?<span className="text-sm font-normal text-muted-foreground"><span aria-hidden="true">—</span><span className="sr-only">Sin dato</span></span>:<>{estimated?.[i]&&<span className="text-xs text-muted-foreground" aria-label="Estimado">≈ </span>}{format(value)}</>}
             {Icon&&scale>0&&<div className="mt-1.5"><Meter value={value} max={scale} tone={i?"bg-primary":"bg-muted-foreground/65"} height="h-1"/></div>}
           </div>)}
         </dd>
@@ -117,13 +117,13 @@ export function OfferComparison({offers,results,groups,concepts,fuel,mealSaving,
     {label:"Vacaciones",a:dA.vacation,b:dB.vacation,format:withUnit("días/año"),icon:CalendarDays},
   ];
   const oneWay=(value:number|null)=>value===null?null:value/2;
-  const dailyMore=[
+  const dailyMore:Row[]=[
     {label:"Tiempo de ida",a:oneWay(dA.commuteMinutes),b:oneWay(dB.commuteMinutes),format:withUnit("min"),delta:withUnit("min"),icon:Route},
     {label:"Distancia de ida",a:dA.commuteKm,b:dB.commuteKm,format:withUnit("km"),delta:withUnit("km")},
     {label:"Tiempo de trayecto al año",a:dA.commuteHours,b:dB.commuteHours,format:hoursFmt,delta:hoursFmt,hint:"estimado"},
-    {label:"Horas de trabajo al año",a:dA.annualHours,b:dB.annualHours,format:hoursFmt,delta:hoursFmt},
-    {label:"Días trabajados al año",a:dA.annualDays,b:dB.annualDays,format:withUnit("días"),delta:withUnit("días")},
-    {label:"Sueldo fijo por hora",a:dA.fixedPerHour,b:dB.fixedPerHour,format:withUnit("€/h"),delta:withUnit("€/h")},
+    {label:"Horas de trabajo al año",a:dA.annualHours,b:dB.annualHours,format:hoursFmt,delta:hoursFmt,estimated:[dA.estimatedHours,dB.estimatedHours]},
+    {label:"Días trabajados al año",a:dA.annualDays,b:dB.annualDays,format:withUnit("días"),delta:withUnit("días"),estimated:[dA.estimatedDays,dB.estimatedDays]},
+    {label:"Sueldo fijo por hora",a:dA.fixedPerHour,b:dB.fixedPerHour,format:withUnit("€/h"),delta:withUnit("€/h"),estimated:[dA.estimatedHours,dB.estimatedHours]},
   ];
   const switchView=(next:View)=>{
     setView(next);
@@ -191,7 +191,7 @@ export function OfferComparison({offers,results,groups,concepts,fuel,mealSaving,
           <DecisionBenefits offers={[a,b]} concepts={concepts} money={eurosYear} oneTimeMoney={money} mealSaving={mealSaving}/>
           <Fold quiet label="Ver jornada y trayecto al detalle" icon={Route}>
             <ComparisonRows rows={dailyMore} names={names}/>
-            <p className="px-3 pt-1 text-[11px] text-muted-foreground">Usamos 220 días laborables cuando no hay calendario informado. Combustible: {fuelSummary(fuel)}.</p>
+            <p className="px-3 pt-1 text-[11px] text-muted-foreground">≈ indica una estimación. Para el trayecto, usamos 220 días solo si no hay forma de estimar el calendario. Combustible: {fuelSummary(fuel)}.</p>
           </Fold>
         </div>
       </>}

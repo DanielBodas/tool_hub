@@ -107,10 +107,10 @@ export function DecisionBenefits({offers,concepts,money,oneTimeMoney,mealSaving}
           {meals.map((m,i)=><div key={i} className={cell(i)}>
             <span className="sr-only">{offers[i].title}: </span>
             <strong className="block text-sm">{m.kind===null?m.annual===null?"Sin dato":"Tipo no indicado":mealTypes[m.kind]}</strong>
-            {m.kind===1&&m.days!==null&&<span className="block text-muted-foreground">{m.days} comidas al año</span>}
+            {m.kind===1&&m.days!==null&&<span className="block text-muted-foreground">{m.estimatedDays?"≈ ":""}{m.days} comidas al año</span>}
             {m.kind===2&&m.face!==null&&<span className="block text-muted-foreground">{money(m.face)} ofrecidos</span>}
             {m.kind!==0&&(m.kind!==null||m.annual!==null)&&
-              <span className="block">{m.annual===null?(m.kind===1?"Faltan días trabajados":"Valor por estimar"):`${money(m.annual)} aprovechables`}</span>}
+              <span className="block">{m.annual===null?(m.kind===1?"Faltan días trabajados":"Valor por estimar"):`${m.kind===1&&m.estimatedDays?"≈ ":""}${money(m.annual)} aprovechables`}</span>}
           </div>)}
         </dd>
       </div>}

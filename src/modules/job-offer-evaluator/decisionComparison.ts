@@ -1,3 +1,4 @@
+import {workCalendar} from "./workCalendar.ts";
 import {mealBenefit,MEAL_ID} from "./offerBenefits.ts";
 import type {Concept, EvaluationResult, JobOffer} from "./types";
 import {confirmedOfficeDaysPerWeek, readAmount, routeDistance} from "./decisionMetrics.ts";
@@ -57,6 +58,6 @@ export function comparisonFuel(offer:JobOffer,fuel:FuelSettings):number|null {
   if(office===0)return 0;
   const distance=routeDistance(offer);
   if(office===null||distance===null)return null;
-  const weeks=(readAmount(offer.annualWorkDays,366)||220)/5;
+  const weeks=(workCalendar(offer).days??220)/5;
   return readAmount(Math.round(weeks*office*distance*2/100*fuel.consumptionL100*fuel.priceEurL));
 }

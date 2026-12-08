@@ -19,11 +19,11 @@ function BenefitNumber({field,values,onChange}:Props&{field:keyof typeof benefit
   </label>;
 }
 
-export function MealFields({values,onChange,concept,annualWorkDays,mealSaving,onCalendar}:Props&{
-  concept?:Concept;annualWorkDays?:number;mealSaving:number;onCalendar:()=>void;
+export function MealFields({values,onChange,concept,annualWorkDays,annualWorkHours,workHoursPerDay,mealSaving,onCalendar}:Props&{
+  concept?:Concept;annualWorkDays?:number;annualWorkHours?:number;workHoursPerDay?:number;mealSaving:number;onCalendar:()=>void;
 }){
   const id=useId();
-  const meal=mealBenefit({values,annualWorkDays},concept,mealSaving);
+  const meal=mealBenefit({values,annualWorkDays,annualWorkHours,workHoursPerDay},concept,mealSaving);
   return <div className="space-y-2">
     <label htmlFor={id} className="block text-xs font-semibold">Tipo de ayuda de comida</label>
     <select id={id} className={inputStyle} value={meal.kind??""}
@@ -33,7 +33,7 @@ export function MealFields({values,onChange,concept,annualWorkDays,mealSaving,on
     </select>
     {meal.kind===1&&<>
       {meal.days===null?<button type="button" className={compactButton} onClick={onCalendar}>Añadir días trabajados</button>:
-        <p className="text-xs text-muted-foreground">{meal.days} días trabajados × {euros.format(meal.saving)} por comida</p>}
+        <p className="text-xs text-muted-foreground">{meal.estimatedDays?"≈ ":""}{meal.days} días trabajados × {euros.format(meal.saving)} por comida</p>}
     </>}
     {meal.kind===2&&<>
       <BenefitNumber field={mealFields.face} values={values} onChange={onChange}/>
@@ -41,7 +41,7 @@ export function MealFields({values,onChange,concept,annualWorkDays,mealSaving,on
       {meal.face!==null&&values[mealFields.used]!==meal.face&&<button type="button" className={compactButton}
         onClick={()=>onChange(mealFields.used,meal.face??undefined)}>Aprovecharía todo</button>}
     </>}
-    {meal.annual!==null&&meal.kind!==0&&<p className="rounded-lg bg-primary/5 px-2 py-1.5 text-xs">Valor anual para ti: <strong>{euros.format(meal.annual)}</strong></p>}
+    {meal.annual!==null&&meal.kind!==0&&<p className="rounded-lg bg-primary/5 px-2 py-1.5 text-xs">Valor anual para ti: <strong>{meal.kind===1&&meal.estimatedDays?"≈ ":""}{euros.format(meal.annual)}</strong></p>}
   </div>;
 }
 

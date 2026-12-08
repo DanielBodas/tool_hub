@@ -1,3 +1,4 @@
+import {workCalendar} from "./workCalendar.ts";
 import {readAmount} from "./decisionMetrics.ts";
 import type {Concept,JobOffer} from "./types";
 
@@ -25,17 +26,18 @@ export const mealKind=(values:JobOffer["values"])=>{
   const n=values[mealFields.kind];
   return n===0||n===1||n===2?n:null;
 };
-export function mealBenefit({values,annualWorkDays}:Pick<JobOffer,"values"|"annualWorkDays">,concept?:Concept,mealSaving=DEFAULT_MEAL_SAVING){
+export function mealBenefit(offer:Pick<JobOffer,"values"|"annualWorkDays"|"annualWorkHours"|"workHoursPerDay">,concept?:Concept,mealSaving=DEFAULT_MEAL_SAVING){
+  const {values}=offer;
   const saving=readMealSaving(mealSaving);
   const kind=mealKind(values);
   const number=(field:keyof typeof benefitNumbers)=>readAmount(values[field],benefitNumbers[field].max);
-  const days=typeof annualWorkDays==="number"&&Number.isInteger(annualWorkDays)&&annualWorkDays>=1&&annualWorkDays<=366?annualWorkDays:null;
+  const {days,estimatedDays}=workCalendar(offer);
   const face=number(mealFields.face),used=number(mealFields.used);
   const old=isMealBenefit(concept)?readAmount(values[MEAL_ID]):null;
   const legacy=old===null?null:readAmount(old*(concept?.unit==="EUR_MONTH"?12:1));
   const annual=kind===0?0:kind===1?days!==null?Math.round(days*saving*100)/100:null
     :kind===2?face===0?0:face!==null&&used!==null&&used<=face?used:null:legacy;
-  return {kind,annual,days,saving,face};
+  return {kind,annual,days,saving,face,estimatedDays};
 }
 
 export function equityBenefit(values:JobOffer["values"]){

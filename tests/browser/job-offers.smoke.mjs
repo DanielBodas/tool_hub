@@ -157,6 +157,24 @@ try{
    assert.equal(await form.getByRole('textbox',{name:'Título del puesto'}).evaluate(el=>el===document.activeElement),true);
    await form.getByRole('textbox',{name:'Título del puesto'}).fill(name);
    await form.getByRole('textbox',{name:'Empresa'}).fill(company);
+   if(company==='Empresa Sur'){
+     await form.getByText('Calendario laboral',{exact:true}).click();
+     const hours=form.getByRole('spinbutton',{name:'Horas de trabajo al año'});
+     const days=form.getByRole('spinbutton',{name:'Días trabajados al año'});
+     await hours.fill('1685');
+     await form.getByText('≈ 211 días al año',{exact:true}).waitFor();
+     assert.equal(await days.inputValue(),'');
+     await hours.clear();
+     await days.fill('200');
+     await form.getByText(/≈ 1600 h al año/).waitFor();
+     await form.getByRole('spinbutton',{name:'Horas de una jornada'}).fill('7.5');
+     await form.getByText(/≈ 1500 h al año/).waitFor();
+     await hours.fill('1600');
+     assert.equal(await form.getByText(/Estimación a/).isVisible(),false);
+     await days.clear();
+     await form.getByText('≈ 213 días al año',{exact:true}).waitFor();
+   }
+
    await form.getByRole('button',{name:'Evaluación',exact:true}).click();
    await form.getByRole('heading',{name:'Datos y valoraciones'}).waitFor();
    await form.locator('summary').filter({hasText:'Retribución y beneficios'}).click();
@@ -258,6 +276,9 @@ try{
  const savedOffer=(await (await context.request.get(api)).json()).offers.find(offer=>offer.title==='Oferta Sur');
  const savedValues=savedOffer.values;
  assert.equal(savedOffer.personalScores.c_team_climate,7);
+ assert.equal(savedOffer.annualWorkHours,1600);
+ assert.equal(savedOffer.annualWorkDays,undefined);
+ assert.equal(savedOffer.workHoursPerDay,7.5);
  assert.equal(savedOffer.annualBonusPercent,10);assert.equal(savedValues.c_bonus_annual,undefined);
  const north=(await (await context.request.get(api)).json()).offers.find(offer=>offer.company==='Empresa Norte');
  assert.equal(north.annualBonusPercent,undefined);assert.equal(north.values.c_bonus_annual,4000);
@@ -293,6 +314,7 @@ try{
  await comparable.getByText(/1[.\s]?200 €.*aprovechables/).waitFor();
  await comparable.getByText('Ver jornada y trayecto al detalle',{exact:true}).click();
  await comparable.getByText('Sueldo fijo por hora',{exact:false}).first().scrollIntoViewIfNeeded();
+ await comparable.getByText(/213 días/).waitFor();
  const anchored=p.getByRole('navigation',{name:'Vistas de la comparativa'});
  const picker=desktop?p.getByRole('button',{name:'Cambiar Oferta Sur, Empresa Sur'}):anchored.getByRole('button',{name:/Elegir otro puesto en lugar de Oferta Sur/});
  if(!desktop)await picker.waitFor();

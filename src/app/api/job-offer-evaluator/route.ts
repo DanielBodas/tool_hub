@@ -13,6 +13,7 @@ import { applyMarketCurve, MARKET_ANCHORS, refreshMarketDefault } from "@/module
 import { initializeConceptGates, isDecisionGates, readDecisionGates, type DecisionGates } from "@/modules/job-offer-evaluator/decisionGates";
 import {compensationLabel,isMealSaving,mealLabel,readMealSaving,validateBenefitValues} from "@/modules/job-offer-evaluator/offerBenefits";
 import {addTeamClimateDefault} from "@/modules/job-offer-evaluator/teamClimate";
+import {isWorkHoursPerDay} from "@/modules/job-offer-evaluator/workCalendar";
 import {annualizeGrossSalary} from "@/modules/job-offer-evaluator/bonusAmount";
 import type { Concept, ConceptGroup, JobOffer } from "@/modules/job-offer-evaluator/types";
 
@@ -66,7 +67,7 @@ function validWorkspace(data:Record<string,unknown>){
       optional(o.annualBonusPercent,v=>v===null||number(v,0))&&
       optional(o.personalScores,v=>records(v,n=>number(n,0,10)))&&optional(o.conceptNotes,v=>records(v,text))&&
       optional(o.commuteKmOneWay,v=>number(v,0))&&optional(o.commuteMinutesRoundTrip,v=>number(v,0,1440))&&
-      optional(o.officeDaysPerWeek,v=>number(v,0,5))&&optional(o.annualWorkDays,v=>number(v,1,366))&&
+      optional(o.officeDaysPerWeek,v=>number(v,0,5))&&optional(o.annualWorkDays,v=>number(v,1,366))&&optional(o.workHoursPerDay,isWorkHoursPerDay)&&
       optional(o.annualWorkHours,v=>number(v,0,8760)));
 }
 const workspaceGates=(value:unknown,offers:JobOffer[],concepts:Concept[])=>{
