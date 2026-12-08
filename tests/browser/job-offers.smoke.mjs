@@ -400,7 +400,7 @@ try{
  assert.ok(heroBox.height<205,`Expected compact summary, found ${heroBox.height}px`);
  const essentials=offerDetails.getByRole('region',{name:'Imprescindibles',exact:true});
  for(const [name,detail] of [['Trayecto semanal',/4 h\/semana.*Máximo/],['Teletrabajo',/Mínimo: 4/]]){
-   const failed=essentials.getByRole('listitem').filter({has:essentials.getByText(name,{exact:true})});
+   const failed=essentials.getByRole('listitem').filter({has:p.getByText(name,{exact:true})});
    await failed.getByText('No cumple',{exact:true}).waitFor();
    await failed.getByText(detail).waitFor();
  }
