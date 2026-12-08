@@ -3,8 +3,9 @@ import {useId} from "react";
 import {RotateCcw} from "lucide-react";
 import {pointsText} from "./PointsBreakdown";
 
-export function RatingScale({label,accessibleLabel,value,onChange}:{
+export function RatingScale({label,accessibleLabel,value,onChange,anchors}:{
   label:string;accessibleLabel:string;value:number|undefined;onChange:(value:number|undefined)=>void;
+  anchors?:readonly {score:number;label:string}[];
 }){
   const id=useId();
   const valid=typeof value==="number"&&Number.isFinite(value);
@@ -33,8 +34,10 @@ export function RatingScale({label,accessibleLabel,value,onChange}:{
         onKeyDown={e=>{if(!valid&&(e.key==="Enter"||e.key===" ")){e.preventDefault();onChange(e.currentTarget.valueAsNumber);}}}
         className={`relative m-0 h-11 w-full cursor-pointer appearance-none rounded-md bg-transparent focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-slider-thumb]:size-5 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:rounded-full [&::-moz-range-thumb]:size-5 [&::-moz-range-thumb]:rounded-full [&::-moz-range-thumb]:border-0 ${valid?"[&::-webkit-slider-thumb]:bg-primary [&::-moz-range-thumb]:bg-primary":"[&::-webkit-slider-thumb]:bg-muted-foreground [&::-moz-range-thumb]:bg-muted-foreground"}`}/>
     </div>
-    <div className="-mt-1 flex justify-between text-[11px] font-semibold tabular-nums text-muted-foreground" aria-hidden="true">
+    {anchors?<ul className="grid grid-cols-3 gap-1 text-center text-[11px] leading-tight">
+      {anchors.map(({score,label})=><li key={score} className="min-w-0 rounded-md bg-background px-1 py-1.5 [overflow-wrap:anywhere]"><strong className="block text-primary">{score}</strong>{label}</li>)}
+    </ul>:<div className="-mt-1 flex justify-between text-[11px] font-semibold tabular-nums text-muted-foreground" aria-hidden="true">
       <span>0</span><span>5</span><span>10</span>
-    </div>
+    </div>}
   </div>;
 }

@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { Meter, NumberStepper, SegmentStrip, YesNo, groupTone } from "./VisualControls";
 import { OfferDetailSummary } from "./OfferDetailSummary";
+import {TEAM_CLIMATE,climateAnchors,climateObservation} from "./teamClimate";
 import { OfferDecisionGates } from "./DecisionComparisonCards";
 import { OfferComparison } from "./OfferComparison";
 import { DecisionExampleBanner, DecisionProfileControls } from "./DecisionPreviewControls";
@@ -1017,12 +1018,13 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
                     const measured=offerValues[c.id],source=conceptSource(c);
                     const routeTitle=drivesCar&&(c.id==="c_commute"||c.name==="Trayecto al trabajo");
                     const title=mealLabel(c);
+                    const climate=c.id===TEAM_CLIMATE&&c.scoreMode==="personal";
                     const roleLevels=careerLevels(c);
                     const careerEvidenceKey=`career_evidence_${c.id}`;
                     const careerEvidenceKnown=typeof offerValues[careerEvidenceKey]==="number"&&offerValues[careerEvidenceKey]===offerPersonalScores[c.id];
                     const unit=conceptUnitText(c);
                     return <section aria-label={title} key={c.id} className="min-w-0 overflow-hidden rounded-xl border border-border/70 bg-card">
-                    <div className="flex flex-wrap items-baseline gap-1.5 border-b border-border/60 bg-muted/40 px-2.5 py-2"><h3 className="min-w-0 break-words font-bold">{title}</h3>{c.optional&&<span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">Extra</span>}</div>
+                    <div className="flex flex-wrap items-baseline gap-1.5 border-b border-border/60 bg-muted/40 px-2.5 py-2"><h3 className="min-w-0 break-words font-bold">{title}</h3>{c.optional&&<span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">Extra</span>}{climate&&<span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${offerIsCurrent?"bg-blue-500/10 text-primary":"bg-amber-500/10 text-amber-800 dark:text-amber-400"}`}>{climateObservation(offerIsCurrent)}</span>}</div>
 
                     <div className="space-y-2 px-2.5 py-2">
                     {drivesWork&&workPatternFields}
@@ -1059,6 +1061,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
                         }}/>
                       </label>)}
                     {drivesCar&&renderRouteFields(!routeTitle)}
+                    {climate&&<p className="text-xs text-muted-foreground">{offerIsCurrent?"Piensa en cómo se trata y colabora tu equipo cuando hay presión.":"Puntúa según lo que hayas visto o te hayan contado. Sin señales suficientes, déjalo pendiente."}</p>}
                     {(c.id==="c_commute"?draftRemote<5:!!c.scoreMode&&c.scoreMode!=="objective")&&<>
                       {roleLevels?<CareerEvidenceField name={c.name} levels={roleLevels} value={offerPersonalScores[c.id]} confirmed={careerEvidenceKnown} onChange={level=>{
                         setOfferPersonalScores(previous=>{const next={...previous};if(!level)delete next[c.id];else next[c.id]=level.score;return next;});
@@ -1069,13 +1072,14 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
                           return next;
                         });
                       }}/>:<RatingScale label={c.id==="c_commute"?"¿Qué tal llevas este trayecto? (10 = muy llevadero)":"Mi valoración"} accessibleLabel={`Mi valoración de ${c.name}`}
-                        value={offerPersonalScores[c.id]} onChange={value=>setOfferPersonalScores(previous=>{const next={...previous};if(value===undefined)delete next[c.id];else next[c.id]=value;return next;})}/>}
+                        anchors={climate?climateAnchors:undefined} value={offerPersonalScores[c.id]} onChange={value=>setOfferPersonalScores(previous=>{const next={...previous};if(value===undefined)delete next[c.id];else next[c.id]=value;return next;})}/>}
                       {c.id==="c_commute"&&c.scoreMode!=="both"&&c.scoreMode!=="personal"&&<p className="text-xs text-muted-foreground">La valoración se guarda. Para que cuente, elige «Ambos» en la configuración del trayecto.</p>}
                     </>}
                     <Fold label={c.description&&!roleLevels?"Guía y comentario":"Comentario"} meta={offerConceptNotes[c.id]?"Añadido":undefined} quiet bare icon={MessageSquare}>
                       {c.description&&!roleLevels&&<p className="mb-2 text-xs text-muted-foreground">{c.description}</p>}
+                      {climate&&!offerIsCurrent&&<p className="mb-2 text-xs text-muted-foreground">En entrevista: «¿Qué pasó la última vez que el equipo no llegó a un plazo?»</p>}
                       <label className="block space-y-1"><span className="sr-only">Comentario</span>
-                      <input className={inputStyle} value={offerConceptNotes[c.id]??""} onChange={e=>setOfferConceptNotes(old=>({...old,[c.id]:e.target.value}))}/>
+                      <input className={inputStyle} placeholder={climate?"¿En qué te basas?":undefined} value={offerConceptNotes[c.id]??""} onChange={e=>setOfferConceptNotes(old=>({...old,[c.id]:e.target.value}))}/>
                       </label>
                     </Fold>
                     </div>

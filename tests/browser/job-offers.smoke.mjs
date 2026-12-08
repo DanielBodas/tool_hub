@@ -233,6 +233,16 @@ try{
      await selectCareer('Equipo a cargo','Equipo propio y estable');
      await selectCareer('Autonomía y alcance','Decides hoja de ruta y métricas');
      await selectCareer('Trayectoria hacia producto, IA o datos','Entregas un piloto con usuarios');
+     await form.locator('summary').filter({hasText:'Entorno y estabilidad'}).click();
+     const climate=form.getByRole('region',{name:'Ambiente de trabajo',exact:true});
+     await climate.getByText('Estimación de la oferta',{exact:true}).waitFor();
+     await climate.getByText('Sin nota',{exact:true}).waitFor();
+     await climate.getByText(/Confianza y apoyo/).waitFor();
+     const climateScore=climate.getByRole('slider',{name:'Mi valoración de Ambiente de trabajo'});
+     await climateScore.press('Home');
+     for(let i=0;i<7;i++)await climateScore.press('ArrowRight');
+     await climate.getByText('7/10',{exact:true}).waitFor();
+
      await form.locator('summary').filter({hasText:'Notas de la oferta'}).click();
      await form.getByRole('textbox',{name:'Notas de la oferta'}).fill('Nota de prueba para verificar el desplazamiento interior. '.repeat(85));
      await checkOverflow();
@@ -247,6 +257,7 @@ try{
  await create('Oferta Sur','Empresa Sur');
  const savedOffer=(await (await context.request.get(api)).json()).offers.find(offer=>offer.title==='Oferta Sur');
  const savedValues=savedOffer.values;
+ assert.equal(savedOffer.personalScores.c_team_climate,7);
  assert.equal(savedOffer.annualBonusPercent,10);assert.equal(savedValues.c_bonus_annual,undefined);
  const north=(await (await context.request.get(api)).json()).offers.find(offer=>offer.company==='Empresa Norte');
  assert.equal(north.annualBonusPercent,undefined);assert.equal(north.values.c_bonus_annual,4000);
@@ -437,6 +448,8 @@ try{
  await offerDetails.getByText('Tiempo y conciliación',{exact:true}).click();
  await offerDetails.getByRole('listitem').filter({hasText:'Teletrabajo'}).getByText(/Nota del concepto: 10\/10/).waitFor();
  await offerDetails.getByText('12 km · 60 min de ida',{exact:true}).waitFor();
+ await offerDetails.getByText('Entorno y estabilidad',{exact:true}).click();
+ await offerDetails.getByText('Estimación de la oferta: 7/10',{exact:true}).waitFor();
  await offerDetails.getByText('Más información',{exact:true}).click();
  assert.deepEqual(await frame(offerDetails),detailFrame);
  const detailBody=offerDetails.locator('[data-editor-body]');

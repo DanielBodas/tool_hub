@@ -1,12 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {createDecisionPreset,createDecisionDemoOffers,copyOffersForDecisionPreset} from "../src/modules/job-offer-evaluator/decisionPreset.ts";
+import {TEAM_CLIMATE, addTeamClimateDefault} from "../src/modules/job-offer-evaluator/teamClimate.ts";
 import {DEFAULT_CONCEPTS,evaluateJobOffers,templateWeights} from "../src/modules/job-offer-evaluator/initialData.ts";
 
-test("the preset has eleven base criteria, caps extras at five and derives the reference anchors",()=>{
+test("the preset has twelve base criteria, caps extras at five and derives the reference anchors",()=>{
   const {groups,concepts}=createDecisionPreset(60000);
   assert.deepEqual(groups.map(g=>g.weight),[30,30,25,15]);
-  assert.equal(concepts.filter(c=>!c.optional&&c.weight>0).length,11);
+  assert.equal(concepts.filter(c=>!c.optional&&c.weight>0).length,12);
   assert.equal(concepts.filter(c=>c.optional).reduce((n,c)=>n+c.bonusPoints,0),5);
   assert.equal(concepts.find(c=>c.id==="c_health").monetaryEquivalencePerUnit,undefined);
   assert.equal(concepts.find(c=>c.id==="c_vacation").monetaryEquivalencePerUnit,undefined);
@@ -15,7 +16,7 @@ test("the preset has eleven base criteria, caps extras at five and derives the r
   const caps=Object.fromEntries(templateWeights(concepts,groups).flatMap(g=>g.criteria.map(({concept,maxPoints})=>[concept.id,maxPoints])));
   assert.deepEqual([caps.c_commute,caps.c_telework,caps.c_schedule_flex,caps.c_vacation],[10,7.5,7.5,5]);
   assert.deepEqual([caps.c_team_direct,caps.c_role_autonomy,caps.c_growth],[10,7.5,7.5]);
-  assert.deepEqual([caps.c_line_manager,caps.c_workload,caps.c_role_stability],[7.5,5,2.5]);
+  assert.deepEqual([caps.c_line_manager,caps.c_workload,caps.c_role_stability,caps[TEAM_CLIMATE]],[5.625,3.75,1.875,3.75]);
   assert.deepEqual([caps.c_training,caps.c_sign_on],[0,0]);
 });
 
@@ -61,4 +62,25 @@ test("the two fictional roles have complete scores and visibly trade time agains
  const offer=scores.find(s=>s.offerId==="decision-demo-offer");
  assert.ok(current.groupResults[0].basePoints<offer.groupResults[0].basePoints);
  assert.ok(current.groupResults[1].basePoints>offer.groupResults[1].basePoints);
+});
+
+
+test("adds the missing climate criterion once without overwriting existing weights or personal ratings",()=>{
+ const {groups,concepts}=createDecisionPreset();
+ const previous=concepts.filter(c=>c.id!==TEAM_CLIMATE);
+ const updated=addTeamClimateDefault(previous,groups);
+ assert.equal(updated.find(c=>c.id===TEAM_CLIMATE).groupId,"g_environment");
+ assert.deepEqual(updated.slice(0,-1),previous);
+ assert.equal(addTeamClimateDefault(updated,groups),updated);
+ assert.equal(addTeamClimateDefault(previous,groups,true),previous);
+ const custom=[...previous,{...concepts.find(c=>c.id===TEAM_CLIMATE),id:"custom_clima",name:"Clima laboral",weight:7}];
+ assert.equal(addTeamClimateDefault(custom,groups),custom);
+ const [offer]=createDecisionDemoOffers();
+ const {c_team_climate:ignored,...personalScores}=offer.personalScores;
+ void ignored;
+ const [result]=evaluateJobOffers([{...offer,personalScores}],updated,groups);
+ const criterion=result.groupResults.flatMap(g=>g.criteria).find(c=>c.conceptId===TEAM_CLIMATE);
+ assert.equal(criterion.score10,null);
+ assert.equal(criterion.points,null);
+ assert.equal(result.missingRequired,1);
 });

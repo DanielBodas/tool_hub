@@ -50,6 +50,22 @@ try{
   const docs=JSON.parse(await readFile(file,"utf8"));
   assert.deepEqual(docs.find(doc=>doc._id==="comparison-workspace"),fixture);
   assert.equal(docs.find(doc=>doc._id==="decision-workspace").revision,saved.revision);
+  const oldDecision=docs.find(doc=>doc._id==="decision-workspace");
+  delete oldDecision.teamClimateIntroduced;
+  oldDecision.concepts=oldDecision.concepts.filter(c=>c.id!=="c_team_climate");
+  const originalDecision=JSON.stringify(docs,null,2);
+  await writeFile(file,originalDecision);
+  const updated=await (await context.get(endpoint,{headers})).json();
+  assert.equal(updated.concepts.find(c=>c.id==="c_team_climate")?.groupId,"g_environment");
+  assert.equal(updated.offers[0].personalScores.c_team_climate,undefined);
+  assert.equal(await readFile(file,"utf8"),originalDecision,"Opening an existing workspace must not write new data");
+  const remove=await context.post(endpoint,{headers,data:{...updated,type:"full_sync",
+    concepts:updated.concepts.filter(c=>c.id!=="c_team_climate"),
+  }});
+  assert.equal(remove.status(),200);
+  const afterRemoval=await (await context.get(endpoint,{headers})).json();
+  assert.equal(afterRemoval.concepts.some(c=>c.id==="c_team_climate"),false,"Do not recreate an explicitly removed criterion");
+
   console.log("PASS: copy-on-first-save, compatible legacy data, full persistence, original snapshot unchanged");
 }finally{
   await context.dispose();

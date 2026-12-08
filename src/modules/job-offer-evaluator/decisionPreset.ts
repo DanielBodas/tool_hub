@@ -1,5 +1,6 @@
 import {mealFields,equityFields,validateBenefitValues} from "./offerBenefits.ts";
 import {confirmedOfficeDaysPerWeek,readAmount} from "./decisionMetrics.ts";
+import {teamClimateConcept} from "./teamClimate.ts";
 import type {Concept,ConceptGroup,JobOffer} from "./types";
 
 const DIRECT="g_direct", TIME="g_flexibility", ROLE="g_role", ENVIRONMENT="g_environment";
@@ -55,6 +56,7 @@ export function createDecisionPreset(referenceFixed?:number):{groups:ConceptGrou
     opinion("c_growth",ROLE,"Trayectoria hacia producto, IA o datos",3,"0: no te acerca · 3: solo contacto · 6: piloto con usuarios · 8: producción con métricas · 10: escalas con resultados."),
     {id:"c_training",groupId:ROLE,name:"Presupuesto de formación",description:"Dato de contexto. La nota valora las oportunidades reales de aprender, no el presupuesto anunciado.",unit:"EUR_YEAR",type:"weighted_score",weight:0,isPositive:true,scoreMode:"objective"},
     opinion("c_line_manager",ENVIRONMENT,"Responsable directo",3,"0: hay señales claras de falta de apoyo · 5: expectativas y trato razonables · 10: ejemplos de apoyo, confianza y criterio."),
+    teamClimateConcept(ENVIRONMENT),
     opinion("c_workload",ENVIRONMENT,"Carga sostenible",2,"0: urgencias u horas extra habituales · 5: picos acotados · 10: ritmo sostenible y desconexión que se respeta."),
     opinion("c_role_stability",ENVIRONMENT,"Estabilidad del puesto",1,"0: continuidad incierta · 5: financiación o continuidad razonable · 10: rol estructural, con presupuesto y mandato confirmados."),
   ]};
@@ -66,12 +68,12 @@ export function createDecisionDemoOffers():JobOffer[] {
     {id:"decision-demo-current",title:"Puesto actual (ejemplo)",company:"Empresa A · ficticia",location:"Madrid",isCurrent:true,status:"current",
       workModality:"hibrido",officeDaysPerWeek:2,annualWorkHours:1720,annualWorkDays:220,commuteMinutesRoundTrip:48,commuteKmOneWay:15,
       values:{c_salary_base:60000,c_bonus_annual:2400,c_vacation:26,c_health:true,c_pension:1800,c_meal_vouchers:80,c_training:900,c_telework:3,c_direct_reports_confirmed:false},
-      personalScores:{c_commute:8,c_schedule_flex:9,c_team_direct:0,c_role_autonomy:7,c_growth:5,c_line_manager:9,c_workload:8,c_role_stability:8},
+      personalScores:{c_commute:8,c_schedule_flex:9,c_team_direct:0,c_role_autonomy:7,c_growth:5,c_line_manager:9,c_team_climate:8,c_workload:8,c_role_stability:8},
     },
     {id:"decision-demo-offer",title:"Nueva oferta (ejemplo)",company:"Empresa B · ficticia",location:"Madrid",isCurrent:false,status:"received",
       workModality:"hibrido",officeDaysPerWeek:3,annualWorkHours:1800,annualWorkDays:224,commuteMinutesRoundTrip:104,commuteKmOneWay:19,annualBonusPercent:10,
       values:{c_salary_base:78000,c_vacation:23,c_health:false,c_pension:0,c_meal_vouchers:110,c_sign_on:2500,c_training:1200,c_telework:2,c_direct_reports_confirmed:true},
-      personalScores:{c_commute:4,c_schedule_flex:5,c_team_direct:10,c_role_autonomy:8,c_growth:9,c_line_manager:6,c_workload:5,c_role_stability:7},
+      personalScores:{c_commute:4,c_schedule_flex:5,c_team_direct:10,c_role_autonomy:8,c_growth:9,c_line_manager:6,c_team_climate:6,c_workload:5,c_role_stability:7},
     },
   ];
 }

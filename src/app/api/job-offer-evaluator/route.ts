@@ -12,6 +12,7 @@ import { createDecisionPreset, copyOffersForDecisionPreset } from "@/modules/job
 import { applyMarketCurve, MARKET_ANCHORS, refreshMarketDefault } from "@/modules/job-offer-evaluator/marketBenchmark";
 import { initializeConceptGates, isDecisionGates, readDecisionGates, type DecisionGates } from "@/modules/job-offer-evaluator/decisionGates";
 import {compensationLabel,isMealSaving,mealLabel,readMealSaving,validateBenefitValues} from "@/modules/job-offer-evaluator/offerBenefits";
+import {addTeamClimateDefault} from "@/modules/job-offer-evaluator/teamClimate";
 import {annualizeGrossSalary} from "@/modules/job-offer-evaluator/bonusAmount";
 import type { Concept, ConceptGroup, JobOffer } from "@/modules/job-offer-evaluator/types";
 
@@ -21,7 +22,7 @@ const TOOL = "job-offer-evaluator";
 const ID = "decision-workspace";
 const LEGACY_ID = "comparison-workspace";
 type Workspace = {offers:JobOffer[]; concepts:Concept[]; groups:ConceptGroup[];fuel:FuelSettings;mealSaving?:number;gates:DecisionGates};
-type Snapshot = Workspace & {_id:string; revision:string};
+type Snapshot = Workspace & {_id:string; revision:string;teamClimateIntroduced?:true};
 async function canAccess() {
   const session=await getServerSession(authOptions);
   if (session && isUserAllowedForTool(TOOL,session.user?.email,session.user?.role)) return true;
@@ -77,7 +78,10 @@ export async function GET(){
   try{
     const db=await database();
     const saved:Snapshot|null=await collection(db).findOne({_id:ID});
-    if(saved) return reply({offers:saved.offers,concepts:refreshMarketDefault(saved.concepts.map(normalizeOfferConcept)).map(c=>({...c,name:mealLabel(c)})),groups:saved.groups.map(g=>({...g,name:compensationLabel(g)})),fuel:readFuelSettings(saved.fuel),mealSaving:readMealSaving(saved.mealSaving),gates:workspaceGates(saved.gates,saved.offers,saved.concepts),revision:saved.revision});
+    if(saved){
+      const concepts=addTeamClimateDefault(refreshMarketDefault(saved.concepts.map(normalizeOfferConcept)).map(c=>({...c,name:mealLabel(c)})),saved.groups,saved.teamClimateIntroduced);
+      return reply({offers:saved.offers,concepts,groups:saved.groups.map(g=>({...g,name:compensationLabel(g)})),fuel:readFuelSettings(saved.fuel),mealSaving:readMealSaving(saved.mealSaving),gates:workspaceGates(saved.gates,saved.offers,concepts),revision:saved.revision});
+    }
     // Reading the initial workspace never writes anything. The first explicit save creates the new record.
     const previous:Snapshot|null=await collection(db).findOne({_id:LEGACY_ID});
     let sourceOffers:JobOffer[],sourceConcepts:Concept[];
@@ -111,7 +115,7 @@ export async function POST(request:Request){
     if(!data||data.type!=="full_sync"||!validWorkspace(data)||!isDecisionGates(data.gates)||(data.fuel!==undefined&&!isFuelSettings(data.fuel))||(data.mealSaving!==undefined&&!isMealSaving(data.mealSaving))||(data.revision!==null&&typeof data.revision!=="string"))return reply({error:"Datos no válidos"},400);
     const store=collection(await database());
     const revision=randomUUID();
-    const snapshot={offers:data.offers,concepts:data.concepts,groups:data.groups,gates:readDecisionGates(data.gates),revision,...(data.fuel===undefined?{}:{fuel:readFuelSettings(data.fuel)}),...(data.mealSaving===undefined?{}:{mealSaving:data.mealSaving})};
+    const snapshot={teamClimateIntroduced:true,offers:data.offers,concepts:data.concepts,groups:data.groups,gates:readDecisionGates(data.gates),revision,...(data.fuel===undefined?{}:{fuel:readFuelSettings(data.fuel)}),...(data.mealSaving===undefined?{}:{mealSaving:data.mealSaving})};
     if(data.revision===null){
       const existing=await store.findOne({_id:ID});
       if(existing)return reply({error:"Conflicto de versión"},409);
