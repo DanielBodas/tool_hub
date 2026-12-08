@@ -23,7 +23,7 @@ import { comparisonFuel } from "./decisionComparison";
 import { validScorePoints } from "./scoreCurves";
 import { RatingScale } from "./RatingScale";
 import { WorkCalendarFields, WorkPatternFields } from "./WorkPatternFields";
-import { BriefcaseBusiness, SlidersHorizontal, ArrowLeftRight, Plus, Pencil, Gauge, Check, Fuel, Utensils, ChevronRight, Layers, Clock3, MessageSquare, CalendarDays, ClipboardCheck } from "lucide-react";
+import { BriefcaseBusiness, SlidersHorizontal, ArrowLeftRight, Plus, Pencil, Gauge, Fuel, Utensils, ChevronRight, Layers, Clock3, MessageSquare, CalendarDays, ClipboardCheck } from "lucide-react";
 import { FuelSettingsEditor } from "./FuelSettingsEditor";
 import { MealSettingsEditor } from "./MealSettingsEditor";
 import { EquityFields, MealFields } from "./BenefitFields";
@@ -1008,39 +1008,42 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
           <button type="button" onClick={handleSaveOffer} className={primaryButton+" flex-1 sm:flex-none"}>Guardar oferta</button></>}>
             {offerError&&<p role="alert" className="rounded-lg border border-rose-500/30 bg-card px-3 py-2 text-sm font-bold text-rose-700 dark:text-rose-400">{offerError}</p>}
             <div id="offer-step-position" hidden={offerSection!=="position"} className="space-y-2">
-              <section aria-label="Puesto y empresa" className="space-y-2.5 rounded-xl border border-border bg-card p-2.5 sm:p-3">
-                <div className="flex flex-wrap items-center justify-between gap-1">
-                  <h3 className="text-sm font-black">Puesto y empresa</h3>
-                  {offerTitle.trim()&&offerCompany.trim()
-                    ?<span className="inline-flex items-center gap-1 rounded bg-teal-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-teal-800 dark:text-teal-400"><Check size={12} aria-hidden="true"/> Completo</span>
-                    :<span className="text-[11px] text-muted-foreground">* Obligatorio</span>}
+              <section aria-label="Puesto y empresa" className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border bg-card">
+                <div className="space-y-2.5 px-2.5 py-3 sm:px-3">
+                  <div className="flex flex-wrap items-center justify-between gap-1">
+                    <h3 className="text-sm font-black">Puesto y empresa</h3>
+                    <span className="text-[11px] text-muted-foreground">* Obligatorio</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="col-span-2 block min-w-0 space-y-1 text-xs font-bold">Título del puesto *
+                      <input aria-label="Título del puesto" aria-required="true" className={inputStyle} placeholder="Ej. Product Owner" value={offerTitle} onChange={e=>{setOfferTitle(e.target.value);setOfferError("");setInvalidOfferField("");}}/>
+                    </label>
+                    <label className="block min-w-0 space-y-1 text-xs font-bold">Empresa *
+                      <input aria-label="Empresa" aria-required="true" className={inputStyle} placeholder="Nombre" value={offerCompany} onChange={e=>{setOfferCompany(e.target.value);setOfferError("");setInvalidOfferField("");}}/>
+                    </label>
+                    <label className="block min-w-0 space-y-1 text-xs font-bold">Ciudad o sede
+                      <input className={inputStyle} placeholder="Opcional" value={offerLocation} onChange={e=>setOfferLocation(e.target.value)}/>
+                    </label>
+                  </div>
                 </div>
-              <div className="grid gap-2 sm:grid-cols-2">
-                <label className="block min-w-0 space-y-1 text-xs font-bold">Título del puesto *
-                  <input aria-label="Título del puesto" aria-required="true" className={inputStyle} placeholder="Ej. Product Owner" value={offerTitle} onChange={e=>{setOfferTitle(e.target.value);setOfferError("");setInvalidOfferField("");}}/>
-                </label>
-                <label className="block min-w-0 space-y-1 text-xs font-bold">Empresa *
-                  <input aria-label="Empresa" aria-required="true" className={inputStyle} placeholder="Ej. Empresa" value={offerCompany} onChange={e=>{setOfferCompany(e.target.value);setOfferError("");setInvalidOfferField("");}}/>
-                </label>
-                <label className="block min-w-0 space-y-1 text-xs font-bold">Ciudad o sede
-                  <input className={inputStyle} placeholder="Opcional" value={offerLocation} onChange={e=>setOfferLocation(e.target.value)}/>
-                </label>
-                <label className="flex min-h-11 items-center gap-2 self-end rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs font-bold">
+                <label className="flex min-h-11 items-center gap-2.5 px-2.5 py-1.5 text-xs font-bold sm:px-3">
                   <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={offerIsCurrent} onChange={e=>setOfferIsCurrent(e.target.checked)}/> Es mi puesto actual
                 </label>
-              </div>
+                <div className="px-2.5 sm:px-3">
+                  <Fold label="Calendario laboral" bare quiet icon={CalendarDays}
+                    meta={calendar.days!==null?`${calendar.estimatedDays?"≈ ":""}${pointsText(calendar.days)} días/año`:calendar.hours!==null?`${pointsText(calendar.hours)} h/año`:"Opcional"}>
+                    <WorkCalendarFields hours={offerAnnualHours} days={offerAnnualDays} dailyHours={offerDailyHours} calendar={calendar}
+                      onDailyHours={v=>{setOfferDailyHours(v);setOfferError("");setInvalidOfferField("");}}
+                      onHours={v=>{setOfferAnnualHours(v);setOfferError("");setInvalidOfferField("");}} onDays={v=>{setOfferAnnualDays(v);setOfferError("");setInvalidOfferField("");}}/>
+                  </Fold>
+                </div>
               </section>
-                <Fold label="Calendario laboral" icon={CalendarDays}
-                  meta={calendar.days!==null?`${calendar.estimatedDays?"≈ ":""}${pointsText(calendar.days)} días/año`:calendar.hours!==null?`${pointsText(calendar.hours)} h/año`:"Opcional"}>
-                  <WorkCalendarFields hours={offerAnnualHours} days={offerAnnualDays} dailyHours={offerDailyHours} calendar={calendar}
-                    onDailyHours={v=>{setOfferDailyHours(v);setOfferError("");setInvalidOfferField("");}}
-                    onHours={v=>{setOfferAnnualHours(v);setOfferError("");setInvalidOfferField("");}} onDays={v=>{setOfferAnnualDays(v);setOfferError("");setInvalidOfferField("");}}/>
-                </Fold>
-                <button type="button" className="flex min-h-11 w-full items-center justify-between rounded-xl border border-primary/20 bg-primary/8 px-3 text-left text-xs font-bold text-primary hover:bg-primary/15"
+                <button type="button" className="ml-auto flex min-h-11 items-center gap-2 rounded-lg px-2 text-xs font-bold text-primary hover:bg-primary/8"
                   onClick={()=>{setOfferSection("evaluation");setInvalidOfferField("");document.getElementById("offer-tab-evaluation")?.focus({preventScroll:true});}}>Ir a evaluación <ChevronRight size={16} aria-hidden="true"/></button>
             </div>
             <div id="offer-step-evaluation" hidden={offerSection!=="evaluation"} className="space-y-2">
               <OfferFormProgress total={evaluationTotals.eligible} ready={evaluationTotals.ready}/>
+              {offerEvaluationGroups.length>0&&<div role="group" aria-label="Grupos de evaluación" className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border bg-card">
               {offerEvaluationGroups.map(({group,criteria,eligible,ready})=><OfferFormGroup key={group.id} id={group.id} label={group.name} total={eligible} ready={ready}>
                   <div className="space-y-2">{criteria.map(c=>{
                     const drivesWork=c.id===intakeOwners.work,drivesCar=c.id===intakeOwners.car;
@@ -1129,6 +1132,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
                   </section>;})}</div>
                   {group.id===equityGroup&&<div className="space-y-2">{fallbackMeal}{equityEditor}</div>}
                 </OfferFormGroup>)}
+              </div>}
             {!equityGroup&&<Fold label="Beneficios" name="offer-editor"><div className="space-y-2">{fallbackMeal}{equityEditor}</div></Fold>}
             {(!intakeOwners.work||!intakeOwners.car)&&<Fold label={!intakeOwners.work?"Modalidad y trayecto":"Trayecto al trabajo"} name="offer-editor" meta="Datos de la oferta">
               <div className="space-y-2">{!intakeOwners.work&&workPatternFields}{!intakeOwners.car&&renderRouteFields(!intakeOwners.work)}</div>

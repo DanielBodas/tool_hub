@@ -239,9 +239,14 @@ try{
    const evaluationProgress=form.getByRole('region',{name:'Avance de la evaluación'});
    await evaluationProgress.getByRole('heading',{name:'Datos y valoraciones'}).waitFor();
    const currentProgress=await evaluationProgress.innerText();
+   const evalGroups=form.locator('[aria-label="Grupos de evaluación"]');
+   const payGroup=evalGroups.locator('summary').filter({hasText:'Retribución y beneficios'});
+   await payGroup.getByText('Por rellenar',{exact:true}).waitFor();
+   assert.doesNotMatch(await evalGroups.locator('[data-offer-form-group] > summary').allTextContents().then(x=>x.join(' ')),/\d+\s*\/\s*\d+/);
    await form.locator('summary').filter({hasText:'Retribución y beneficios'}).click();
    await form.getByRole('spinbutton',{name:'Salario bruto fijo anual',exact:true}).fill('60000');
    assert.notEqual(await evaluationProgress.innerText(),currentProgress);
+   await payGroup.getByText('Completo',{exact:true}).waitFor();
    const selectCareer=async(name,option)=>{
      const trigger=form.getByRole('button',{name:new RegExp(`^Situación confirmada: ${name}\\.`)});
      await trigger.click();
