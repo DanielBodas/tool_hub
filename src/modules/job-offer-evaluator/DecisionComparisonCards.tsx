@@ -36,13 +36,13 @@ function GateCounts({checks}:{checks:GateResult["checks"]}){
   </span>;
 }
 
-function GateCheckList({checks,compact=false}:{checks:GateResult["checks"];compact?:boolean}){
+function GateCheckList({checks}:{checks:GateResult["checks"]}){
   return <ul className="space-y-1">
     {checks.map(({id,label,state,detail})=>{
       const {Icon,color}=gateStyle[state];
       const status=state==="passes"?"Cumple":state==="fails"?"No cumple":"Pendiente";
       return <li key={id} className={`rounded-lg border px-2.5 py-1.5 text-xs ${state==="fails"?"border-rose-500/25 bg-rose-500/5":state==="pending"?"border-amber-500/25 bg-amber-500/5":"border-border bg-card"}`}>
-        <div className={compact?"flex flex-col items-start gap-1":"flex flex-wrap items-start justify-between gap-x-2 gap-y-1"}>
+        <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
           <strong className="min-w-0 pt-0.5 [overflow-wrap:anywhere]">{label}</strong>
           <span className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-bold ${color}`}>
             <Icon size={12} aria-hidden="true"/>{status}
@@ -63,13 +63,18 @@ export function OfferDecisionGates({result}:{result:GateResult}){
   </section>;
 }
 
-export function ComparedOfferGates({result,name}:{result:GateResult;name:string}){
-  return <section className="border-t border-border/70" aria-label={`Imprescindibles de ${name}`}>
-    <Fold bare quiet label="Imprescindibles">
-      {result.state==="reference"?<p className="text-xs text-muted-foreground">Tu puesto de referencia. No se le aplican los mínimos.</p>:
-        result.checks.length?<GateCheckList compact checks={orderedChecks(result.checks)}/>:
-          <p className="text-xs text-muted-foreground">No hay mínimos configurados para este puesto.</p>}
-    </Fold>
+export function ComparedOfferGates({result,title,company}:{result:GateResult;title:string;company:string}){
+  return <section aria-label={`Imprescindibles de ${title}`} className="space-y-2">
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/40 p-3">
+      <div className="min-w-0 [overflow-wrap:anywhere]">
+        <h3 className="text-sm font-black">{title}</h3>
+        <p className="text-xs text-muted-foreground">{company}</p>
+      </div>
+      <GatePill state={result.state}/>
+    </div>
+    {result.state==="reference"?<p className="rounded-lg bg-muted/35 px-3 py-2 text-sm text-muted-foreground">Tu puesto de referencia. No se le aplican los mínimos.</p>:
+      result.checks.length?<GateCheckList checks={orderedChecks(result.checks)}/>:
+        <p className="rounded-lg bg-muted/35 px-3 py-2 text-sm text-muted-foreground">No hay mínimos configurados para este puesto.</p>}
   </section>;
 }
 

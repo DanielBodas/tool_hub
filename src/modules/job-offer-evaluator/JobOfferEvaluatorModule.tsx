@@ -23,7 +23,7 @@ import { comparisonFuel } from "./decisionComparison";
 import { validScorePoints } from "./scoreCurves";
 import { RatingScale } from "./RatingScale";
 import { WorkCalendarFields, WorkPatternFields } from "./WorkPatternFields";
-import { BriefcaseBusiness, SlidersHorizontal, ArrowLeftRight, Plus, Pencil, Gauge, Fuel, Utensils, ChevronRight, Layers, MessageSquare, CalendarDays, ClipboardCheck, ChartNoAxesCombined } from "lucide-react";
+import { BriefcaseBusiness, SlidersHorizontal, ArrowLeftRight, Plus, Pencil, Gauge, Fuel, Utensils, ChevronRight, Layers, Clock3, MessageSquare, CalendarDays, ClipboardCheck, ChartNoAxesCombined } from "lucide-react";
 import { FuelSettingsEditor } from "./FuelSettingsEditor";
 import { MealSettingsEditor } from "./MealSettingsEditor";
 import { EquityFields, MealFields } from "./BenefitFields";
@@ -875,14 +875,18 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
                 </div>
                 <div className="max-w-[34%] shrink-0 text-right">
                   <ScoreLabel result={result}/>
-                  {result.missingRequired>0&&<p className="mt-0.5 text-[11px] leading-tight text-amber-800 dark:text-amber-400">{pendingScoreText(result.missingRequired)}</p>}
                 </div>
               </div>
               <div className="px-3.5 pb-3"><TotalScoreBar result={result}/></div>
-              <div className="grid grid-cols-[minmax(0,1fr)_auto] items-stretch border-t border-border/70">
+              <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-stretch border-t border-border/70">
                 <button type="button" aria-haspopup="dialog" onClick={()=>setOfferDetailId(offer.id)} className="flex min-h-11 items-center gap-2 px-3.5 text-left text-xs font-bold text-primary hover:bg-muted/50">
                   Ver detalle <ChevronRight size={14} aria-hidden="true"/>
                 </button>
+                {result.missingRequired>0?<span className="flex items-center gap-1 self-center px-2 text-[11px] leading-tight text-muted-foreground" title={pendingScoreText(result.missingRequired)}>
+                  <Clock3 size={12} aria-hidden="true" className="shrink-0 text-amber-700 dark:text-amber-400"/>
+                  <span aria-hidden="true" className="tabular-nums">{result.missingRequired} {result.missingRequired===1?"pendiente":"pendientes"}</span>
+                  <span className="sr-only">{pendingScoreText(result.missingRequired)}</span>
+                </span>:<span aria-hidden="true"/>}
                 <button type="button" disabled={mutationsBlocked} onClick={()=>handleOpenOfferModal(offer)} className="flex min-h-11 items-center gap-1.5 border-l border-border/70 px-4 text-xs font-bold text-muted-foreground hover:bg-muted/50 disabled:opacity-40"><Pencil size={14} aria-hidden="true"/> Editar</button>
               </div>
             </article>;

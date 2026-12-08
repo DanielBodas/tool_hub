@@ -2,7 +2,7 @@
 import {isTrainingAccess} from "./developmentRubric";
 import {TEAM_CLIMATE,climateObservation} from "./teamClimate";
 import {useEffect,useRef,useState} from "react";
-import {ArrowLeftRight, BriefcaseBusiness, ChevronDown, ChevronRight, Gauge, List, Wallet, CalendarDays, Route, Laptop, type LucideIcon} from "lucide-react";
+import {ArrowLeftRight, ArrowUpRight, Clock3, BriefcaseBusiness, ChevronDown, ChevronRight, Gauge, List, Wallet, CalendarDays, Route, Laptop, type LucideIcon} from "lucide-react";
 import {isMonetaryBonus} from "./bonusAmount";
 import {Editor, Fold, compactButton, primaryButton} from "./OfferLayout";
 import {Meter} from "./VisualControls";
@@ -64,6 +64,7 @@ export function OfferComparison({offers,results,groups,concepts,fuel,mealSaving,
   const [view,setView]=useState<View>("summary");
   const [groupId,setGroupId]=useState("");
   const [picker,setPicker]=useState<0|1|null>(null);
+  const [gateOfferId,setGateOfferId]=useState("");
   const marker=useRef<HTMLSpanElement>(null);
   const [condensed,setCondensed]=useState(false);
   const hasTwo=offers.length>=2;
@@ -92,6 +93,7 @@ export function OfferComparison({offers,results,groups,concepts,fuel,mealSaving,
   const [gasA,gasB]=[a,b].map(o=>comparisonFuel(o,fuel));
   const gates=[evaluateDecisionGates(a,concepts,decisionGates,fuel,mealSaving),evaluateDecisionGates(b,concepts,decisionGates,fuel,mealSaving)] as const;
   const gateStates=gates.map(g=>g.state);
+  const gateIndex=sides.findIndex(({offer})=>offer.id===gateOfferId);
   const stop=preventsConclusion(gateStates);
   const hasBase=templateWeights(concepts,groups).some(g=>g.baseMax>0);
   const delta=(complete(rA)&&complete(rB))?Number(((rB?.finalScore??0)-(rA?.finalScore??0)).toFixed(1)):null;
@@ -159,13 +161,16 @@ export function OfferComparison({offers,results,groups,concepts,fuel,mealSaving,
             {!!result?.missingRequired&&<p className="text-[11px] leading-tight text-muted-foreground">{pendingScoreText(result.missingRequired)}</p>}
             <GatePill state={gates[i].state}/>
           </div>
-          <div className="mt-auto px-1.5 pb-1.5 sm:px-2"><ComparedOfferGates result={gates[i]} name={shortName(i)}/></div>
+          <button type="button" aria-haspopup="dialog" aria-label={`Ver imprescindibles de ${shortName(i)}`}
+            onClick={()=>setGateOfferId(offer.id)} className="mt-auto flex min-h-11 items-center justify-between gap-1 border-t border-border/70 px-2 text-left text-xs font-bold hover:bg-muted/60">
+            Imprescindibles <ChevronRight size={14} aria-hidden="true" className="shrink-0 text-muted-foreground"/>
+          </button>
         </article>})}
       </div>
-      <p className="flex items-center gap-2 rounded-lg bg-primary/5 px-2.5 py-2 text-xs" aria-live="polite">
+      {(view==="summary"||stop)&&<p className="flex items-center gap-2 rounded-lg bg-primary/5 px-2.5 py-2 text-xs" aria-live="polite">
         <Gauge aria-hidden="true" size={15} className="shrink-0 text-primary"/>
         {stop?(gateStates.includes("fails")?"La nota no compensa un imprescindible incumplido.":"Quedan imprescindibles por confirmar."):!hasBase?"No hay conceptos con peso base. Puedes ajustar la plantilla en Configuración.":delta===null?"Aún faltan datos para comparar las notas.":delta===0?"Misma nota total con tus pesos.":<span className="min-w-0 break-words"><strong>{shortName(delta>0?1:0)} suma {pointsText(Math.abs(delta))} pt más</strong> con tus pesos{(rA?.extraPoints||rB?.extraPoints)?", incluidos los extras":""}.</span>}
-      </p>
+      </p>}
     </section>
 
     <span ref={marker} className="block h-px" aria-hidden="true"/>
@@ -213,12 +218,16 @@ export function OfferComparison({offers,results,groups,concepts,fuel,mealSaving,
     </section>
 
     <section id="job-compare-score" aria-label="Desglose de puntuación" hidden={view!=="score"} className="space-y-2">
-      {view==="score"&&<ScoreGroups groups={listedGroups.map(({group})=>group)} sides={sides} names={[shortName(0),shortName(1)]} onOpen={setGroupId}/>}
+      {view==="score"&&<ScoreGroups groups={listedGroups.map(({group})=>group)} sides={sides} names={[shortName(0),shortName(1)]} totalDelta={delta} hasBase={hasBase} onOpen={setGroupId}/>}
     </section>
 
     {view==="score"&&selected&&<Editor title={selected.group.name} onClose={closeGroup}
       footer={<button type="button" className={primaryButton+" w-full sm:w-auto"} onClick={closeGroup}>Volver a puntuación</button>}>
       <GroupBreakdown group={selected.group} items={selected.items} concepts={concepts} sides={sides} fuel={fuel} mealSaving={mealSaving} formatValue={formatValue}/>
+    </Editor>}
+    {gateIndex>=0&&<Editor title="Imprescindibles" onClose={()=>setGateOfferId("")}
+      footer={<button type="button" className={primaryButton+" w-full sm:w-auto"} onClick={()=>setGateOfferId("")}>Volver a comparar</button>}>
+      <ComparedOfferGates result={gates[gateIndex]} title={sides[gateIndex].offer.title} company={sides[gateIndex].offer.company}/>
     </Editor>}
     {picker!==null&&<Editor title="Cambiar puesto" onClose={()=>setPicker(null)} footer={<button type="button" className={compactButton+" w-full sm:w-auto"} onClick={()=>setPicker(null)}>Cancelar</button>}>
       <div className="grid gap-1.5">
@@ -252,7 +261,7 @@ function ProvisionalInterval({result}:{result?:EvaluationResult}){
 const groupScore=(side:Side,id:string)=>side.result?.groupResults.find(g=>g.groupId===id);
 const comparisonTone=["bg-muted-foreground/75","bg-primary"] as const;
 const roundedPoints=(n:number)=>Number(n.toFixed(2));
-function ScoreGroups({groups,sides,names,onOpen}:{groups:ConceptGroup[];sides:[Side,Side];names:[string,string];onOpen:(id:string)=>void}){
+function ScoreGroups({groups,sides,names,totalDelta,hasBase,onOpen}:{groups:ConceptGroup[];sides:[Side,Side];names:[string,string];totalDelta:number|null;hasBase:boolean;onOpen:(id:string)=>void}){
   if(!groups.length)return <p className="rounded-xl border border-border bg-card p-3 text-sm text-muted-foreground">Aún no hay criterios para mostrar.</p>;
   const rows=groups.map(group=>{
     const values=sides.map(side=>groupScore(side,group.id));
@@ -265,6 +274,40 @@ function ScoreGroups({groups,sides,names,onOpen}:{groups:ConceptGroup[];sides:[S
   });
   const hasExtras=rows.some(row=>row.values.some(value=>!!value?.extraPoints));
   const hasPending=rows.some(row=>row.pending.some(items=>items.length>0));
+  const pendingGroups=rows.filter(row=>row.pending.some(items=>items.length>0)).length;
+  const leader=totalDelta===null||totalDelta===0?null:names[totalDelta>0?1:0];
+  const highlights=names.flatMap((name,i)=>{
+    const best=rows.reduce<(typeof rows)[number]|null>((selected,row)=>{
+      if(row.difference===null||row.difference===0||(row.difference>0?1:0)!==i)return selected;
+      return !selected||Math.abs(row.difference)>Math.abs(selected.difference??0)?row:selected;
+    },null);
+    return best?[{name,group:best.group,difference:Math.abs(best.difference??0),tone:comparisonTone[i]}]:[];
+  });
+  return <>
+    <section aria-label="Puntuación de un vistazo" className="space-y-2 rounded-xl border border-primary/20 bg-primary/5 p-2.5 sm:p-3">
+      <div className="flex items-center gap-2.5">
+        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary">
+          {pendingGroups>0?<Clock3 size={18} aria-hidden="true"/>:<Gauge size={18} aria-hidden="true"/>}
+        </span>
+        <div className="min-w-0">
+          <h2 className="text-[11px] font-semibold text-muted-foreground">De un vistazo</h2>
+          <p className="text-sm font-black [overflow-wrap:anywhere]">{leader?`${leader} suma ${pointsText(Math.abs(totalDelta ?? 0))} pt más`:totalDelta===0?"Empate en la nota total":!hasBase?"Sin criterios con peso base":"Aún no hay una nota final"}</p>
+          {pendingGroups>0&&<p className="text-[11px] text-muted-foreground">Faltan datos en {pendingGroups} de {rows.length} grupos.</p>}
+        </div>
+      </div>
+      {highlights.length>0&&<div className={`grid gap-1.5 ${highlights.length>1?"grid-cols-2":""}`}>
+        {highlights.map(({name,group,difference,tone})=><button type="button" key={group.id} aria-haspopup="dialog"
+          aria-label={`Abrir ${group.name}, mayor ventaja de ${name}`} onClick={()=>onOpen(group.id)}
+          className="min-w-0 rounded-lg border border-border/70 bg-card px-2 py-1.5 text-left hover:bg-muted">
+          <span className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
+            <span className={`size-1.5 shrink-0 rounded-full ${tone}`} aria-hidden="true"/>
+            <span className="min-w-0 truncate">Ventaja de {name}</span>
+          </span>
+          <span className="block text-xs font-bold leading-tight [overflow-wrap:anywhere]">{group.name}</span>
+          <span className="inline-flex items-center gap-0.5 text-xs font-black text-primary"><ArrowUpRight size={13} aria-hidden="true"/>+{pointsText(difference)} pt</span>
+        </button>)}
+      </div>}
+    </section>
   return <div className="overflow-hidden rounded-xl border border-border bg-card">
     <div className="space-y-1.5 bg-muted/40 px-2.5 py-2 sm:px-3">
       <h2 className="text-sm font-black">Puntos por grupo</h2>
@@ -314,7 +357,7 @@ function ScoreGroups({groups,sides,names,onOpen}:{groups:ConceptGroup[];sides:[S
         </li>;
       })}
     </ul>
-  </div>;
+  </div></>;
 }
 
 function GroupBreakdown({group,items,concepts,sides,fuel,mealSaving,formatValue}:{

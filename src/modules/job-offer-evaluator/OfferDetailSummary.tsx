@@ -1,5 +1,5 @@
 "use client";
-import {Clock3,Plus} from "lucide-react";
+import {Plus} from "lucide-react";
 import {GatePill} from "./DecisionComparisonCards";
 import {pointsText,scoreScale,TotalScoreBar} from "./PointsBreakdown";
 import type {DecisionGateResult} from "./decisionGates";
@@ -8,7 +8,6 @@ import type {EvaluationResult,JobOffer} from "./types";
 export function OfferDetailSummary({offer,result,modality,gates}:{offer:JobOffer;result:EvaluationResult;modality:string;gates:DecisionGateResult}){
   const base=result.compositeScore;
   const total=result.finalScore;
-  const missing=result.missingRequired;
   const {baseMax,extraMax,totalMax}=scoreScale(result);
   return <section aria-label="Resumen de la oferta" className="space-y-1.5 rounded-xl border border-primary/15 bg-gradient-to-b from-primary/8 to-card px-2.5 py-2 text-center">
     <div>
@@ -34,9 +33,6 @@ export function OfferDetailSummary({offer,result,modality,gates}:{offer:JobOffer
     </dl>
     <TotalScoreBar result={result} prominent/>
     <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] empty:hidden">
-      {missing>0&&<span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-1.5 py-0.5 font-semibold text-amber-800 dark:text-amber-400">
-        <Clock3 size={12} aria-hidden="true" className="shrink-0"/>{total!==null?"Provisional · ":""}{missing===1?"1 dato pendiente":`${missing} datos pendientes`}
-      </span>}
       {gates.checks.length===0&&<GatePill state={gates.state} compact/>}
     </div>
   </section>;

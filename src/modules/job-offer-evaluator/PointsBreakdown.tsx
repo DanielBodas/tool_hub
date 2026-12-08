@@ -9,7 +9,7 @@ import {isMealBenefit,mealBenefit,mealTypes} from "./offerBenefits";
 import {careerLevelForOffer} from "./careerRubric";
 import {Meter} from "./VisualControls";
 import {isPendingScore,pendingScoreText} from "./PendingScore";
-import { Fold } from "./OfferLayout";
+import {ChevronDown, Clock3} from "lucide-react";
 
 export const pointsText=(n:number|null)=>n===null?"—":new Intl.NumberFormat("es-ES",{maximumFractionDigits:2}).format(n);
 export function scoreScale(result?:EvaluationResult) {
@@ -52,13 +52,24 @@ export function PointsBreakdown({result,offer,concepts,fuel,mealSaving,formatVal
   return <div className="space-y-1.5">
     {result.groupResults.filter(g=>g.criteria.length>0).map(g=>{
       const pending=g.criteria.filter(isPendingScore).length;
-      return <Fold nested key={g.groupId} name={`points-${offer.id}`} label={g.groupName}
-      meta={<span className="block min-w-14 space-y-0.5">
-        <span className="block">{pointsText(g.basePoints)} / {pointsText(g.baseMax)} pt{g.extraPoints>0&&<span className="ml-1 text-emerald-700 dark:text-emerald-400">+{pointsText(g.extraPoints)}</span>}</span>
-        {pending>0&&<span className="block font-bold text-amber-800 dark:text-amber-400">{pendingScoreText(pending)}</span>}
-        {g.baseMax>0&&<Meter value={g.basePoints} max={g.baseMax} height="h-1"/>}
-      </span>}>
-      <ul className="divide-y divide-border">
+      return <details key={g.groupId} name={`points-${offer.id}`} className="min-w-0 overflow-hidden rounded-xl border border-border bg-card open:border-primary/25">
+        <summary className="group grid min-h-[3.75rem] cursor-pointer list-none grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 px-2.5 py-1.5 hover:bg-muted/50 marker:hidden sm:px-3 [&::-webkit-details-marker]:hidden">
+          <span className="min-w-0 text-[13px] font-bold leading-4 [overflow-wrap:anywhere]">{g.groupName}</span>
+          <span className="flex items-center justify-end gap-1 text-[11px] leading-tight font-semibold tabular-nums">
+            <span className="whitespace-nowrap text-muted-foreground">{g.baseMax>0?`${pointsText(g.basePoints)} / ${pointsText(g.baseMax)} pt`:g.extraPoints>0?"Solo extras":"Sin puntos base"}</span>
+            {g.extraPoints>0&&<span className="whitespace-nowrap text-emerald-700 dark:text-emerald-400">+{pointsText(g.extraPoints)}<span className="sr-only"> extra</span></span>}
+            <ChevronDown size={16} aria-hidden="true" className="shrink-0 text-muted-foreground transition-transform group-open:rotate-180 motion-reduce:transition-none"/>
+          </span>
+          <span className="col-span-2 grid min-h-3.5 grid-cols-[minmax(0,1fr)_5.5rem] items-center gap-2">
+            {g.baseMax>0?<Meter value={g.basePoints} max={g.baseMax} height="h-1"/>:<span/>}
+            {pending>0&&<span className="flex items-center justify-end gap-1 text-[10px] leading-none font-semibold tabular-nums text-amber-800 dark:text-amber-400">
+              <Clock3 size={11} aria-hidden="true" className="shrink-0"/>
+              <span aria-hidden="true">{pending} {pending===1?"pendiente":"pendientes"}</span>
+              <span className="sr-only">{pendingScoreText(pending)}</span>
+            </span>}
+          </span>
+        </summary>
+      <ul className="divide-y divide-border/70 border-t border-border/70 bg-muted/25 px-2.5 sm:px-3">
         {[...g.criteria].sort((a,b)=>Number(isPendingScore(b))-Number(isPendingScore(a))).map(item=>{
           const c=concepts.find(x=>x.id===item.conceptId);if(!c)return null;
           const v=objectiveValue(c,offer,fuel,concepts,mealSaving);
@@ -94,6 +105,6 @@ export function PointsBreakdown({result,offer,concepts,fuel,mealSaving,formatVal
           </li>;
         })}
       </ul>
-    </Fold>})}
+    </details>})}
   </div>;
 }
