@@ -222,7 +222,7 @@ export function BabyInventoryModule() {
         { icon: Package, label: "Productos", value: knownProducts },
       ]} />
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-lg font-bold">Historial de precios</h2>
+        <h2 className="text-lg font-bold">Historial</h2>
         <button className={primary} onClick={() => open(inventory.products.length ? { kind: "offer", productId: filter || undefined } : { kind: "product" })}><Plus size={16} aria-hidden="true" />{inventory.products.length ? "Anotar precio" : "Producto"}</button>
       </div>
       {!!inventory.products.length && <Field title="Ver precios de"><select className={field} value={filter} onChange={event => setFilter(event.target.value)}><option value="">Todos los productos</option>

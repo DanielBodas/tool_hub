@@ -45,8 +45,8 @@ export function SummaryStrip({ entries }: { entries: Array<{ icon: LucideIcon; l
   const format = new Intl.NumberFormat("es-ES", { notation: "compact", maximumFractionDigits: 1 });
   return <dl className="grid grid-cols-3 divide-x divide-border overflow-hidden rounded-xl border border-border bg-card">
     {entries.map(({ icon: Icon, label, value, alert }) => <div key={label} className="min-w-0 space-y-1 px-2.5 py-2.5 sm:px-4">
-      <dt className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs font-medium text-muted-foreground">
-        <Icon size={14} className={alert ? "text-amber-700 dark:text-amber-400" : "text-primary"} aria-hidden="true" />{label}
+      <dt className="flex min-w-0 flex-col gap-1 text-xs font-medium text-muted-foreground sm:flex-row sm:items-center sm:gap-1.5">
+        <Icon size={14} className={alert ? "text-amber-700 dark:text-amber-400" : "text-primary"} aria-hidden="true" /><span className="whitespace-nowrap">{label}</span>
       </dt>
       <dd className={`text-xl font-black leading-tight tabular-nums tracking-tight ${alert ? "text-amber-800 dark:text-amber-300" : "text-foreground"}`} title={String(value)}>{format.format(value)}</dd>
     </div>)}
