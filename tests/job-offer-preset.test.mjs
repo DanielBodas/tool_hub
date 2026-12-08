@@ -1,0 +1,64 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {createDecisionPreset,createDecisionDemoOffers,copyOffersForDecisionPreset} from "../src/modules/job-offer-evaluator/decisionPreset.ts";
+import {DEFAULT_CONCEPTS,evaluateJobOffers,templateWeights} from "../src/modules/job-offer-evaluator/initialData.ts";
+
+test("the preset has eleven base criteria, caps extras at five and derives the reference anchors",()=>{
+  const {groups,concepts}=createDecisionPreset(60000);
+  assert.deepEqual(groups.map(g=>g.weight),[30,30,25,15]);
+  assert.equal(concepts.filter(c=>!c.optional&&c.weight>0).length,11);
+  assert.equal(concepts.filter(c=>c.optional).reduce((n,c)=>n+c.bonusPoints,0),5);
+  assert.equal(concepts.find(c=>c.id==="c_health").monetaryEquivalencePerUnit,undefined);
+  assert.equal(concepts.find(c=>c.id==="c_vacation").monetaryEquivalencePerUnit,undefined);
+  assert.deepEqual(concepts.find(c=>c.id==="c_salary_base").scorePoints.map(p=>p.value),[54000,60000,69000,78000]);
+  assert.equal(createDecisionPreset(72000).concepts[0].scorePoints[1].value,72000);
+  const caps=Object.fromEntries(templateWeights(concepts,groups).flatMap(g=>g.criteria.map(({concept,maxPoints})=>[concept.id,maxPoints])));
+  assert.deepEqual([caps.c_commute,caps.c_telework,caps.c_schedule_flex,caps.c_vacation],[10,7.5,7.5,5]);
+  assert.deepEqual([caps.c_team_direct,caps.c_role_autonomy,caps.c_growth],[10,7.5,7.5]);
+  assert.deepEqual([caps.c_line_manager,caps.c_workload,caps.c_role_stability],[7.5,5,2.5]);
+  assert.deepEqual([caps.c_training,caps.c_sign_on],[0,0]);
+});
+
+test("copies safe fields, annualizes monthly salary/bonus, and doesn't guess new subjective ratings",()=>{
+ const before=DEFAULT_CONCEPTS.map(c=>c.id==="c_salary_base"||c.id==="c_bonus_annual"
+   ?{...c,unit:"EUR_MONTH"}:c.id==="c_commute"?{...c,unit:"MINUTES_DAY",objectiveSource:"commute_time"}:c);
+ const offer={
+   ...createDecisionDemoOffers()[0], commuteMinutesRoundTrip:undefined,
+   values:{c_salary_base:5000,c_bonus_annual:250,c_commute:80,c_vacation:22,c_growth:9,c_environment:8,c_health:true,c_telework:3},
+   personalScores:{c_commute:7,c_growth:8,c_environment:8},
+ };
+ const [copy]=copyOffersForDecisionPreset([offer],before);
+ assert.equal(copy.values.c_salary_base,60000);
+ assert.equal(copy.values.c_bonus_annual,3000);
+ assert.equal(copy.commuteMinutesRoundTrip,80);
+ assert.equal(copy.values.c_vacation,22);
+ assert.equal(copy.values.c_growth,undefined);
+ assert.equal(copy.values.c_environment,undefined);
+ assert.equal(copy.values.c_health,undefined);
+ assert.equal(copy.values.c_telework,3);
+ assert.deepEqual(copy.personalScores,{});
+ assert.equal(offer.values.c_salary_base,5000);
+ assert.equal(offer.personalScores.c_commute,7);
+ assert.notEqual(copy.values,offer.values);
+ assert.notEqual(copy.personalScores,offer.personalScores);
+ const [percent]=copyOffersForDecisionPreset([{...offer,annualBonusPercent:12}],before);
+ assert.equal(percent.annualBonusPercent,12);
+ assert.equal(percent.values.c_bonus_annual,undefined);
+ const incompatible=before.map(c=>c.id==="c_commute"?{...c,objectiveSource:"commute_distance",unit:"KM"}:c.id==="c_salary_base"?{...c,unit:"DAYS_YEAR"}:c);
+ const [unusable]=copyOffersForDecisionPreset([{...offer,annualBonusPercent:12}],incompatible);
+ assert.equal(unusable.values.c_salary_base,undefined);
+ assert.equal(unusable.commuteMinutesRoundTrip,undefined);
+ assert.equal(unusable.annualBonusPercent,undefined);
+});
+
+test("the two fictional roles have complete scores and visibly trade time against salary",()=>{
+ const {groups,concepts}=createDecisionPreset();
+ const demo=createDecisionDemoOffers();
+ const scores=evaluateJobOffers(demo,concepts,groups);
+ assert.equal(scores.length,2);
+ assert.ok(scores.every(s=>s.missingRequired===0&&s.finalScore!==null));
+ const current=scores.find(s=>s.offerId==="decision-demo-current");
+ const offer=scores.find(s=>s.offerId==="decision-demo-offer");
+ assert.ok(current.groupResults[0].basePoints<offer.groupResults[0].basePoints);
+ assert.ok(current.groupResults[1].basePoints>offer.groupResults[1].basePoints);
+});

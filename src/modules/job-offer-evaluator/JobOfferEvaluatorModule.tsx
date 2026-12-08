@@ -4,18 +4,23 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { Meter, NumberStepper, SegmentStrip, YesNo, groupTone } from "./VisualControls";
 import { OfferComparison } from "./OfferComparison";
+import { DecisionPreviewBanner, DecisionPreviewLauncher, DecisionPreviewPicker, DecisionProfileControls } from "./DecisionPreviewControls";
+import { createDecisionPreset, createDecisionDemoOffers, copyOffersForDecisionPreset } from "./decisionPreset";
+import { previewKey, readDecisionPreview, type DecisionPreviewKind, type DecisionPreviewSnapshot } from "./decisionPreview";
+import { DecisionGatesEditor } from "./DecisionGatesEditor";
+import { DIRECT_REPORTS_CONFIRMED, EMPTY_DECISION_GATES, evaluateDecisionGates, type DecisionGates } from "./decisionGates";
 import { validScorePoints } from "./scoreCurves";
 import { RatingScale } from "./RatingScale";
 import { WorkCalendarFields, WorkPatternFields } from "./WorkPatternFields";
-import { BriefcaseBusiness, SlidersHorizontal, ArrowLeftRight, Plus, Pencil, Gauge, Fuel, ChevronRight, Layers, MessageSquare, CalendarDays } from "lucide-react";
+import { BriefcaseBusiness, SlidersHorizontal, ArrowLeftRight, Plus, Pencil, Gauge, Fuel, ChevronRight, Layers, MessageSquare, CalendarDays, ClipboardCheck } from "lucide-react";
 import { FuelSettingsEditor } from "./FuelSettingsEditor";
 import { BonusFields } from "./BonusFields";
-import { annualBonusAmount, BONUS_ID, isMonetaryBonus } from "./bonusAmount";
+import { annualizeGrossSalary, annualBonusAmount, BONUS_ID, isMonetaryBonus } from "./bonusAmount";
 import { GroupWeightsMixer } from "./GroupWeightsMixer";
 import { Editor, Fold, compactButton, primaryButton } from "./OfferLayout";
 import { PointsBreakdown, ScoreLabel, pointsText } from "./PointsBreakdown";
 import { ScoringFields, conceptUnitText, inputStyle, scoreModeNames } from "./ScoringFields";
-import { readAmount,remoteDaysPerWeek,savedRouteMinutes,routeDistance,routeMinutes } from "./decisionMetrics";
+import { readAmount,remoteDaysPerWeek,savedRouteMinutes,routeDistance,routeMinutes,routeHoursPerWeek,confirmedOfficeDaysPerWeek } from "./decisionMetrics";
 import {
   ConceptGroup,
   Concept,
@@ -43,16 +48,53 @@ const errorNotice="sticky -top-3 z-10 rounded-lg border border-rose-500/30 bg-ca
 
 type ActiveTab = "comparison" | "offers_crud" | "settings";
 
+type OriginalSeed=Omit<DecisionPreviewSnapshot,"gates">;
+type Sandbox={kind:DecisionPreviewKind; data:DecisionPreviewSnapshot};
+
 export function JobOfferEvaluatorModule() {
-  const [groups, setGroups] = useState<ConceptGroup[]>(DEFAULT_GROUPS);
-  const [concepts, setConcepts] = useState<Concept[]>(DEFAULT_CONCEPTS);
-  const [offers, setOffers] = useState<JobOffer[]>([]);
-  const [fuel,setFuel]=useState<FuelSettings>(DEFAULT_FUEL_SETTINGS);
+  const [sandbox,setSandbox]=useState<Sandbox>();
+  const [original,setOriginal]=useState<OriginalSeed>();
+  const open=(kind:DecisionPreviewKind,seed?:OriginalSeed)=>{
+    if(seed)setOriginal(seed);
+    const source=seed??original;
+    if(kind==="copy"&&!source)return;
+    let data:DecisionPreviewSnapshot|null=null;
+    try{data=readDecisionPreview(JSON.parse(localStorage.getItem(previewKey(kind))??"null"));}catch{}
+    if(!data){
+      const current=source?.offers.find(o=>o.isCurrent);
+      const salary=kind==="copy"&&current&&source?annualizeGrossSalary(current.values,source.concepts)??undefined:undefined;
+      const template=createDecisionPreset(salary);
+      data={
+        ...template,
+        offers:kind==="copy"&&source?copyOffersForDecisionPreset(source.offers,source.concepts):createDecisionDemoOffers(),
+        fuel:kind==="copy"&&source?source.fuel:DEFAULT_FUEL_SETTINGS,
+        gates:kind==="demo"?{maxCommuteHoursPerWeek:4}:EMPTY_DECISION_GATES,
+      };
+      try{localStorage.setItem(previewKey(kind),JSON.stringify(data));}catch{}
+    }
+    setSandbox({kind,data});
+    window.scrollTo({top:0,behavior:"instant"});
+  };
+  return <JobOffersWorkspace key={sandbox?.kind??"original"} sandbox={sandbox}
+    hasCopy={Boolean(original?.offers.length)} onOpen={open} onExit={()=>{setSandbox(undefined);window.scrollTo({top:0,behavior:"instant"});}}/>;
+}
+
+function JobOffersWorkspace({sandbox,hasCopy,onOpen,onExit}:{
+  sandbox?:Sandbox;hasCopy:boolean;onOpen:(kind:DecisionPreviewKind,seed?:OriginalSeed)=>void;onExit:()=>void;
+}) {
+  const [groups, setGroups] = useState<ConceptGroup[]>(sandbox?.data.groups??DEFAULT_GROUPS);
+  const [concepts, setConcepts] = useState<Concept[]>(sandbox?.data.concepts??DEFAULT_CONCEPTS);
+  const [offers, setOffers] = useState<JobOffer[]>(sandbox?.data.offers??[]);
+  const [fuel,setFuel]=useState<FuelSettings>(sandbox?.data.fuel??DEFAULT_FUEL_SETTINGS);
+  const [gates,setGates]=useState<DecisionGates>(sandbox?.data.gates??EMPTY_DECISION_GATES);
   const [showFuelSettings,setShowFuelSettings]=useState(false);
+  const [showDecisionPicker,setShowDecisionPicker]=useState(false);
+  const [showDecisionGates,setShowDecisionGates]=useState(false);
+  const [localWarning,setLocalWarning]=useState(false);
 
   const [offerDetailId,setOfferDetailId]=useState("");
-  const [activeTab, setActiveTab] = useState<ActiveTab>("offers_crud");
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [activeTab, setActiveTab] = useState<ActiveTab>(sandbox&&sandbox.data.offers.length>=2?"comparison":"offers_crud");
+  const [isLoading, setIsLoading] = useState<boolean>(!sandbox);
   const [statusMessage, setStatusMessage] = useState<string>("");
 
   const [referenceId,setOfferIdA]=useState("");
@@ -75,6 +117,7 @@ export function JobOfferEvaluatorModule() {
   const [offerCompany, setOfferCompany] = useState<string>("");
   const [offerLocation, setOfferLocation] = useState<string>("");
   const [offerWorkModality, setOfferWorkModality] = useState<WorkModality>("hibrido");
+  const [offerWorkConfirmed,setOfferWorkConfirmed]=useState(true);
   const [offerOfficeDays, setOfferOfficeDays] = useState<number>(3);
   const [offerAnnualHours, setOfferAnnualHours] = useState("");
   const [offerAnnualDays, setOfferAnnualDays] = useState("");
@@ -124,6 +167,7 @@ export function JobOfferEvaluatorModule() {
   const [canRetry, setCanRetry] = useState(false);
   const [conflict, setConflict] = useState(false);
   useEffect(() => {
+    if(sandbox)return;
     let disposed = false;
     async function loadData() {
       let draft: {offers:JobOffer[];concepts:Concept[];groups:ConceptGroup[];fuel?:FuelSettings;revision:string|null} | null = null;
@@ -161,7 +205,7 @@ export function JobOfferEvaluatorModule() {
     }
     void loadData();
     return ()=>{disposed=true;};
-  }, [loadAttempt]);
+  }, [loadAttempt,sandbox]);
 
   const mutationsBlocked=loadBlocked||conflict||isSaving;
 
@@ -174,7 +218,29 @@ export function JobOfferEvaluatorModule() {
     return ()=>window.removeEventListener("beforeunload",warn);
   },[canRetry,isSaving,conflict,hasBackup]);
 
+  function savePreview(data:DecisionPreviewSnapshot){
+    if(!sandbox)return;
+    try{localStorage.setItem(previewKey(sandbox.kind),JSON.stringify(data));setLocalWarning(false);setStatusMessage("Guardado");}
+    catch{setLocalWarning(true);setStatusMessage("No se pudo guardar en este navegador. Los cambios se perderán al salir.");}
+  }
+
+  function allowLeavingPreview(){
+    return !localWarning||window.confirm("El navegador no pudo guardar esta prueba. ¿Salir y perder los cambios sin guardar?");
+  }
+
+  function openPreview(kind:DecisionPreviewKind){
+    if(!allowLeavingPreview())return;
+    setShowDecisionPicker(false);
+    if(sandbox?.kind===kind)return;
+    onOpen(kind,sandbox?undefined:{offers,concepts,groups,fuel});
+  }
+
   async function saveData(nextOffers:JobOffer[],nextConcepts:Concept[],nextGroups:ConceptGroup[],nextFuel:FuelSettings=fuel) {
+    if(sandbox){
+      setOffers(nextOffers);setConcepts(nextConcepts);setGroups(nextGroups);setFuel(nextFuel);
+      savePreview({offers:nextOffers,concepts:nextConcepts,groups:nextGroups,fuel:nextFuel,gates});
+      return;
+    }
     if(writing.current||conflict||loadBlocked)return;
     writing.current=true;setIsSaving(true);
     setOffers(nextOffers);setConcepts(nextConcepts);setGroups(nextGroups);setFuel(nextFuel);
@@ -245,12 +311,14 @@ export function JobOfferEvaluatorModule() {
   // Handle Offer Modal
   const handleOpenOfferModal = (offerToEdit?: JobOffer) => {
     setOfferError("");setOfferSection("position");setInvalidOfferField("");
+    setOfferWorkConfirmed(!sandbox||!offerToEdit||confirmedOfficeDaysPerWeek(offerToEdit)!==null);
     if (offerToEdit) {
       setEditingOffer(offerToEdit);
       setOfferTitle(offerToEdit.title);
       setOfferCompany(offerToEdit.company);
       setOfferLocation(offerToEdit.location || "");
-      setOfferWorkModality(offerToEdit.workModality || "hibrido");
+      const confirmed=confirmedOfficeDaysPerWeek(offerToEdit);
+      setOfferWorkModality(offerToEdit.workModality||(confirmed===0?"remoto":confirmed===5?"presencial":"hibrido"));
       setOfferOfficeDays(5-(remoteDaysPerWeek(offerToEdit)??2));
       setOfferAnnualHours(offerToEdit.annualWorkHours?.toString() ?? "");
       setOfferAnnualDays(offerToEdit.annualWorkDays?.toString() ?? "");
@@ -288,6 +356,7 @@ export function JobOfferEvaluatorModule() {
   };
 
   const handleModalityChange = (modality:WorkModality) => {
+    setOfferWorkConfirmed(true);
     setOfferWorkModality(modality);
     setOfferOfficeDays(modality==="remoto"?0:modality==="presencial"?5:offerOfficeDays>0&&offerOfficeDays<5?offerOfficeDays:3);
   };
@@ -350,11 +419,13 @@ export function JobOfferEvaluatorModule() {
     }
 
     // Keep the legacy saved value in sync, but never ask for it twice.
-    const finalValues:Record<string,number|boolean>={...offerValues,c_telework:draftRemote};
+    const finalValues:Record<string,number|boolean>={...offerValues};
+    if(offerWorkConfirmed)finalValues.c_telework=draftRemote;
+    else delete finalValues.c_telework;
     if(bonusConcept&&offerBonusMode==="percent")delete finalValues[BONUS_ID];
     // Keep old snapshots and the default commute criterion readable in older versions.
     const legacyTime=concepts.find(c=>c.id==="c_commute");
-    if(!legacyTime||conceptSource(legacyTime)==="commute_time"){
+    if(!legacyTime||conceptSource(legacyTime)==="commute_time"||conceptSource(legacyTime)==="commute_week"){
       if(routeMinutesToSave===undefined)delete finalValues.c_commute;
       else finalValues.c_commute=routeMinutesToSave;
     }
@@ -366,9 +437,9 @@ export function JobOfferEvaluatorModule() {
       title: offerTitle.trim(),
       company: offerCompany.trim(),
       location: offerLocation.trim(),
-      workModality: offerWorkModality,
+      workModality: offerWorkConfirmed?offerWorkModality:undefined,
       officeDaysPerWeek:
-        offerWorkModality === "remoto"
+        !offerWorkConfirmed?undefined:offerWorkModality === "remoto"
           ? 0
           : offerWorkModality === "presencial"
           ? 5
@@ -415,9 +486,9 @@ export function JobOfferEvaluatorModule() {
       title: "",
       company: "",
       location: offerLocation,
-      workModality: offerWorkModality,
+      workModality: offerWorkConfirmed?offerWorkModality:undefined,
       officeDaysPerWeek:
-        offerWorkModality === "remoto"
+        !offerWorkConfirmed?undefined:offerWorkModality === "remoto"
           ? 0
           : offerWorkModality === "presencial"
           ? 5
@@ -429,10 +500,11 @@ export function JobOfferEvaluatorModule() {
       commuteKmOneWay: offerCommuteKm === "" ? undefined : Number(offerCommuteKm),
       commuteMinutesRoundTrip:offerRouteMinutes===""?undefined:Number(offerRouteMinutes)*2,
     };
-    return {fuel:annualFuelCost(tempOffer,fuel),minutes:routeMinutes(tempOffer),distance:routeDistance(tempOffer)};
+    return {fuel:annualFuelCost(tempOffer,fuel),minutes:routeMinutes(tempOffer),distance:routeDistance(tempOffer),weekly:routeHoursPerWeek(tempOffer)};
   }, [
     offerLocation,
     offerWorkModality,
+    offerWorkConfirmed,
     offerOfficeDays,
     offerValues,
     offerAnnualDays,
@@ -620,6 +692,7 @@ export function JobOfferEvaluatorModule() {
     if (rawVal === undefined || rawVal === null) return "Sin especificar";
     const source=conceptSource(concept);
     if(source==="commute_time")return `${pointsText(Number(rawVal))} min/día`;
+    if(source==="commute_week"||concept.unit==="HOURS_WEEK")return `${pointsText(Number(rawVal))} h/semana`;
     if(source==="commute_distance")return `${pointsText(Number(rawVal))} km de ida`;
     if(source==="fuel")return `${formatCurrency(Number(rawVal))}/año`;
     if (concept.unit === "BOOLEAN") return rawVal ? "SÍ (Incluido)" : "NO (No incluido)";
@@ -660,7 +733,7 @@ export function JobOfferEvaluatorModule() {
     annualBonusPercent:offerBonusPercent===""?null:readAmount(Number(offerBonusPercent)),
   },concepts):null;
   const carCostText=routeDraft.fuel===undefined?"pendiente de kilómetros":`${formatCurrency(routeDraft.fuel)}/año`;
-  const workPatternFields=<WorkPatternFields modality={offerWorkModality} remote={draftRemote}
+  const workPatternFields=<WorkPatternFields modality={offerWorkModality} remote={draftRemote} known={offerWorkConfirmed}
     onModality={handleModalityChange} onRemote={n=>setOfferOfficeDays(5-n)}/>;
   const renderRouteFields=(withTitle:boolean)=><div className="space-y-2 rounded-lg border border-border/70 bg-muted/45 px-2.5 py-2">
     {withTitle&&<p className="text-xs font-bold">Trayecto al trabajo</p>}
@@ -677,7 +750,8 @@ export function JobOfferEvaluatorModule() {
       </label>
     </div>:<p className="text-xs text-muted-foreground">Sin trayecto en un puesto 100 % remoto.</p>}
     <div className="rounded-md bg-primary/5 px-2 py-1.5">
-      {draftRemote<5&&routeDraft.minutes!==null&&<p className="text-xs font-bold">{pointsText(routeDraft.minutes)} min al día · {pointsText(routeDraft.minutes*(5-draftRemote))} min/semana</p>}
+      {draftRemote<5&&routeDraft.minutes!==null&&<p className="text-xs font-bold">{pointsText(routeDraft.minutes)} min al día{routeDraft.weekly!==null&&<> · {sandbox?`${pointsText(routeDraft.weekly)} h/semana`:`${pointsText(routeDraft.weekly*60)} min/semana`}</>}</p>}
+      {sandbox&&routeDraft.weekly===null&&<p className="text-xs text-muted-foreground">El tiempo semanal necesita minutos de ida y días presenciales.</p>}
       <p className="text-xs font-bold text-primary">{draftRemote<5?"Combustible estimado si vas en coche:":"Combustible:"} {carCostText}</p>
     </div>
   </div>;
@@ -685,14 +759,17 @@ export function JobOfferEvaluatorModule() {
     const source=conceptSource(c);
     if(source==="fuel")return routeDraft.fuel;
     if(source==="commute_time")return routeDraft.minutes??undefined;
+    if(source==="commute_week")return routeDraft.weekly??undefined;
     if(source==="commute_distance")return routeDraft.distance??undefined;
     return undefined;
   };
 
+  const picker=showDecisionPicker&&<DecisionPreviewPicker onClose={()=>setShowDecisionPicker(false)} onSelect={openPreview} canCopy={sandbox?hasCopy:offers.length>0}/>;
   if(loadBlocked&&!isLoading)return <section className="mx-auto max-w-xl space-y-3 rounded-xl border border-border bg-card p-4">
     <h1 className="font-black">No se pudieron cargar tus ofertas</h1>
     <p className="text-sm text-muted-foreground">No se han modificado tus datos. Comprueba la conexión e inténtalo otra vez.</p>
     <button type="button" className={primaryButton} onClick={()=>{setStatusMessage("");setIsLoading(true);reloadWorkspace(n=>n+1);}}>Reintentar carga</button>
+    <DecisionPreviewLauncher onOpen={()=>setShowDecisionPicker(true)}/>{picker}
   </section>;
   if (isLoading) {
     return (
@@ -728,8 +805,12 @@ export function JobOfferEvaluatorModule() {
         ))}
       </nav>
 
+      {sandbox&&<DecisionPreviewBanner kind={sandbox.kind} onSwitch={()=>setShowDecisionPicker(true)} onExit={()=>{if(allowLeavingPreview())onExit();}}/>}
+      {!sandbox&&activeTab!=="comparison"&&<DecisionPreviewLauncher disabled={isSaving} onOpen={()=>setShowDecisionPicker(true)}/>}
+      {picker}
       {activeTab==="comparison"&&<OfferComparison offers={offers} results={evaluationResults}
         groups={groups} concepts={concepts} fuel={fuel} formatValue={formatValue}
+        decisionGates={sandbox?gates:undefined} onEditGates={sandbox?()=>setShowDecisionGates(true):undefined}
         aId={offerIdA} bId={offerIdB} onA={setOfferIdA} onB={setOfferIdB}
         onSwap={()=>{setOfferIdA(offerIdB);setOfferIdB(offerIdA);}}
         onAdd={mutationsBlocked?undefined:()=>handleOpenOfferModal()}/>}
@@ -778,6 +859,7 @@ export function JobOfferEvaluatorModule() {
           <div className="min-w-0"><p className="text-sm font-bold">{selectedDetail.company}</p><p className="text-xs text-muted-foreground">{formatModalityText(selectedDetail)}</p></div>
           <div className="text-right"><ScoreLabel result={selectedResult}/>{selectedResult.missingRequired>0&&<p className="text-xs text-muted-foreground">{selectedResult.missingRequired} sin dato</p>}</div>
         </div>
+        {sandbox&&<DecisionOfferGateSummary offer={selectedDetail} concepts={concepts} gates={gates}/>}
         <h3 className="font-bold">Puntos por grupo</h3>
         <PointsBreakdown result={selectedResult} offer={selectedDetail} concepts={concepts} fuel={fuel} formatValue={formatValue} formatCurrency={formatCurrency}/>
         <Fold quiet label="Más información">
@@ -799,6 +881,18 @@ export function JobOfferEvaluatorModule() {
             <Fuel aria-hidden="true" className="text-primary" size={19}/><span className="text-sm font-bold leading-tight">Combustible</span><span className="text-xs text-muted-foreground">{fuelSummary(fuel)}</span>
           </button>
         </div>
+        {sandbox&&<>
+          <button type="button" className={compactButton+" w-full justify-start gap-2 px-3"} onClick={()=>setShowDecisionGates(true)}>
+            <ClipboardCheck size={16} aria-hidden="true"/> Editar imprescindibles
+          </button>
+          <DecisionProfileControls groups={groups} onSelect={next=>{
+            const ids=["g_direct","g_flexibility","g_role","g_environment"];
+            if(groups.some(g=>g.weightLocked&&g.weight!==next[ids.indexOf(g.id)])){
+              setStatusMessage("Desbloquea los grupos que cambiarían al aplicar este reparto.");return;
+            }
+            void saveData(offers,concepts,groups.map(g=>({...g,weight:next[ids.indexOf(g.id)]})));
+          }}/>
+        </>}
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2 px-1">
             <h3 className="flex items-center gap-2 text-sm font-black"><Layers size={16} aria-hidden="true" className="text-primary"/> Grupos y conceptos</h3>
@@ -879,7 +973,7 @@ export function JobOfferEvaluatorModule() {
                   const needsOpinion=mode==="personal"||(mode==="both"&&(c.personalWeight??50)>0);
                   const missingDatum=conceptSource(c)!=="value"?routeValue(c)===undefined
                     :isMonetaryBonus(c)&&offerBonusMode==="percent"?draftBonusAmount===null
-                    :c.id!=="c_telework"&&offerValues[c.id]===undefined;
+                    :c.id==="c_telework"?!offerWorkConfirmed:offerValues[c.id]===undefined;
                   return !c.optional&&((needsDatum&&missingDatum)||(needsOpinion&&!(c.id==="c_commute"&&draftRemote===5)&&offerPersonalScores[c.id]===undefined));
                 }).length;
                 return <Fold key={group.id} label={group.name} name="offer-editor" meta={eligible>0?<span className="block min-w-10 space-y-0.5">
@@ -897,6 +991,9 @@ export function JobOfferEvaluatorModule() {
                     <div className="flex flex-wrap items-baseline gap-1.5"><h3 className="min-w-0 break-words font-bold">{title}</h3>{c.optional&&<span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">Extra</span>}</div>
 
                     {drivesWork&&workPatternFields}
+                    {sandbox&&c.id==="c_team_direct"&&!offerIsCurrent&&gates.requireDirectReports&&<YesNo label="¿Equipo directo confirmado?"
+                      value={typeof offerValues[DIRECT_REPORTS_CONFIRMED]==="boolean"?offerValues[DIRECT_REPORTS_CONFIRMED]:undefined}
+                      onChange={value=>setOfferValues(previous=>{const next={...previous};if(value===undefined)delete next[DIRECT_REPORTS_CONFIRMED];else next[DIRECT_REPORTS_CONFIRMED]=value;return next;})}/>}
                     {c.scoreMode!=="personal"&&(source!=="value"?
                       (!drivesCar&&<p className="rounded-lg bg-muted p-2 text-xs">Dato de la ruta: <strong>{formatValue(c,routeValue(c))}</strong></p>):
                       c.id==="c_telework"?null:
@@ -930,7 +1027,7 @@ export function JobOfferEvaluatorModule() {
                         value={offerPersonalScores[c.id]} onChange={value=>setOfferPersonalScores(previous=>{const next={...previous};if(value===undefined)delete next[c.id];else next[c.id]=value;return next;})}/>
                       {c.id==="c_commute"&&c.scoreMode!=="both"&&c.scoreMode!=="personal"&&<p className="text-xs text-muted-foreground">La valoración se guarda. Para que cuente, elige «Ambos» en la configuración del trayecto.</p>}
                     </>}
-                    <Fold label="Comentario" meta={offerConceptNotes[c.id]?"Añadido":undefined} quiet bare icon={MessageSquare}>
+                    <Fold label={sandbox&&c.description?"Guía y comentario":"Comentario"} meta={offerConceptNotes[c.id]?"Añadido":undefined} quiet bare icon={MessageSquare}>
                       {c.description&&<p className="mb-2 text-xs text-muted-foreground">{c.description}</p>}
                       <label className="block space-y-1"><span className="sr-only">Comentario</span>
                       <input className={inputStyle} value={offerConceptNotes[c.id]??""} onChange={e=>setOfferConceptNotes(old=>({...old,[c.id]:e.target.value}))}/>
@@ -949,6 +1046,8 @@ export function JobOfferEvaluatorModule() {
       </Editor>}
 
       {/* MODAL: ADD / EDIT GROUP                                                  */}
+      {sandbox&&showDecisionGates&&<DecisionGatesEditor gates={gates} onClose={()=>setShowDecisionGates(false)}
+        onSave={next=>{setGates(next);savePreview({offers,concepts,groups,fuel,gates:next});setShowDecisionGates(false);}}/>}
       {showFuelSettings&&<FuelSettingsEditor fuel={fuel} onClose={()=>setShowFuelSettings(false)}
         onSave={next=>{saveData(offers,concepts,groups,next);setShowFuelSettings(false);}}/>}
       {showGroupWeights&&<GroupWeightsMixer groups={groups} concepts={concepts}
@@ -1021,4 +1120,14 @@ export function JobOfferEvaluatorModule() {
       </Editor>}
     </div>
   );
+}
+
+function DecisionOfferGateSummary({offer,concepts,gates}:{offer:JobOffer;concepts:Concept[];gates:DecisionGates}){
+  const summary=evaluateDecisionGates(offer,concepts,gates);
+  return <div className="rounded-xl border border-border bg-muted/35 p-2.5 text-xs">
+    <h3 className="font-bold">Imprescindibles</h3>
+    {summary.state==="reference"?<p>Puesto de referencia; no se le aplican los mínimos para cambiar.</p>
+      :summary.checks.length?<ul className="mt-1 space-y-1">{summary.checks.map(check=><li key={check.id}><strong>{check.label}:</strong> {check.state==="passes"?"cumple":check.state==="fails"?"no cumple":"pendiente"} · {check.detail}</li>)}</ul>
+      :<p>No has definido mínimos para cambiar.</p>}
+  </div>;
 }

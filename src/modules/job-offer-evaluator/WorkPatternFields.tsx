@@ -4,8 +4,8 @@ import {inputStyle} from "./ScoringFields";
 import {pointsText} from "./PointsBreakdown";
 import type {WorkModality} from "./types";
 
-export function WorkPatternFields({modality,remote,onModality,onRemote}:{
-  modality:WorkModality;remote:number;onModality:(mode:WorkModality)=>void;onRemote:(days:number)=>void;
+export function WorkPatternFields({modality,remote,known=true,onModality,onRemote}:{
+  modality:WorkModality;remote:number;known?:boolean;onModality:(mode:WorkModality)=>void;onRemote:(days:number)=>void;
 }){
   return <div className="space-y-3">
     <fieldset>
@@ -13,12 +13,12 @@ export function WorkPatternFields({modality,remote,onModality,onRemote}:{
       <div className="grid grid-cols-3 gap-1.5">
         {([{key:"presencial",title:"Presencial",Icon:Building2},{key:"hibrido",title:"Híbrido",Icon:CalendarDays},{key:"remoto",title:"Remoto",Icon:House}] as const).map(({key,title,Icon})=><label key={key}
           className="flex min-h-14 min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-border bg-background px-1 py-1.5 text-center text-xs font-bold has-checked:border-primary/40 has-checked:bg-primary/10 has-checked:text-primary has-focus-visible:ring-2 has-focus-visible:ring-primary">
-          <input type="radio" name="work-pattern" className="sr-only" checked={modality===key} onChange={()=>onModality(key)}/>
+          <input type="radio" name="work-pattern" className="sr-only" checked={known&&modality===key} onChange={()=>onModality(key)}/>
           <Icon aria-hidden="true" size={16}/>{title}
         </label>)}
       </div>
     </fieldset>
-    {modality==="hibrido"&&<fieldset>
+    {known&&modality==="hibrido"&&<fieldset>
       <legend className="mb-1.5 text-sm font-bold">Días de teletrabajo por semana</legend>
       <div className="grid grid-cols-4 gap-1.5">
         {[1,2,3,4].map(n=><label key={n} className="flex min-h-11 cursor-pointer items-center justify-center rounded-lg border border-border bg-background font-bold has-checked:border-primary/40 has-checked:bg-primary/10 has-checked:text-primary has-focus-visible:ring-2 has-focus-visible:ring-primary">
@@ -26,14 +26,14 @@ export function WorkPatternFields({modality,remote,onModality,onRemote}:{
         </label>)}
       </div>
     </fieldset>}
-    <div className="rounded-xl border border-primary/20 bg-primary/5 px-2.5 py-2">
+    {!known?<p className="text-xs text-muted-foreground">Modalidad por confirmar. Elige una cuando sepas los días presenciales.</p>:<div className="rounded-xl border border-primary/20 bg-primary/5 px-2.5 py-2">
       <div className="mb-1.5 flex flex-wrap justify-between gap-1 text-xs font-bold">
         <span className="text-primary">{pointsText(remote)} en remoto</span><span>{pointsText(5-remote)} en oficina</span>
       </div>
       <div className="relative h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
         <div className="h-full bg-primary" style={{width:`${(remote/5)*100}%`}} />
       </div>
-    </div>
+    </div>}
   </div>;
 }
 

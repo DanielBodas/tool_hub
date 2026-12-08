@@ -11,7 +11,7 @@ import { conceptSource, routeSourceUnit, scoreScale } from "./initialData";
 export const inputStyle = "w-full px-3 py-2 rounded-xl border border-border bg-background font-bold text-foreground focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary";
 const unitNames: Record<Concept["unit"], string> = {
   EUR_YEAR:"€/año", EUR_MONTH:"€/mes", DAYS_YEAR:"días/año", DAYS_WEEK:"días/semana",
-  MINUTES_DAY:"min/día", KM:"km de ida", SCORE_10:"puntos", BOOLEAN:"Sí / No", CUSTOM:"Unidad propia",
+  MINUTES_DAY:"min/día", HOURS_WEEK:"h/semana", KM:"km de ida", SCORE_10:"puntos", BOOLEAN:"Sí / No", CUSTOM:"Unidad propia",
 };
 export function conceptUnitText(concept:Concept):string|undefined {
   const source=conceptSource(concept);
@@ -26,7 +26,7 @@ const sectionStyle="space-y-2 rounded-xl border border-border bg-muted/50 p-3";
 const choiceStyle="flex min-w-0 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-border bg-background px-1.5 py-2 text-center has-checked:border-primary/45 has-checked:bg-primary/10 has-checked:text-primary has-focus-visible:ring-2 has-focus-visible:ring-primary";
 const examples: Record<Concept["unit"],string>={
   EUR_YEAR:"600 €/año",EUR_MONTH:"100 €/mes",DAYS_YEAR:"30 días/año",DAYS_WEEK:"2 días/sem.",
-  MINUTES_DAY:"35 min/día",KM:"12 km de ida",SCORE_10:"7 puntos",BOOLEAN:"Sí",CUSTOM:"10",
+  MINUTES_DAY:"35 min/día",HOURS_WEEK:"4 h/semana",KM:"12 km de ida",SCORE_10:"7 puntos",BOOLEAN:"Sí",CUSTOM:"10",
 };
 const percentages=(n:number)=>Math.max(0,Math.min(100,n));
 
@@ -52,7 +52,7 @@ function SliderField({label,value,max,onChange,unit=""}:{
 export function ScoringFields({concept, update, section, maxPoints}: {concept:Concept; update:(patch:Partial<Concept>)=>void;section:"data"|"points";maxPoints?:number}) {
   const mode=concept.scoreMode??"objective", source=conceptSource(concept), linked=source!=="value", [zero,ten]=scoreScale(concept);
   const unit=conceptUnitText(concept)??"unidades";
-  const example=source==="fuel"?"400 €/año":source==="commute_time"?"120 min/día":source==="commute_distance"?"12 km de ida":concept.unit==="CUSTOM"?`10 ${unit}`:(examples[concept.unit]??`10 ${unit}`);
+  const example=source==="fuel"?"400 €/año":source==="commute_time"?"120 min/día":source==="commute_week"?"4 h/semana":source==="commute_distance"?"12 km de ida":concept.unit==="CUSTOM"?`10 ${unit}`:(examples[concept.unit]??`10 ${unit}`);
   const binary=!linked&&concept.unit==="BOOLEAN";
   const canonicalTelework=concept.id==="c_telework";
   const builtInRoute=concept.id==="c_commute";
@@ -86,7 +86,8 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
           update({objectiveSource:next,unit:next==="value"?concept.unit:routeSourceUnit[next],scoreZero:undefined,scoreTen:undefined,scoreFunction:"linear",scorePoints:undefined});
         }}>
           {!builtInRoute&&<option value="value">Lo escribo en la oferta</option>}
-          <option value="commute_time">Tiempo del trayecto (min/día)</option>
+          <option value="commute_time">Tiempo del trayecto (min/día presencial)</option>
+          <option value="commute_week">Tiempo total de trayecto (h/semana)</option>
           <option value="commute_distance">Distancia de ida (km)</option>
           <option value="fuel">Combustible calculado (€/año)</option>
         </select>
@@ -106,7 +107,7 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
         <input className={inputStyle} value={concept.customUnit??""} maxLength={24} placeholder="Ej. horas/mes" onChange={e=>update({customUnit:e.target.value})}/>
       </label>}
     </div>}
-    {mode!=="personal"&&linked&&<p className="text-xs text-muted-foreground">Se toma del trayecto de la oferta. Los kilómetros calculan el combustible; el tiempo no se convierte en euros.</p>}
+    {mode!=="personal"&&linked&&<p className="text-xs text-muted-foreground">{source==="commute_week"?"Se calcula con el tiempo de ida y vuelta y los días presenciales. No hace falta introducirlo por separado.":"Se toma del trayecto de la oferta. Los kilómetros calculan el combustible; el tiempo no se convierte en euros."}</p>}
     {mode!=="personal"&&!linked&&concept.unit!=="EUR_YEAR"&&concept.unit!=="EUR_MONTH"&&<Fold label="Equivalencia en euros" meta="Opcional" nested>
       <p className="mb-2 text-xs text-muted-foreground">Solo afecta al valor anual estimado, no a la puntuación.</p>
       <label className="block space-y-1">Valor económico anual por unidad (€)

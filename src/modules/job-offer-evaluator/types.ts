@@ -9,6 +9,7 @@ export type UnitType =
   | "BOOLEAN"        // Sí / No
   | "CUSTOM"
   | "MINUTES_DAY"    // minutos/día
+  | "HOURS_WEEK"     // horas/semana
   | "KM";             // kilómetros
 
 export interface ConceptGroup {
@@ -22,7 +23,7 @@ export interface ConceptGroup {
 
 export type ScoreMode = "objective" | "personal" | "both";
 
-export type ObjectiveSource = "value" | "fuel" | "commute_time" | "commute_distance";
+export type ObjectiveSource = "value" | "fuel" | "commute_time" | "commute_week" | "commute_distance";
 
 export type ScoreFunction = "linear" | "curve" | "steps";
 export type ScorePoint = {value:number; score:number};

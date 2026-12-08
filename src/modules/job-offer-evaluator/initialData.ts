@@ -1,5 +1,5 @@
 import {percentBonusForConcept, isMonetaryBonus} from "./bonusAmount.ts";
-import {remoteDaysPerWeek,routeDistance,routeMinutes} from "./decisionMetrics.ts";
+import {remoteDaysPerWeek,routeDistance,routeHoursPerWeek,routeMinutes} from "./decisionMetrics.ts";
 import {isScoreFunction, scoreAt, validScorePoints} from "./scoreCurves.ts";
 import type {
   ConceptGroup,
@@ -191,15 +191,15 @@ export const DEFAULT_CONCEPTS: Concept[] = [
 const oldCommuteName=/^desplazamiento diario\s*\(minutos\)$/i;
 const oldCommuteHelp=/^minutos de ida y vuelta al lugar de trabajo por d[íi]a presencial[.]?$/i;
 const matchesOldCommute=(name:unknown)=>typeof name==="string"&&oldCommuteName.test(name.trim());
-const validUnits=new Set<UnitType>(["EUR_YEAR","EUR_MONTH","DAYS_YEAR","DAYS_WEEK","SCORE_10","BOOLEAN","CUSTOM","MINUTES_DAY","KM"]);
+const validUnits=new Set<UnitType>(["EUR_YEAR","EUR_MONTH","DAYS_YEAR","DAYS_WEEK","SCORE_10","BOOLEAN","CUSTOM","MINUTES_DAY","HOURS_WEEK","KM"]);
 
 export function conceptSource(c:Concept):ObjectiveSource {
   if(c.id==="c_telework")return "value";
   const source=c.objectiveSource;
-  if(source==="fuel"||source==="commute_time"||source==="commute_distance")return source;
+  if(source==="fuel"||source==="commute_time"||source==="commute_week"||source==="commute_distance")return source;
   return c.id==="c_commute"||matchesOldCommute(c.name)?"commute_time":"value";
 }
-export const routeSourceUnit={commute_time:"MINUTES_DAY",commute_distance:"KM",fuel:"EUR_YEAR"} as const;
+export const routeSourceUnit={commute_time:"MINUTES_DAY",commute_week:"HOURS_WEEK",commute_distance:"KM",fuel:"EUR_YEAR"} as const;
 
 /** Keep saved ids, weights, notes and anchors; upgrade only deprecated form metadata. */
 export function normalizeOfferConcept(concept:Concept):Concept {
@@ -283,6 +283,7 @@ export function scoreScale(concept: Concept): [number, number] {
   const source=conceptSource(concept);
   const scale: [number, number] = source==="fuel" ? [3000,0]
     : source==="commute_time" ? [concept.id==="c_commute"?90:120,0]
+    : source==="commute_week" ? [8,0]
     : source==="commute_distance" ? [60,0]
     : concept.id === "c_salary_base" && concept.unit==="EUR_YEAR" ? [40000, 85000]
     : concept.id === "c_salary_base" && concept.unit==="EUR_MONTH" ? [40000/12, 85000/12]
@@ -301,6 +302,7 @@ export function objectiveValue(concept: Concept, offer: JobOffer,fuel:FuelSettin
   const source=conceptSource(concept);
   if(source==="fuel")return annualFuelCost(offer,fuel);
   if(source==="commute_time")return routeMinutes(offer)??undefined;
+  if(source==="commute_week")return routeHoursPerWeek(offer)??undefined;
   if(source==="commute_distance")return routeDistance(offer)??undefined;
   if(concept.id==="c_telework")return remoteDaysPerWeek(offer)??undefined;
   if(isMonetaryBonus(concept)&&offer.annualBonusPercent!==undefined)return percentBonusForConcept(offer,concept,concepts);

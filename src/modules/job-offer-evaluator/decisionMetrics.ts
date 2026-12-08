@@ -15,12 +15,29 @@ export function remoteDaysPerWeek(offer:Pick<JobOffer,"workModality"|"officeDays
   return readAmount(offer.values?.c_telework,5)??(offer.workModality==="hibrido"?2:null);
 }
 
+/** The measured frequency must be known, not the old hybrid form's two-remote-day fallback. */
+export function confirmedOfficeDaysPerWeek(offer:Pick<JobOffer,"workModality"|"officeDaysPerWeek"|"values">):number|null {
+  if(offer.workModality==="remoto")return 0;
+  if(offer.workModality==="presencial")return 5;
+  const office=readAmount(offer.officeDaysPerWeek,5);
+  if(office!==null)return office;
+  const remote=readAmount(offer.values?.c_telework,5);
+  return remote===null?null:5-remote;
+}
+
 export function savedRouteMinutes(offer:Pick<JobOffer,"commuteMinutesRoundTrip"|"values">):number|null {
   return readAmount(offer.commuteMinutesRoundTrip,1440)??readAmount(offer.values?.c_commute,1440);
 }
 
 export function routeMinutes(offer:JobOffer):number|null {
   return remoteDaysPerWeek(offer)===5?0:savedRouteMinutes(offer);
+}
+
+export function routeHoursPerWeek(offer:JobOffer):number|null {
+  const office=confirmedOfficeDaysPerWeek(offer);
+  if(office===0)return 0;
+  const minutes=savedRouteMinutes(offer);
+  return office===null||minutes===null?null:office*minutes/60;
 }
 
 export function routeDistance(offer:JobOffer):number|null {
@@ -49,7 +66,7 @@ export function getDecisionMetrics(offer: JobOffer,concepts?:Concept[]) {
       : commuteMinutes * (annualDays ?? 220) * (officeDays / 5) / 60;
 
   return {
-    fixed, bonus, annualHours, annualDays, vacation, remote, commuteHours,commuteMinutes,commuteKm:routeDistance(offer),
+    fixed, bonus, annualHours, annualDays, vacation, remote, commuteHours,commuteMinutes,commuteKm:routeDistance(offer),commuteHoursWeek:routeHoursPerWeek(offer),
     commuteUsesDefaultDays: commuteHours !== null && commuteHours > 0 && annualDays === null,
     cashTotal: fixed === null || bonus === null ? null : fixed + bonus,
     fixedPerHour: fixed === null || annualHours === null ? null : fixed / annualHours,
