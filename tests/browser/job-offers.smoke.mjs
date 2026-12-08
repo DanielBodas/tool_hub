@@ -178,6 +178,11 @@ try{
    await p.getByRole('region',{name:'Mis ofertas'}).getByRole('button',{name:'Nueva oferta',exact:true}).click();
    const form=p.getByRole('dialog',{name:'Nueva oferta'});
    const initialFrame=await frame(form);
+   const formNav=form.getByRole('navigation',{name:'Secciones de la oferta'});
+   const positionTab=formNav.getByRole('button',{name:'Puesto',exact:true});
+   const evaluationTab=formNav.getByRole('button',{name:'Evaluación',exact:true});
+   assert.equal(await positionTab.getAttribute('aria-pressed'),'true');
+   await form.getByRole('heading',{name:'Puesto y empresa',exact:true}).waitFor();
    await form.getByRole('button',{name:'Guardar oferta'}).click();await form.getByRole('alert').getByText('Introduce el título y la empresa.').waitFor();
    assert.equal(await form.getByRole('textbox',{name:'Título del puesto'}).evaluate(el=>el===document.activeElement),true);
    await form.getByRole('textbox',{name:'Título del puesto'}).fill(name);
@@ -227,10 +232,16 @@ try{
      await form.getByText('≈ 213 días al año',{exact:true}).waitFor();
    }
 
-   await form.getByRole('button',{name:'Evaluación',exact:true}).click();
-   await form.getByRole('heading',{name:'Datos y valoraciones'}).waitFor();
+   await form.getByRole('button',{name:'Ir a evaluación',exact:true}).click();
+   assert.equal(await evaluationTab.getAttribute('aria-pressed'),'true');
+   assert.equal(await evaluationTab.evaluate(el=>el===document.activeElement),true);
+   assert.equal(await positionTab.getAttribute('aria-pressed'),'false');
+   const evaluationProgress=form.getByRole('region',{name:'Avance de la evaluación'});
+   await evaluationProgress.getByRole('heading',{name:'Datos y valoraciones'}).waitFor();
+   const currentProgress=await evaluationProgress.innerText();
    await form.locator('summary').filter({hasText:'Retribución y beneficios'}).click();
    await form.getByRole('spinbutton',{name:'Salario bruto fijo anual',exact:true}).fill('60000');
+   assert.notEqual(await evaluationProgress.innerText(),currentProgress);
    const selectCareer=async(name,option)=>{
      const trigger=form.getByRole('button',{name:new RegExp(`^Situación confirmada: ${name}\\.`)});
      await trigger.click();
@@ -503,6 +514,7 @@ try{
    const card=page.getByRole('article').filter({has:page.getByRole('heading',{name:offer,exact:true})});
    await card.getByRole('button',{name:'Editar'}).click();
    const form=page.getByRole('dialog',{name:'Editar oferta'});
+   await form.getByRole('navigation',{name:'Secciones de la oferta'}).waitFor();
    if(offer==='Oferta Sur'){
      await form.getByRole('button',{name:'Evaluación',exact:true}).click();
      await form.locator('summary').filter({hasText:'Tiempo y conciliación'}).click();

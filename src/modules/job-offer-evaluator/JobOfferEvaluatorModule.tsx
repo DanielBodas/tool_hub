@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { LoadingScreen } from "@/components/LoadingScreen";
-import { Meter, NumberStepper, SegmentStrip, YesNo, groupTone } from "./VisualControls";
+import { NumberStepper, SegmentStrip, YesNo, groupTone } from "./VisualControls";
+import {OfferFormGroup,OfferFormNavigation,OfferFormProgress,type OfferFormSection} from "./OfferFormSections";
 import { OfferDetailSummary } from "./OfferDetailSummary";
 import {isWorkHoursPerDay,workCalendar} from "./workCalendar";
 import {ALIGNMENT_ID,TRAINING_ID,isTrainingAccess} from "./developmentRubric";
@@ -22,7 +23,7 @@ import { comparisonFuel } from "./decisionComparison";
 import { validScorePoints } from "./scoreCurves";
 import { RatingScale } from "./RatingScale";
 import { WorkCalendarFields, WorkPatternFields } from "./WorkPatternFields";
-import { BriefcaseBusiness, SlidersHorizontal, ArrowLeftRight, Plus, Pencil, Gauge, Fuel, Utensils, ChevronRight, Layers, Clock3, MessageSquare, CalendarDays, ClipboardCheck } from "lucide-react";
+import { BriefcaseBusiness, SlidersHorizontal, ArrowLeftRight, Plus, Pencil, Gauge, Check, Fuel, Utensils, ChevronRight, Layers, Clock3, MessageSquare, CalendarDays, ClipboardCheck } from "lucide-react";
 import { FuelSettingsEditor } from "./FuelSettingsEditor";
 import { MealSettingsEditor } from "./MealSettingsEditor";
 import { EquityFields, MealFields } from "./BenefitFields";
@@ -103,7 +104,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
   // Offer Modal State
   const [showOfferModal, setShowOfferModal] = useState<boolean>(false);
   const [offerError,setOfferError]=useState("");
-  const [offerSection,setOfferSection]=useState<"position"|"evaluation">("position");
+  const [offerSection,setOfferSection]=useState<OfferFormSection>("position");
   const [invalidOfferField,setInvalidOfferField]=useState("");
   const [editingOffer, setEditingOffer] = useState<JobOffer | null>(null);
 
@@ -808,6 +809,25 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
     return undefined;
   };
 
+  const offerEvaluationGroups=showOfferModal?groups.flatMap(group=>{
+    const criteria=concepts.filter(c=>c.groupId===group.id);
+    if(!criteria.length&&group.id!==equityGroup)return [];
+    const pointLimits=weights.find(w=>w.group.id===group.id)?.criteria;
+    const eligible=pointLimits?.filter(entry=>entry.maxPoints>0&&!entry.concept.optional).length??0;
+    const pending=criteria.filter(c=>{
+      if(!pointLimits?.some(entry=>entry.concept.id===c.id&&entry.maxPoints>0))return false;
+      const mode=c.scoreMode??"objective";
+      const needsDatum=mode==="objective"||(mode==="both"&&(c.personalWeight??50)<100);
+      const needsOpinion=mode==="personal"||(mode==="both"&&(c.personalWeight??50)>0);
+      const missingDatum=conceptSource(c)!=="value"?routeValue(c)===undefined
+        :isMonetaryBonus(c)&&offerBonusMode==="percent"?draftBonusAmount===null
+        :c.id==="c_telework"?draftRemote<0:isMealBenefit(c)?mealBenefit(mealOffer,c,mealSaving).annual===null:offerValues[c.id]===undefined;
+      return !c.optional&&((needsDatum&&missingDatum)||(needsOpinion&&!(c.id==="c_commute"&&draftRemote===5)&&offerPersonalScores[c.id]===undefined));
+    }).length;
+    return [{group,criteria,eligible,ready:eligible-pending}];
+  }):[];
+  const evaluationTotals=offerEvaluationGroups.reduce((sum,g)=>({eligible:sum.eligible+g.eligible,ready:sum.ready+g.ready}),{eligible:0,ready:0});
+
   if(loadBlocked&&!isLoading)return <section className="mx-auto max-w-xl space-y-3 rounded-xl border border-border bg-card p-4">
     <h1 className="font-black">No se pudieron cargar tus ofertas</h1>
     <p className="text-sm text-muted-foreground">No se han modificado tus datos. Comprueba la conexión e inténtalo otra vez.</p>
@@ -982,22 +1002,25 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
       </section>}
 
       {/* MODAL: EDIT / ADD OFFER WITH CAR COMMUTE CALCULATOR                       */}
-      {showOfferModal&&<Editor title={editingOffer?"Editar oferta":"Nueva oferta"} onClose={()=>setShowOfferModal(false)} footer={<><button type="button" onClick={()=>setShowOfferModal(false)} className={compactButton+" flex-1 sm:flex-none"}>Cancelar</button>
+      {showOfferModal&&<Editor title={editingOffer?"Editar oferta":"Nueva oferta"} onClose={()=>setShowOfferModal(false)}
+        scrollKey={offerSection} navigation={<OfferFormNavigation active={offerSection} onSelect={section=>{setOfferSection(section);setInvalidOfferField("");}}/>}
+        footer={<><button type="button" onClick={()=>setShowOfferModal(false)} className={compactButton+" flex-1 sm:flex-none"}>Cancelar</button>
           <button type="button" onClick={handleSaveOffer} className={primaryButton+" flex-1 sm:flex-none"}>Guardar oferta</button></>}>
-            <div aria-label="Secciones de la oferta" className="sticky -top-2.5 z-20 grid grid-cols-2 gap-1 rounded-xl border border-border bg-muted p-1">
-              {([{id:"position",label:"Puesto",Icon:BriefcaseBusiness},{id:"evaluation",label:"Evaluación",Icon:Gauge}] as const).map(({id,label,Icon})=><button type="button" key={id}
-                className="flex min-h-11 items-center justify-center gap-1.5 rounded-lg text-xs font-bold text-muted-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-2xs"
-                aria-pressed={offerSection===id} onClick={e=>{setOfferSection(id);setInvalidOfferField("");e.currentTarget.closest("[data-editor-body]")?.scrollTo({top:0});}}><Icon size={15} aria-hidden="true"/>{label}</button>)}
-            </div>
             {offerError&&<p role="alert" className="rounded-lg border border-rose-500/30 bg-card px-3 py-2 text-sm font-bold text-rose-700 dark:text-rose-400">{offerError}</p>}
-            <div hidden={offerSection!=="position"}>
-            <Fold label="Puesto y empresa" defaultOpen meta={offerTitle.trim()&&offerCompany.trim()?"Completo":"2 obligatorios"}>
+            <div id="offer-step-position" hidden={offerSection!=="position"} className="space-y-2">
+              <section aria-label="Puesto y empresa" className="space-y-2.5 rounded-xl border border-border bg-card p-2.5 sm:p-3">
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <h3 className="text-sm font-black">Puesto y empresa</h3>
+                  {offerTitle.trim()&&offerCompany.trim()
+                    ?<span className="inline-flex items-center gap-1 rounded bg-teal-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-teal-800 dark:text-teal-400"><Check size={12} aria-hidden="true"/> Completo</span>
+                    :<span className="text-[11px] text-muted-foreground">* Obligatorio</span>}
+                </div>
               <div className="grid gap-2 sm:grid-cols-2">
                 <label className="block min-w-0 space-y-1 text-xs font-bold">Título del puesto *
-                  <input aria-label="Título del puesto" className={inputStyle} placeholder="Ej. Product Owner" value={offerTitle} onChange={e=>{setOfferTitle(e.target.value);setOfferError("");setInvalidOfferField("");}}/>
+                  <input aria-label="Título del puesto" aria-required="true" className={inputStyle} placeholder="Ej. Product Owner" value={offerTitle} onChange={e=>{setOfferTitle(e.target.value);setOfferError("");setInvalidOfferField("");}}/>
                 </label>
                 <label className="block min-w-0 space-y-1 text-xs font-bold">Empresa *
-                  <input aria-label="Empresa" className={inputStyle} placeholder="Ej. Empresa" value={offerCompany} onChange={e=>{setOfferCompany(e.target.value);setOfferError("");setInvalidOfferField("");}}/>
+                  <input aria-label="Empresa" aria-required="true" className={inputStyle} placeholder="Ej. Empresa" value={offerCompany} onChange={e=>{setOfferCompany(e.target.value);setOfferError("");setInvalidOfferField("");}}/>
                 </label>
                 <label className="block min-w-0 space-y-1 text-xs font-bold">Ciudad o sede
                   <input className={inputStyle} placeholder="Opcional" value={offerLocation} onChange={e=>setOfferLocation(e.target.value)}/>
@@ -1006,39 +1029,19 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
                   <input type="checkbox" className="size-4 shrink-0 accent-primary" checked={offerIsCurrent} onChange={e=>setOfferIsCurrent(e.target.checked)}/> Es mi puesto actual
                 </label>
               </div>
-              <div className="mt-2">
-                <Fold label="Calendario laboral" quiet icon={CalendarDays}>
+              </section>
+                <Fold label="Calendario laboral" icon={CalendarDays}
+                  meta={calendar.days!==null?`${calendar.estimatedDays?"≈ ":""}${pointsText(calendar.days)} días/año`:calendar.hours!==null?`${pointsText(calendar.hours)} h/año`:"Opcional"}>
                   <WorkCalendarFields hours={offerAnnualHours} days={offerAnnualDays} dailyHours={offerDailyHours} calendar={calendar}
                     onDailyHours={v=>{setOfferDailyHours(v);setOfferError("");setInvalidOfferField("");}}
                     onHours={v=>{setOfferAnnualHours(v);setOfferError("");setInvalidOfferField("");}} onDays={v=>{setOfferAnnualDays(v);setOfferError("");setInvalidOfferField("");}}/>
                 </Fold>
-              </div>
-            </Fold>
-            <button type="button" className="mt-2 flex min-h-11 w-full items-center justify-between rounded-xl bg-primary/10 px-3 text-left text-xs font-bold text-primary"
-              onClick={e=>{setOfferSection("evaluation");e.currentTarget.closest("[data-editor-body]")?.scrollTo({top:0});}}>Rellenar evaluación <ChevronRight size={16} aria-hidden="true"/></button>
+                <button type="button" className="flex min-h-11 w-full items-center justify-between rounded-xl border border-primary/20 bg-primary/8 px-3 text-left text-xs font-bold text-primary hover:bg-primary/15"
+                  onClick={()=>{setOfferSection("evaluation");setInvalidOfferField("");document.getElementById("offer-tab-evaluation")?.focus({preventScroll:true});}}>Ir a evaluación <ChevronRight size={16} aria-hidden="true"/></button>
             </div>
-            <div hidden={offerSection!=="evaluation"} className="space-y-2">
-            <h3 className="sr-only">Datos y valoraciones</h3>
-              {groups.map((group) => {
-                const criteria=concepts.filter(c=>c.groupId===group.id);
-                if(!criteria.length&&group.id!==equityGroup)return null;
-                const pointLimits=weights.find(w=>w.group.id===group.id)?.criteria;
-                const eligible=pointLimits?.filter(entry=>entry.maxPoints>0&&!entry.concept.optional).length??0;
-                const pending=criteria.filter(c=>{
-                  if(!pointLimits?.some(entry=>entry.concept.id===c.id&&entry.maxPoints>0))return false;
-                  const mode=c.scoreMode??"objective";
-                  const needsDatum=mode==="objective"||(mode==="both"&&(c.personalWeight??50)<100);
-                  const needsOpinion=mode==="personal"||(mode==="both"&&(c.personalWeight??50)>0);
-                  const missingDatum=conceptSource(c)!=="value"?routeValue(c)===undefined
-                    :isMonetaryBonus(c)&&offerBonusMode==="percent"?draftBonusAmount===null
-                    :c.id==="c_telework"?draftRemote<0:isMealBenefit(c)?mealBenefit(mealOffer,c,mealSaving).annual===null:offerValues[c.id]===undefined;
-                  return !c.optional&&((needsDatum&&missingDatum)||(needsOpinion&&!(c.id==="c_commute"&&draftRemote===5)&&offerPersonalScores[c.id]===undefined));
-                }).length;
-                return <Fold key={group.id} label={group.name} name="offer-editor" meta={eligible>0?<span className="block min-w-10 space-y-0.5">
-                    <span><span className="sr-only">Conceptos completados: </span>{eligible-pending}/{eligible}</span>
-                    <Meter value={eligible-pending} max={eligible} tone={pending?"bg-primary":"bg-teal-600 dark:bg-teal-400"} height="h-1"/>
-                  </span>:undefined}>
-
+            <div id="offer-step-evaluation" hidden={offerSection!=="evaluation"} className="space-y-2">
+              <OfferFormProgress total={evaluationTotals.eligible} ready={evaluationTotals.ready}/>
+              {offerEvaluationGroups.map(({group,criteria,eligible,ready})=><OfferFormGroup key={group.id} id={group.id} label={group.name} total={eligible} ready={ready}>
                   <div className="space-y-2">{criteria.map(c=>{
                     const drivesWork=c.id===intakeOwners.work,drivesCar=c.id===intakeOwners.car;
                     const measured=offerValues[c.id],source=conceptSource(c);
@@ -1050,7 +1053,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
                     const careerEvidenceKnown=typeof offerValues[careerEvidenceKey]==="number"&&offerValues[careerEvidenceKey]===offerPersonalScores[c.id];
                     const unit=conceptUnitText(c);
                     return <section aria-label={title} key={c.id} className="min-w-0 overflow-hidden rounded-xl border border-border/70 bg-card">
-                    <div className="flex flex-wrap items-baseline gap-1.5 border-b border-border/60 bg-muted/40 px-2.5 py-2"><h3 className="min-w-0 break-words font-bold">{title}</h3>{c.optional&&<span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">Extra</span>}{climate&&<span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${offerIsCurrent?"bg-blue-500/10 text-primary":"bg-amber-500/10 text-amber-800 dark:text-amber-400"}`}>{climateObservation(offerIsCurrent)}</span>}</div>
+                    <div className="flex flex-wrap items-baseline gap-1.5 border-b border-border/60 bg-muted/35 px-2.5 py-2"><h3 className="min-w-0 break-words text-[13px] font-bold">{title}</h3>{c.optional&&<span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">Extra</span>}{climate&&<span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${offerIsCurrent?"bg-blue-500/10 text-primary":"bg-amber-500/10 text-amber-800 dark:text-amber-400"}`}>{climateObservation(offerIsCurrent)}</span>}</div>
 
                     <div className="space-y-2 px-2.5 py-2">
                     {drivesWork&&workPatternFields}
@@ -1125,8 +1128,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
                     </div>
                   </section>;})}</div>
                   {group.id===equityGroup&&<div className="space-y-2">{fallbackMeal}{equityEditor}</div>}
-                </Fold>;
-              })}
+                </OfferFormGroup>)}
             {!equityGroup&&<Fold label="Beneficios" name="offer-editor"><div className="space-y-2">{fallbackMeal}{equityEditor}</div></Fold>}
             {(!intakeOwners.work||!intakeOwners.car)&&<Fold label={!intakeOwners.work?"Modalidad y trayecto":"Trayecto al trabajo"} name="offer-editor" meta="Datos de la oferta">
               <div className="space-y-2">{!intakeOwners.work&&workPatternFields}{!intakeOwners.car&&renderRouteFields(!intakeOwners.work)}</div>
