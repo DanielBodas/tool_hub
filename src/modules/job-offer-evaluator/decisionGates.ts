@@ -37,6 +37,16 @@ export function readDecisionGates(value:unknown):DecisionGates {
   return rules;
 }
 
+/** Opinionated starting point only. These rules never activate until explicitly saved. */
+export function suggestedDecisionGates(referenceSalary:number|null):Required<Pick<DecisionGates,NumericGate>> {
+  const hasReference=validNumber(referenceSalary,1e9)&&referenceSalary>0;
+  return {
+    minFixedAnnual:hasReference?Math.ceil(referenceSalary*1.1/5000)*5000:65000,
+    maxCommuteMinutesOneWay:45,
+    maxCommuteHoursPerWeek:4,
+  };
+}
+
 type CheckState="passes"|"pending"|"fails";
 export type DecisionGateCheck={
   id:keyof DecisionGates; label:string;state:CheckState;detail:string;

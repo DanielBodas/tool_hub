@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  DIRECT_REPORTS_CONFIRMED,EMPTY_DECISION_GATES,evaluateDecisionGates,readDecisionGates,
+  DIRECT_REPORTS_CONFIRMED,EMPTY_DECISION_GATES,evaluateDecisionGates,readDecisionGates,suggestedDecisionGates,
 } from "../src/modules/job-offer-evaluator/decisionGates.ts";
 
 const annual={id:"c_salary_base",name:"Fijo",unit:"EUR_YEAR",objectiveSource:"value"};
@@ -41,4 +41,11 @@ test("persisted settings are validated without promoting malformed data to filte
   }),{maxCommuteMinutesOneWay:0});
   assert.deepEqual(readDecisionGates(null),{});
   assert.deepEqual(readDecisionGates({minFixedAnnual:-1,maxCommuteMinutesOneWay:721,maxCommuteHoursPerWeek:121,requireDirectReports:true}),{requireDirectReports:true});
+});
+
+test("the suggested floors balance the current salary and time, without requiring people management",()=>{
+  assert.deepEqual(suggestedDecisionGates(58000),{minFixedAnnual:65000,maxCommuteMinutesOneWay:45,maxCommuteHoursPerWeek:4});
+  assert.equal(suggestedDecisionGates(65000).minFixedAnnual,75000);
+  assert.equal(suggestedDecisionGates(null).minFixedAnnual,65000);
+  assert.deepEqual(EMPTY_DECISION_GATES,{});
 });

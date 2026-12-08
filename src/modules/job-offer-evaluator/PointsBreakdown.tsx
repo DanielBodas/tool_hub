@@ -5,6 +5,7 @@ import { routeDistance,routeMinutes } from "./decisionMetrics";
 import { isMonetaryBonus } from "./bonusAmount";
 import {isMealBenefit,mealBenefit,mealTypes} from "./offerBenefits";
 import {careerLevelForOffer} from "./careerRubric";
+import {Meter} from "./VisualControls";
 import { Fold } from "./OfferLayout";
 
 export const pointsText=(n:number|null)=>n===null?"—":new Intl.NumberFormat("es-ES",{maximumFractionDigits:2}).format(n);
@@ -22,7 +23,10 @@ export function PointsBreakdown({result,offer,concepts,fuel,mealSaving,formatVal
 }){
   return <div className="space-y-1.5">
     {result.groupResults.filter(g=>g.criteria.length>0).map(g=><Fold nested key={g.groupId} name={`points-${offer.id}`} label={g.groupName}
-      meta={<>{pointsText(g.basePoints)} / {pointsText(g.baseMax)} pt{g.extraPoints>0?<span className="ml-1 text-emerald-700 dark:text-emerald-400">+{pointsText(g.extraPoints)}</span>:null}</>}>
+      meta={<span className="block min-w-14 space-y-0.5">
+        <span className="block">{pointsText(g.basePoints)} / {pointsText(g.baseMax)} pt{g.extraPoints>0&&<span className="ml-1 text-emerald-700 dark:text-emerald-400">+{pointsText(g.extraPoints)}</span>}</span>
+        {g.baseMax>0&&<Meter value={g.basePoints} max={g.baseMax} height="h-1"/>}
+      </span>}>
       <ul className="divide-y divide-border">
         {g.criteria.map(item=>{
           const c=concepts.find(x=>x.id===item.conceptId);if(!c)return null;

@@ -1,8 +1,8 @@
 "use client";
 import {useId,useState} from "react";
 import {CheckCircle2,Clock3,Euro,Route,Users} from "lucide-react";
-import {Editor,compactButton,primaryButton} from "./OfferLayout";
-import {gateNumberLimits,type DecisionGates} from "./decisionGates";
+import {Editor,Fold,compactButton,primaryButton} from "./OfferLayout";
+import {gateNumberLimits,suggestedDecisionGates,type DecisionGates} from "./decisionGates";
 
 const fields=[
   {id:"minFixedAnnual",label:"Fijo bruto mínimo",unit:"€/año",Icon:Euro,hint:"Sin bonus ni beneficios."},
@@ -16,8 +16,8 @@ function parse(value:string):number|null {
   return /^\d+(?:\.\d{0,2})?$/.test(clean)?Number(clean):null;
 }
 
-export function DecisionGatesEditor({gates,onSave,onClose}:{
-  gates:DecisionGates;onSave:(rules:DecisionGates)=>void;onClose:()=>void;
+export function DecisionGatesEditor({gates,referenceSalary,onSave,onClose}:{
+  gates:DecisionGates;referenceSalary:number|null;onSave:(rules:DecisionGates)=>void;onClose:()=>void;
 }){
   const formId=useId();
   const [values,setValues]=useState<Record<FieldId,string>>(()=>({
@@ -27,6 +27,15 @@ export function DecisionGatesEditor({gates,onSave,onClose}:{
   }));
   const [requireReports,setRequireReports]=useState(gates.requireDirectReports===true);
   const [invalid,setInvalid]=useState<FieldId|null>(null);
+  const suggested=suggestedDecisionGates(referenceSalary);
+  const canLoad=fields.some(({id})=>values[id].trim()==="");
+  const loadSuggested=()=>{
+    setValues(previous=>{
+      const next={...previous};
+      for(const {id} of fields)if(!next[id].trim())next[id]=display(suggested[id]);
+      return next;
+    });
+  };
   const submit=()=>{
     const result:DecisionGates={};
     for(const {id} of fields){
@@ -50,6 +59,17 @@ export function DecisionGatesEditor({gates,onSave,onClose}:{
       <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-primary" aria-hidden="true"/>
       <span><strong>Son filtros, no puntos.</strong> Se aplican a las ofertas, no a tu puesto actual. Deja en blanco lo que no sea imprescindible.</span>
     </p>
+    <Fold label="Propuesta para cambiar" quiet meta="Opcional">
+      <ul className="grid grid-cols-3 gap-1.5 text-center">
+        {fields.map(({id,unit,Icon},i)=><li key={id} className="min-w-0 rounded-lg bg-card px-0.5 py-1.5">
+          <Icon className="mx-auto text-primary" size={14} aria-hidden="true"/>
+          <strong className="block text-xs tabular-nums">{new Intl.NumberFormat("es-ES").format(suggested[id])} {unit}</strong>
+          <span className="block text-[11px] text-muted-foreground">{["Fijo mínimo","Máximo de ida","Máximo semanal"][i]}</span>
+        </li>)}
+      </ul>
+      <p className="mt-2 text-xs text-muted-foreground">No exigiría equipo directo de entrada: podrías descartar un buen puesto de gestión transversal.</p>
+      <button type="button" className={compactButton+" mt-2 w-full"} disabled={!canLoad} onClick={loadSuggested}>Rellenar solo los campos vacíos</button>
+    </Fold>
     <form id={formId} className="space-y-2" onSubmit={event=>{event.preventDefault();submit();}}>
       {fields.map(({id,label,unit,Icon,hint})=>{
         const inputId=formId+"-"+id,invalidField=invalid===id;

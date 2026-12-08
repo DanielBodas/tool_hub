@@ -99,6 +99,14 @@ try{
  await p.reload();await nav('Configuración').click();
  await p.getByRole('button',{name:/^Imprescindibles/}).click();
  assert.equal(await savedRules.getByRole('textbox',{name:'Tiempo máximo semanal'}).inputValue(),'3,5');
+ await savedRules.getByText('Propuesta para cambiar',{exact:true}).click();
+ await savedRules.getByRole('button',{name:'Rellenar solo los campos vacíos'}).click();
+ assert.equal(await savedRules.getByRole('textbox',{name:'Fijo bruto mínimo'}).inputValue(),'65000');
+ assert.equal(await savedRules.getByRole('textbox',{name:'Tiempo máximo de ida'}).inputValue(),'45');
+ assert.equal(await savedRules.getByRole('textbox',{name:'Tiempo máximo semanal'}).inputValue(),'3,5');
+ assert.equal(await savedRules.getByRole('checkbox',{name:/Exigir equipo directo/}).isChecked(),true);
+ assert.deepEqual((await (await context.request.get(api)).json()).gates,{maxCommuteHoursPerWeek:3.5,requireDirectReports:true});
+ await checkOverflow();
  await savedRules.getByRole('button',{name:'Cancelar',exact:true}).click();
  const beforeBenchmark=await (await context.request.get(api)).json();
  assert.equal(await p.getByRole('button',{name:'Baremo salarial',exact:true}).isVisible(),false);
@@ -371,6 +379,12 @@ try{
  await candidate.getByRole('button',{name:'Ver detalle',exact:true}).click();
  const offerDetails=p.getByRole('dialog',{name:'Edición sin conexión'});
  const detailFrame=await frame(offerDetails);
+ const hero=offerDetails.getByRole('region',{name:'Resumen de la oferta'});
+ await hero.getByText('Nota base',{exact:true}).waitFor();
+ await hero.getByText(/datos pendientes/).waitFor();
+ const mid = box => box.x+box.width/2;
+ assert.ok(Math.abs(mid(await hero.boundingBox())-mid(await hero.getByText('Nota base',{exact:true}).boundingBox()))<2);
+ await offerDetails.getByText('Imprescindibles',{exact:true}).click();
  await offerDetails.getByText(/no cumple · 4 h\/semana/).waitFor();
  await offerDetails.getByText('Tiempo y conciliación',{exact:true}).click();
  await offerDetails.getByRole('listitem').filter({hasText:'Teletrabajo'}).getByText(/Nota del concepto: 10\/10/).waitFor();

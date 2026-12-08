@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { Meter, NumberStepper, SegmentStrip, YesNo, groupTone } from "./VisualControls";
+import { OfferDetailSummary } from "./OfferDetailSummary";
+import { GatePill } from "./DecisionComparisonCards";
 import { OfferComparison } from "./OfferComparison";
 import { DecisionExampleBanner, DecisionProfileControls } from "./DecisionPreviewControls";
 import { createDecisionPreset, createDecisionDemoOffers } from "./decisionPreset";
@@ -23,7 +25,7 @@ import { MealSettingsEditor } from "./MealSettingsEditor";
 import { EquityFields, MealFields } from "./BenefitFields";
 import {DEFAULT_MEAL_SAVING,readMealSaving,benefitNumbers,equityBenefit,equityFields,isMealBenefit,mealBenefit,mealFields,mealLabel,mealTypes,validateBenefitValues} from "./offerBenefits";
 import { BonusFields } from "./BonusFields";
-import { annualBonusAmount, BONUS_ID, isMonetaryBonus } from "./bonusAmount";
+import { annualBonusAmount, annualizeGrossSalary, BONUS_ID, isMonetaryBonus } from "./bonusAmount";
 import { GroupWeightsMixer } from "./GroupWeightsMixer";
 import { Editor, Fold, compactButton, primaryButton } from "./OfferLayout";
 import { PointsBreakdown, ScoreLabel, pointsText } from "./PointsBreakdown";
@@ -273,6 +275,9 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
 
   const selectedDetail=offers.find(offer=>offer.id===offerDetailId);
   const selectedResult=evaluationResults.find(result=>result.offerId===offerDetailId);
+  const detailGateResult=selectedDetail?evaluateDecisionGates(selectedDetail,concepts,gates):null;
+  const currentOffer=offers.find(offer=>offer.isCurrent);
+  const referenceSalary=currentOffer?annualizeGrossSalary(currentOffer.values,concepts):null;
   const compareFrom=(offer:JobOffer)=>{
     if(offer.id===offerIdA)setOfferIdA(offers.find(o=>o.id===offerIdB&&o.id!==offer.id)?.id??offers.find(o=>o.id!==offer.id)?.id??offer.id);
     setOfferIdB(offer.id);setOfferDetailId("");go("comparison");
@@ -860,13 +865,14 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
         </div>
       </section>}
 
-      {selectedDetail&&selectedResult&&<Editor title={selectedDetail.title} onClose={()=>setOfferDetailId("")}
+      {selectedDetail&&selectedResult&&detailGateResult&&<Editor title={selectedDetail.title} onClose={()=>setOfferDetailId("")}
         footer={<button className={primaryButton+" w-full sm:w-auto"} type="button" onClick={()=>compareFrom(selectedDetail)}><ArrowLeftRight size={15} aria-hidden="true" className="mr-2"/> Comparar este puesto</button>}>
-        <div className="flex flex-wrap justify-between gap-3 rounded-xl bg-muted/50 p-3">
-          <div className="min-w-0"><p className="text-sm font-bold">{selectedDetail.company}</p><p className="text-xs text-muted-foreground">{formatModalityText(selectedDetail)}</p></div>
-          <div className="text-right"><ScoreLabel result={selectedResult}/>{selectedResult.missingRequired>0&&<p className="text-xs text-muted-foreground">{selectedResult.missingRequired} sin dato</p>}</div>
-        </div>
-        <DecisionOfferGateSummary offer={selectedDetail} concepts={concepts} gates={gates}/>
+        <OfferDetailSummary offer={selectedDetail} result={selectedResult} modality={formatModalityText(selectedDetail)} gates={detailGateResult}/>
+        {detailGateResult.checks.length>0&&<Fold quiet label="Imprescindibles" meta={<GatePill state={detailGateResult.state}/>}>
+          <ul className="divide-y divide-border/60 px-1 text-xs">{detailGateResult.checks.map(check=><li key={check.id} className="py-1.5">
+            <strong>{check.label}:</strong> {check.state==="passes"?"cumple":check.state==="fails"?"no cumple":"pendiente"} · {check.detail}
+          </li>)}</ul>
+        </Fold>}
         <h3 className="font-bold">Puntos por grupo</h3>
         <PointsBreakdown result={selectedResult} offer={selectedDetail} concepts={concepts} fuel={fuel} mealSaving={mealSaving} formatValue={formatValue} formatCurrency={formatCurrency}/>
         <Fold quiet label="Más información">
@@ -1092,7 +1098,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
           const next=applyMarketCurve(concepts,points);
           if(next&&!mutationsBlocked){void saveData(offers,next,groups);setShowMarketBenchmark(false);}
         }}/>}
-      {showDecisionGates&&<DecisionGatesEditor gates={gates} onClose={()=>setShowDecisionGates(false)}
+      {showDecisionGates&&<DecisionGatesEditor gates={gates} referenceSalary={referenceSalary} onClose={()=>setShowDecisionGates(false)}
         onSave={next=>{void saveData(offers,concepts,groups,fuel,next);setShowDecisionGates(false);}}/>}
       {showMealSettings&&<MealSettingsEditor saving={mealSaving} onClose={()=>setShowMealSettings(false)}
         onSave={next=>{void saveData(offers,concepts,groups,fuel,gates,next);setShowMealSettings(false);}}/>}
@@ -1170,12 +1176,3 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
   );
 }
 
-function DecisionOfferGateSummary({offer,concepts,gates}:{offer:JobOffer;concepts:Concept[];gates:DecisionGates}){
-  const summary=evaluateDecisionGates(offer,concepts,gates);
-  return <div className="rounded-xl border border-border bg-muted/35 p-2.5 text-xs">
-    <h3 className="font-bold">Imprescindibles</h3>
-    {summary.state==="reference"?<p>Puesto de referencia; no se le aplican los mínimos para cambiar.</p>
-      :summary.checks.length?<ul className="mt-1 space-y-1">{summary.checks.map(check=><li key={check.id}><strong>{check.label}:</strong> {check.state==="passes"?"cumple":check.state==="fails"?"no cumple":"pendiente"} · {check.detail}</li>)}</ul>
-      :<p>No has definido mínimos para cambiar.</p>}
-  </div>;
-}
