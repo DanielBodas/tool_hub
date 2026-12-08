@@ -36,7 +36,7 @@ test("validate dates, numbers, links and product references before persisting", 
 });
 
 test("quick price accepts decimal commas and uses total including shipment and same-product freebies", () => {
-  assert.deepEqual(quickUnitPrice("18,00", "90", "2", "10"), {totalCents:2000,totalUnits:100,centsPerUnit:20});
+  assert.deepEqual(quickUnitPrice("18,00", "90", "2", "10"), {amounts:{packs:1,unitsPerPack:90,freeUnits:10,price:1800,shipping:200},totalCents:2000,totalUnits:100,centsPerUnit:20});
   assert.equal(quickUnitPrice("0", "100").centsPerUnit,0);
   for (const [price, quantity] of [["", "2"], ["10", "0"], ["1,234", "10"], ["-5", "10"], ["6", "3,4"], ["1e9", "2"]]) {
     assert.equal(quickUnitPrice(price, quantity),null);

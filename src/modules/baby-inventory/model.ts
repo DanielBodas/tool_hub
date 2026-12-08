@@ -8,9 +8,9 @@ export type Inventory = { products: Product[]; offers: Offer[]; revision: string
 export const TOOL_ID = "baby-inventory";
 export const emptyInventory: Inventory = { products: [], offers: [], revision: null };
 export const productName = (p: Product) => [p.name, p.size && (p.category === "Pañales" ? "Talla " + p.size : p.size)].filter(Boolean).join(" · ");
-export const units = (offer: Offer) => offer.packs * offer.unitsPerPack + offer.freeUnits;
-export const total = (offer: Offer) => offer.price + offer.shipping;
-export const unitCost = (offer: Offer) => total(offer) / units(offer);
+export const units = (offer: Pick<Offer, "packs" | "unitsPerPack" | "freeUnits">) => offer.packs * offer.unitsPerPack + offer.freeUnits;
+export const total = (offer: Pick<Offer, "price" | "shipping">) => offer.price + offer.shipping;
+export const unitCost = (offer: OfferAmounts) => total(offer) / units(offer);
 export const euros = (cents: number, precision = 2) =>
   new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: precision }).format(cents / 100);
 export const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Madrid" }).format(new Date());
@@ -79,19 +79,22 @@ export function validInventory(v: unknown): v is Inventory {
   return true;
 }
 
+export type OfferAmounts = Pick<Offer, "packs" | "unitsPerPack" | "freeUnits" | "price" | "shipping">;
+
 export function quickUnitPrice(price: string, quantity: string, shipping = "", freeUnits = "") {
   const money = (input: string) => {
     const s = input.trim();
-    return /^\d{1,7}([.,]\d{1,2})?$/.test(s) ? Math.round(Number(s.replace(",", ".")) * 100) : NaN;
+    return /^\d{1,6}([.,]\d{1,2})?$/.test(s) ? Math.round(Number(s.replace(",", ".")) * 100) : NaN;
   };
   const count = (input: string) => {
     const s = input.trim();
-    return /^\d{1,7}$/.test(s) ? Number(s) : NaN;
+    return /^\d{1,5}$/.test(s) ? Number(s) : NaN;
   };
   const paid = count(quantity);
-  const totalUnits = paid + (freeUnits.trim() ? count(freeUnits) : 0);
-  const totalCents = money(price) + (shipping.trim() ? money(shipping) : 0);
-  return paid > 0 && Number.isFinite(totalUnits) && Number.isFinite(totalCents)
-    ? { totalUnits, totalCents, centsPerUnit: totalCents / totalUnits }
-    : null;
+  const extra = freeUnits.trim() ? count(freeUnits) : 0;
+  const priceCents = money(price);
+  const shipment = shipping.trim() ? money(shipping) : 0;
+  if (!int(paid, 1, 10000) || !int(extra, 0, 10000) || !int(priceCents, 0, 10000000) || !int(shipment, 0, 10000000)) return null;
+  const amounts: OfferAmounts = { packs: 1, unitsPerPack: paid, freeUnits: extra, price: priceCents, shipping: shipment };
+  return { amounts, totalUnits: units(amounts), totalCents: total(amounts), centsPerUnit: unitCost(amounts) };
 }

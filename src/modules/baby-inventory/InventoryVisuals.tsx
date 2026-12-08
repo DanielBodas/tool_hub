@@ -24,7 +24,7 @@ export function StockStatus({ stock, minimum }: { stock: number; minimum: number
 
 export function PriceBars({ current, baseline, regular }: { current: number; baseline: number; regular: boolean }) {
   const max = Math.max(1, current, baseline);
-  return <div aria-label="Comparación de precios unitarios" role="group" className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 rounded-xl bg-muted/50 px-3 py-2 text-xs">
+  return <div aria-label="Comparación de precios unitarios" role="group" className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 pt-2 text-xs">
     <span className="flex items-center gap-1.5 font-semibold"><Tag size={12} aria-hidden="true" />Este precio</span><strong className="tabular-nums text-primary">{euros(current, 4)} / ud.</strong>
     <div aria-hidden="true" className="col-span-2 h-1.5 rounded-full bg-border/70"><div className="h-full rounded-full bg-primary" style={{ width: current / max * 100 + "%" }} /></div>
     <span className="mt-1 text-muted-foreground">{regular ? "Precio normal anotado" : "Referencia del historial"}</span><strong className="mt-1 tabular-nums text-muted-foreground">{euros(baseline, 4)} / ud.</strong>
@@ -39,4 +39,16 @@ export function InventoryEmpty({ offer = false, children }: { offer?: boolean; c
     <p className="font-semibold">{offer ? "Aún no hay precios anotados" : "Tu inventario está vacío"}</p>
     <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">{children}</p>
   </div>;
+}
+
+export function SummaryStrip({ entries }: { entries: Array<{ icon: LucideIcon; label: string; value: number; alert?: boolean }> }) {
+  const format = new Intl.NumberFormat("es-ES", { notation: "compact", maximumFractionDigits: 1 });
+  return <dl className="grid grid-cols-3 divide-x divide-border overflow-hidden rounded-xl border border-border bg-card">
+    {entries.map(({ icon: Icon, label, value, alert }) => <div key={label} className="min-w-0 space-y-1 px-2.5 py-2.5 sm:px-4">
+      <dt className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs font-medium text-muted-foreground">
+        <Icon size={14} className={alert ? "text-amber-700 dark:text-amber-400" : "text-primary"} aria-hidden="true" />{label}
+      </dt>
+      <dd className={`text-xl font-black leading-tight tabular-nums tracking-tight ${alert ? "text-amber-800 dark:text-amber-300" : "text-foreground"}`} title={String(value)}>{format.format(value)}</dd>
+    </div>)}
+  </dl>;
 }
