@@ -33,7 +33,6 @@ export function WorkPatternFields({modality,remote,onModality,onRemote}:{
       <div className="relative h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
         <div className="h-full bg-primary" style={{width:`${(remote/5)*100}%`}} />
       </div>
-      <p className="mt-1.5 text-xs text-muted-foreground">Se usa también para la nota de teletrabajo y el desplazamiento.</p>
     </div>
   </div>;
 }

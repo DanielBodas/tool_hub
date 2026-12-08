@@ -1,21 +1,22 @@
 "use client";
 import { useEffect, useId, useRef, type ReactNode } from "react";
-import { ChevronDown, X } from "lucide-react";
+import { ChevronDown, X, type LucideIcon } from "lucide-react";
 
 export const compactButton = "inline-flex min-h-11 items-center justify-center rounded-xl border border-border bg-muted/50 px-3 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-50";
 export const primaryButton = "inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-3 text-xs font-black text-primary-foreground hover:bg-primary/90 dark:bg-blue-600 dark:hover:bg-blue-700 disabled:opacity-50";
 
 type FoldProps = {
-  label:string; meta?:ReactNode; children:ReactNode; nested?:boolean; inset?:boolean; quiet?:boolean;
+  label:string; meta?:ReactNode; children:ReactNode; nested?:boolean; inset?:boolean; quiet?:boolean; bare?:boolean; icon?:LucideIcon;
 } & ({expanded:boolean; onToggle:()=>void; name?:never; defaultOpen?:never}
     | {expanded?:never; onToggle?:never; name?:string; defaultOpen?:boolean});
 
 const foldHeader="flex min-h-12 w-full cursor-pointer list-none items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted/70 marker:hidden [&::-webkit-details-marker]:hidden";
 const foldShell="min-w-0 overflow-hidden border-border";
 
-export function Fold({label,meta,name,children,defaultOpen,nested,inset,quiet,expanded,onToggle}:FoldProps){
+export function Fold({label,meta,name,children,defaultOpen,nested,inset,quiet,bare,icon:Icon,expanded,onToggle}:FoldProps){
   const panelId=useId();
   const heading=<>
+    {Icon&&<Icon aria-hidden="true" size={14} className="shrink-0 text-muted-foreground"/>}
     <span className="min-w-0 flex-1 break-words font-bold text-foreground">{label}</span>
     {meta!=null&&<span className="max-w-[52%] shrink-0 break-words rounded-md bg-muted px-1.5 py-0.5 text-right text-[11px] font-semibold tabular-nums text-muted-foreground">{meta}</span>}
     <ChevronDown aria-hidden="true" size={16} className={`shrink-0 text-muted-foreground motion-safe:transition-transform ${expanded?"rotate-180":""}`}/>
@@ -23,8 +24,8 @@ export function Fold({label,meta,name,children,defaultOpen,nested,inset,quiet,ex
   const body=<div className={quiet?"p-2":"relative min-w-0 border-t border-border/70 bg-muted/50 px-1.5 py-2 before:pointer-events-none before:absolute before:inset-y-2 before:left-0 before:w-0.5 before:rounded-full before:bg-primary/25 sm:px-3 sm:before:left-2"}>
     <div className={quiet?"min-w-0":"min-w-0 sm:pl-2"}>{children}</div>
   </div>;
-  const header=quiet?"flex min-h-11 w-full cursor-pointer list-none items-center gap-2 px-2 text-left text-xs marker:hidden [&::-webkit-details-marker]:hidden":foldHeader;
-  const shell=quiet?"rounded-lg border border-border/70 bg-muted/25 "+foldShell:foldShell+(inset?" rounded-b-xl border-t":" rounded-xl border")+(nested?" bg-background":" bg-card");
+  const header=bare?"flex min-h-11 w-full cursor-pointer list-none items-center gap-1.5 rounded-lg text-left text-xs marker:hidden [&::-webkit-details-marker]:hidden":quiet?"flex min-h-11 w-full cursor-pointer list-none items-center gap-2 px-2 text-left text-xs marker:hidden [&::-webkit-details-marker]:hidden":foldHeader;
+  const shell=bare?"min-w-0":quiet?"rounded-lg border border-border/70 bg-muted/25 "+foldShell:foldShell+(inset?" rounded-b-xl border-t":" rounded-xl border")+(nested?" bg-background":" bg-card");
   if(expanded!==undefined) return <div data-expanded={expanded} className={shell+" data-[expanded=true]:border-primary/30"}>
     <button type="button" className={header+" aria-expanded:bg-primary/5"} aria-expanded={expanded} aria-controls={panelId} onClick={onToggle}>
       {heading}
@@ -75,7 +76,7 @@ export function Editor({title, onClose, footer, children, aligned=false}:{title:
         <h2 id={headingId} className="min-w-0 flex-1 break-words text-base font-black leading-snug">{title}</h2>
         <button type="button" aria-label="Cerrar editor" onClick={onClose} className={compactButton+" w-11 shrink-0 px-0"}><X aria-hidden="true" size={17}/></button>
       </header>
-      <div className={`min-h-0 overflow-y-auto overscroll-contain space-y-3 py-2.5 text-sm ${gutter} [&_input:not([type=checkbox]):not([type=range]):not([type=radio])]:min-h-11 [&_input:not([type=checkbox]):not([type=range]):not([type=radio])]:text-base [&_select]:min-h-11 [&_select]:text-base [&_textarea]:text-base max-sm:[&_input[type=number]::-webkit-inner-spin-button]:appearance-none max-sm:[&_input[type=number]::-webkit-outer-spin-button]:appearance-none ${aligned?"flex-1":""}`}>
+      <div data-editor-body className={`min-h-0 overflow-y-auto overscroll-contain space-y-3 py-2.5 text-sm ${gutter} [&_input:not([type=checkbox]):not([type=range]):not([type=radio])]:min-h-11 [&_input:not([type=checkbox]):not([type=range]):not([type=radio])]:text-base [&_select]:min-h-11 [&_select]:text-base [&_textarea]:text-base max-sm:[&_input[type=number]::-webkit-inner-spin-button]:appearance-none max-sm:[&_input[type=number]::-webkit-outer-spin-button]:appearance-none ${aligned?"flex-1":""}`}>
         {children}
       </div>
       <footer className={`shrink-0 gap-2 border-t border-border bg-card pt-2 pb-[max(0.65rem,env(safe-area-inset-bottom))] ${gutter} ${aligned?"grid grid-cols-2 sm:grid-cols-[repeat(2,10rem)] sm:justify-end":"flex sm:justify-end"}`}>

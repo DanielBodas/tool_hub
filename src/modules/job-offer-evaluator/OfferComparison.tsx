@@ -1,6 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-import {ArrowLeftRight, BriefcaseBusiness, ChevronDown, ChevronRight, ChevronUp, Gauge, List, Wallet} from "lucide-react";
+import {ArrowLeftRight, BriefcaseBusiness, ChevronDown, ChevronRight, ChevronUp, Gauge, List, Wallet, CalendarDays, Route, Laptop, type LucideIcon} from "lucide-react";
 import {Editor, compactButton, primaryButton} from "./OfferLayout";
 import {ScoreLabel, pointsText} from "./PointsBreakdown";
 import {annualFuelCost, conceptSource, objectiveValue, fuelSummary, calculateConceptMonetaryValue, templateWeights, type FuelSettings} from "./initialData";
@@ -8,7 +8,7 @@ import {getDecisionMetrics} from "./decisionMetrics";
 import type {Concept,ConceptGroup,ConceptGroupResult,EvaluationResult,JobOffer} from "./types";
 
 type Side={offer:JobOffer; result?:EvaluationResult};
-type Row={label:string;a:number|null;b:number|null;format:(v:number)=>string;delta?:(v:number)=>string;hint?:string};
+type Row={label:string;a:number|null;b:number|null;format:(v:number)=>string;delta?:(v:number)=>string;hint?:string; icon?:LucideIcon};
 type View="summary"|"score";
 const pill="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-bold text-muted-foreground hover:bg-muted aria-pressed:bg-primary/10 aria-pressed:text-primary";
 
@@ -20,19 +20,22 @@ const complete=(r?:EvaluationResult)=>!!r&&r.finalScore!==null&&r.missingRequire
 
 function ComparisonRows({rows,names}:{rows:Row[];names:[string,string]}){
   return <dl className="divide-y divide-border/70">
-    {rows.map(({label,a,b,format,delta,hint})=>{
+    {rows.map(({label,a,b,format,delta,hint,icon:Icon})=>{
       const difference=a!==null&&b!==null?b-a:null;
-      return <div key={label} className="px-2.5 py-2 sm:px-3">
-        <dt className="text-xs font-bold">
-          {label}{hint&&<span className="ml-1 font-normal text-muted-foreground">{hint}</span>}
+      return <div key={label} className="px-3 py-2.5">
+        <dt className="flex items-center justify-between gap-2 text-xs font-bold">
+          <span className="flex min-w-0 items-center gap-1.5">
+            {Icon&&<Icon aria-hidden="true" size={14} className="shrink-0 text-primary"/>}
+            <span>{label}{hint&&<span className="ml-1 font-normal text-muted-foreground">{hint}</span>}</span>
+          </span>
+          {difference!==null&&Math.abs(difference)>1e-8&&delta&&<span className="shrink-0 whitespace-nowrap rounded bg-primary/10 px-1.5 py-0.5 text-[11px] leading-tight text-primary">
+            <span className="sr-only">Diferencia de {names[1]} respecto a {names[0]}: </span>{signed(difference,delta)}
+          </span>}
         </dt>
-        <dd className="mt-1 grid grid-cols-2 gap-2 text-sm font-bold tabular-nums">
-          {[a,b].map((value,i)=><div key={i} className={`min-w-0 break-words ${i?"border-l border-border/70 pl-2":""}`}>
+        <dd className="mt-1 grid grid-cols-2 gap-3 text-base font-black tabular-nums">
+          {[a,b].map((value,i)=><div key={i} className={`min-w-0 break-words ${i?"border-l border-border/70 pl-3":""}`}>
             <span className="sr-only">{names[i]}: </span>
-            {value===null?<span className="block font-normal text-muted-foreground">Sin dato</span>:<span className="block sm:inline">{format(value)}</span>}
-            {i===1&&difference!==null&&Math.abs(difference)>1e-8&&delta&&<span className="mt-0.5 inline-flex max-w-full whitespace-nowrap rounded bg-primary/10 px-1 py-0.5 text-[11px] leading-tight text-primary sm:ml-1.5 sm:mt-0 sm:align-middle">
-              <span className="sr-only">Diferencia respecto a {names[0]}: </span>{signed(difference,delta)}
-            </span>}
+            {value===null?<span className="text-sm font-normal text-muted-foreground"><span aria-hidden="true">—</span><span className="sr-only">Sin dato</span></span>:format(value)}
           </div>)}
         </dd>
       </div>;
@@ -86,11 +89,11 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
   const remoteFmt=withUnit("d/sem");
   const hoursFmt=withUnit("h/año");
   const overview:Row[]=[
-    {label:"Sueldo fijo bruto",a:dA.fixed,b:dB.fixed,format:money,delta:eurosYear,hint:"al año"},
-    {label:"Teletrabajo",a:dA.remote,b:dB.remote,format:remoteFmt,delta:remoteFmt},
-    {label:"Vacaciones",a:dA.vacation,b:dB.vacation,format:withUnit("días"),delta:withUnit("días"),hint:"al año"},
+    {label:"Sueldo fijo bruto",a:dA.fixed,b:dB.fixed,format:money,delta:eurosYear,icon:Wallet,hint:"al año"},
+    {label:"Teletrabajo",a:dA.remote,b:dB.remote,format:remoteFmt,delta:remoteFmt,icon:Laptop},
+    {label:"Vacaciones",a:dA.vacation,b:dB.vacation,format:withUnit("días"),delta:withUnit("días"),icon:CalendarDays,hint:"al año"},
   ];
-  if(dA.commuteMinutes!==null||dB.commuteMinutes!==null)overview.push({label:"Tiempo de trayecto",a:dA.commuteMinutes,b:dB.commuteMinutes,format:withUnit("min/día"),delta:withUnit("min/día"),hint:"ida y vuelta"});
+  if(dA.commuteMinutes!==null||dB.commuteMinutes!==null)overview.push({label:"Tiempo de trayecto",a:dA.commuteMinutes,b:dB.commuteMinutes,format:withUnit("min/día"),delta:withUnit("min/día"),icon:Route,hint:"ida y vuelta"});
   const more:Row[]=[
     {label:"Distancia de ida",a:dA.commuteKm,b:dB.commuteKm,format:withUnit("km"),delta:withUnit("km")},
     {label:"Tiempo de trayecto al año",a:dA.commuteHours,b:dB.commuteHours,format:hoursFmt,delta:hoursFmt,hint:dA.commuteUsesDefaultDays||dB.commuteUsesDefaultDays?"estimado*":"estimado"},
@@ -107,9 +110,9 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
     if(view!==next)window.scrollTo({top:0,behavior:"instant"});
   };
   return <div className="space-y-2">
-    <section aria-label="Puestos comparados" className="space-y-1.5 rounded-xl border border-border bg-card px-2.5 pb-2.5 sm:space-y-2 sm:p-4">
+    <section aria-label="Puestos comparados" className="space-y-2 rounded-2xl border border-border bg-card px-3 pb-3 sm:p-4">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-black">Comparativa</h2>
+        <h2 className="text-lg font-black tracking-tight">Comparativa</h2>
         <button type="button" className="inline-flex min-h-11 items-center gap-1.5 rounded-full px-2 text-xs font-bold text-muted-foreground hover:bg-muted"
           onClick={onSwap}><ArrowLeftRight aria-hidden="true" size={14}/> Intercambiar</button>
       </div>
@@ -130,9 +133,9 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
           </div>
         </div>)}
       </div>
-      <p className="flex items-center gap-2 rounded-lg bg-muted/50 px-2 py-1.5 text-xs" aria-live="polite">
+      <p className="flex items-center gap-2 rounded-lg bg-primary/5 px-2.5 py-2 text-xs" aria-live="polite">
         <Gauge aria-hidden="true" size={15} className="shrink-0 text-primary"/>
-        {!hasBase?"No hay conceptos con peso base. Puedes ajustar la plantilla en Configuración.":delta===null?"La diferencia de nota se muestra cuando ambas estén completas.":delta===0?"Misma nota total con tus pesos.":<span className="min-w-0 break-words"><strong>{shortName(delta>0?1:0)} suma {pointsText(Math.abs(delta))} pt más</strong> con tus pesos{(rA?.extraPoints||rB?.extraPoints)?", incluidos los extras":""}.</span>}
+        {!hasBase?"No hay conceptos con peso base. Puedes ajustar la plantilla en Configuración.":delta===null?"Comparación provisional: faltan datos.":delta===0?"Misma nota total con tus pesos.":<span className="min-w-0 break-words"><strong>{shortName(delta>0?1:0)} suma {pointsText(Math.abs(delta))} pt más</strong> con tus pesos{(rA?.extraPoints||rB?.extraPoints)?", incluidos los extras":""}.</span>}
       </p>
     </section>
 
@@ -204,7 +207,7 @@ function ScoreGroups({groups,sides,onOpen}:{groups:ConceptGroup[];sides:[Side,Si
   return <div className="overflow-hidden rounded-xl border border-border bg-card">
     <div className="bg-muted/40 px-2.5 py-2 sm:px-3">
       <h2 className="text-sm font-black">Puntos por grupo</h2>
-      <p className="text-xs text-muted-foreground">Toca un grupo para ver cómo se calculan sus puntos.</p>
+      
       <div className="mt-2 grid grid-cols-2 gap-3">
         {sides.map(({offer},i)=><span key={offer.id} className="flex min-w-0 items-start gap-1.5 text-xs font-bold">
           <span aria-hidden="true" className={`mt-1 size-2 shrink-0 rounded-full ${i?"bg-primary":"bg-muted-foreground/70"}`}/>
@@ -238,7 +241,7 @@ function ScoreGroups({groups,sides,onOpen}:{groups:ConceptGroup[];sides:[Side,Si
                     {!extrasOnly&&!!result?.extraPoints&&<span className="font-bold text-emerald-700 dark:text-emerald-400">+{pointsText(result.extraPoints)} extra</span>}
                     {pending&&<span className="text-[11px] text-muted-foreground">Provisional</span>}
                   </span>
-                  {max>0&&<span className="block h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                  {max>0&&<span className="block h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
                     <span className={`block h-full rounded-full ${i?"bg-primary":"bg-muted-foreground/65"} ${pending?"opacity-45":""}`} style={{width:`${percent}%`}} />
                   </span>}
                   {lead&&<span className="block text-[11px] font-bold text-primary">+{pointsText(Math.abs(difference))} pt de diferencia</span>}
@@ -249,7 +252,7 @@ function ScoreGroups({groups,sides,onOpen}:{groups:ConceptGroup[];sides:[Side,Si
         </li>;
       })}
     </ul>
-    <p className="border-t border-border/70 px-2.5 py-1.5 text-[11px] text-muted-foreground">Las barras muestran la parte ganada del máximo de cada grupo. Los extras se indican aparte.</p>
+    
   </div>;
 }
 

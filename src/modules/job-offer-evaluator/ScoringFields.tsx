@@ -69,7 +69,7 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
       </div>
     </fieldset>
     <div className="rounded-lg border border-primary/20 bg-primary/5 px-2.5 py-2" aria-label="Ejemplo de ficha">
-      <p className="text-xs font-bold text-muted-foreground">Así aparecerá en una oferta · ejemplo</p>
+      <p className="text-xs font-bold text-muted-foreground">Ejemplo en una oferta</p>
       <div className="mt-1 flex flex-wrap gap-1.5">
         {mode!=="personal"&&<span className="min-w-0 break-words rounded-md bg-background px-2 py-1 text-xs">{linked?"De la ruta":"Dato"} <strong>{example}</strong></span>}
         {mode!=="objective"&&<span className="rounded-md bg-background px-2 py-1 text-xs">Mi valoración <strong>8/10</strong></span>}
@@ -135,7 +135,7 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
     </section>
     <section className={sectionStyle} aria-label="Cómo se convierte a una nota">
       <h3 className="font-bold">2. Cómo se convierte a una nota</h3>
-      {mode==="personal"?<p className="text-xs text-muted-foreground">Usa directamente tu valoración de cada oferta, de 0 a 10. Un 8/10 aporta el 80 % del máximo ({pointsText(ceiling*0.8)} pt).</p>
+      {mode==="personal"?<p className="text-xs text-muted-foreground">Un 8/10 aporta {pointsText(ceiling*0.8)} de {pointsText(ceiling)} puntos.</p>
       :binary?<div className="space-y-2">
         <label className="block space-y-1">Respuesta que vale 10/10
           <select className={inputStyle} value={concept.isPositive?"yes":"no"} onChange={e=>update({isPositive:e.target.value==="yes",scoreZero:undefined,scoreTen:undefined})}>
@@ -144,7 +144,7 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
         </label>
         <p className="text-xs text-muted-foreground">La otra respuesta vale 0/10.</p>
       </div>:<>
-        <p className="text-xs text-muted-foreground">Marca qué dato equivale a 0 y cuál a 10. Entre ambos, la nota se ajusta proporcionalmente.</p>
+        <p className="text-xs text-muted-foreground">Elige qué dato vale 0 y cuál vale 10.</p>
         <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
           {([{note:"0/10",value:zero,key:"scoreZero"},{note:"10/10",value:ten,key:"scoreTen"}] as const).map(({note,value,key},i)=>(
             <div className="contents" key={key}>

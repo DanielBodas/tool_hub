@@ -31,19 +31,24 @@ try{
  const post=(page=p)=>page.waitForResponse(r=>r.url().endsWith(api)&&r.request().method()==='POST');
  await p.route('**'+api,route=>route.fulfill({status:503,json:{error:'Unavailable'}}));
  await p.goto(url);await p.getByRole('heading',{name:'No se pudieron cargar tus ofertas'}).waitFor();
- assert.equal(await p.getByRole('button',{name:'Oferta',exact:true}).count(),0);
+ assert.equal(await p.getByRole('button',{name:'Nueva oferta',exact:true}).count(),0);
  await p.unroute('**'+api);await p.getByRole('button',{name:'Reintentar carga'}).click();
  await p.getByText('Todavía no hay ofertas.',{exact:false}).waitFor();await checkOverflow();
  await nav('Comparar').click();await p.getByText('Añade tu puesto actual y otra oferta para compararlos.').waitFor();
  const title='Especialista '+('X'.repeat(65));
  const create=async (name,company)=>{
    await nav('Mis ofertas').click();
-   await p.getByRole('region',{name:'Mis ofertas'}).getByRole('button',{name:'Oferta',exact:true}).click();
+   await p.getByRole('region',{name:'Mis ofertas'}).getByRole('button',{name:'Nueva oferta',exact:true}).click();
    const form=p.getByRole('dialog',{name:'Nueva oferta'});
    await form.getByRole('button',{name:'Guardar oferta'}).click();await form.getByRole('alert').getByText('Introduce el título y la empresa.').waitFor();
    assert.equal(await form.getByRole('textbox',{name:'Título del puesto'}).evaluate(el=>el===document.activeElement),true);
    await form.getByRole('textbox',{name:'Título del puesto'}).fill(name);
    await form.getByRole('textbox',{name:'Empresa'}).fill(company);
+   await form.getByRole('button',{name:'Evaluación',exact:true}).click();
+   await form.getByRole('heading',{name:'Datos y valoraciones'}).waitFor();
+   assert.equal(await form.getByRole('textbox',{name:'Título del puesto'}).isVisible(),false);
+   await form.getByRole('button',{name:'Puesto',exact:true}).click();
+   assert.equal(await form.getByRole('textbox',{name:'Título del puesto'}).inputValue(),name);
    const request=post();await form.getByRole('button',{name:'Guardar oferta'}).click();assert.equal((await request).status(),200);
    await form.waitFor({state:'hidden'});await p.getByRole('status').getByText('Guardado',{exact:true}).waitFor({state:'attached'});
  };
@@ -74,6 +79,15 @@ try{
  await checkOverflow();
  response=post();await editor.getByRole('button',{name:'Guardar concepto'}).click();assert.equal((await response).status(),200);
  let data=await (await context.request.get(api)).json();assert.ok(data.concepts.some(c=>c.name.startsWith('Impacto')&&c.optional));assert.equal(data.offers.length,2);
+ await p.getByRole('button',{name:/Editar datos de Impacto/}).click();
+ editor=p.getByRole('dialog',{name:'Editar concepto'});
+ await editor.getByRole('button',{name:'Puntuación',exact:true}).click();
+ editor=p.getByRole('dialog',{name:'Editar puntuación'});
+ await editor.getByRole('button',{name:'Concepto',exact:true}).click();
+ editor=p.getByRole('dialog',{name:'Editar concepto'});
+ assert.ok((await editor.getByRole('textbox',{name:'Nombre del concepto'}).inputValue()).startsWith('Impacto'));
+ await editor.getByRole('button',{name:'Cancelar',exact:true}).click();
+
  const ghost=await context.request.post(api,{data:{...data,type:'full_sync',offers:data.offers.map(o=>({...o,values:{notANumber:"unknown"}}))}});assert.equal(ghost.status(),400);
  const p2=await context.newPage();p2.on('pageerror',e=>errors.push(e.message));await p2.goto(url);await nav('Mis ofertas',p2).waitFor();
  await nav('Mis ofertas').click();
@@ -100,9 +114,11 @@ try{
  await p.getByRole('status').getByText('Guardado',{exact:true}).waitFor({state:'attached'});
  data=await (await context.request.get(api)).json();assert.ok(data.offers.some(o=>o.title==='Edición sin conexión'));
  const candidate=p.getByRole('article').filter({has:p.getByRole('heading',{name:'Edición sin conexión',exact:true})});
- await candidate.getByText('Desglose de la nota').click();
- p.once('dialog',d=>d.dismiss());await candidate.getByRole('button',{name:'Eliminar oferta'}).click();assert.equal(await candidate.count(),1);
- p.once('dialog',d=>d.accept());response=post();await candidate.getByRole('button',{name:'Eliminar oferta'}).click();assert.equal((await response).status(),200);assert.equal(await candidate.count(),0);
+ await candidate.getByRole('button',{name:'Ver detalle',exact:true}).click();
+ const offerDetails=p.getByRole('dialog',{name:'Edición sin conexión'});
+ await offerDetails.getByText('Más información',{exact:true}).click();
+ p.once('dialog',d=>d.dismiss());await offerDetails.getByRole('button',{name:'Eliminar oferta'}).click();assert.equal(await candidate.count(),1);
+ p.once('dialog',d=>d.accept());response=post();await offerDetails.getByRole('button',{name:'Eliminar oferta'}).click();assert.equal((await response).status(),200);assert.equal(await candidate.count(),0);
  if(!safari)await p.setViewportSize({width:390,height:844});
  await p.emulateMedia({colorScheme:'dark'});await nav('Configuración').click();
  await p.getByRole('button',{name:/Pesos de grupos/}).click();const mixer=p.getByRole('dialog',{name:'Pesos de grupos'});
