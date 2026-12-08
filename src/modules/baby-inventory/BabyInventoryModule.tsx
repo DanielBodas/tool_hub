@@ -12,7 +12,7 @@ const field = "min-h-11 w-full min-w-0 rounded-xl border border-border bg-backgr
 const primary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-3 text-sm font-bold text-primary-foreground hover:opacity-90 disabled:opacity-50";
 const secondary = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3 text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-50";
 const surface = "rounded-2xl border border-border bg-card";
-const label = "block space-y-1 text-sm font-semibold min-w-0";
+const label = "flex min-w-0 flex-col justify-end gap-1 text-sm font-semibold";
 const fixedCategories = ["Pañales", "Toallitas"];
 
 type Editor = { kind: "product"; item?: Product } | { kind: "offer"; item?: Offer; productId?: string } | { kind: "purchase"; item: Offer };
