@@ -2,6 +2,7 @@
 import {useId} from "react";
 import {Hash, Heart, Layers, Gauge, Gift, ArrowRight} from "lucide-react";
 import type { Concept, ObjectiveSource, ScoreMode } from "./types";
+import {careerLevels} from "./careerRubric";
 import {CurveFields} from "./CurveFields";
 import {Meter} from "./VisualControls";
 import { Fold } from "./OfferLayout";
@@ -28,6 +29,18 @@ const examples: Record<Concept["unit"],string>={
   EUR_YEAR:"600 €/año",EUR_MONTH:"100 €/mes",DAYS_YEAR:"30 días/año",DAYS_WEEK:"2 días/sem.",
   MINUTES_DAY:"35 min/día",HOURS_WEEK:"4 h/semana",KM:"12 km de ida",SCORE_10:"7 puntos",BOOLEAN:"Sí",CUSTOM:"10",
 };
+const unitGroups:readonly {label:string;units:readonly Concept["unit"][]}[]=[
+  {label:"Dinero",units:["EUR_YEAR","EUR_MONTH"]},
+  {label:"Tiempo y distancia",units:["DAYS_YEAR","DAYS_WEEK","MINUTES_DAY","HOURS_WEEK","KM"]},
+  {label:"Otras unidades",units:["SCORE_10","BOOLEAN","CUSTOM"]},
+];
+const measuredSources:readonly {key:ObjectiveSource;title:string;description:string}[]=[
+  {key:"commute_week",title:"Tiempo semanal",description:"Horas a la semana"},
+  {key:"commute_time",title:"Tiempo diario",description:"Minutos por día presencial"},
+  {key:"commute_distance",title:"Distancia de ida",description:"Kilómetros"},
+  {key:"fuel",title:"Combustible",description:"Coste anual"},
+  {key:"value",title:"Dato de la oferta",description:"Lo escribo yo"},
+];
 const percentages=(n:number)=>Math.max(0,Math.min(100,n));
 
 function SliderField({label,value,max,onChange,unit=""}:{
@@ -59,6 +72,19 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
   const method=concept.scoreFunction??"linear";
   const points=concept.scorePoints??[{value:zero,score:0},{value:ten,score:10}];
   const personalShare=percentages(concept.personalWeight??50);
+  const rubric=careerLevels(concept);
+  const scope=useId();
+  const routeOptions=<fieldset>
+    <legend className="mb-1.5 text-xs font-semibold">{builtInRoute?"Dato del trayecto que puntúa":"Origen del dato"}</legend>
+    <div className="grid grid-cols-2 gap-1.5">
+      {measuredSources.filter(({key})=>!builtInRoute||key!=="value").map(({key,title,description})=><label key={key} className={choiceStyle}>
+        <input className="sr-only" type="radio" name={`${scope}-source`} checked={source===key} onChange={()=>
+          update({objectiveSource:key,unit:key==="value"?concept.unit:routeSourceUnit[key],scoreZero:undefined,scoreTen:undefined,scoreFunction:"linear",scorePoints:undefined})}/>
+        <span className="text-xs font-bold">{title}</span><span className="text-[11px] leading-tight text-muted-foreground">{description}</span>
+      </label>)}
+    </div>
+  </fieldset>;
+
 
   if(section==="data")return <div className="space-y-3">
     <fieldset>
@@ -76,22 +102,13 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
       <p className="text-xs font-bold text-muted-foreground">Ejemplo en una oferta</p>
       <div className="mt-1 flex flex-wrap gap-1.5">
         {mode!=="personal"&&<span className="min-w-0 break-words rounded-md bg-background px-2 py-1 text-xs">{linked?"De la ruta":"Dato"} <strong>{example}</strong></span>}
-        {mode!=="objective"&&<span className="rounded-md bg-background px-2 py-1 text-xs">Mi valoración <strong>8/10</strong></span>}
+        {mode!=="objective"&&<span className="rounded-md bg-background px-2 py-1 text-xs">{rubric?"Situación confirmada":<>Mi valoración <strong>8/10</strong></>}</span>}
       </div>
     </div>
     {mode!=="personal"&&<div className="grid gap-2 sm:grid-cols-2">
-      {canonicalTelework?<p className="text-xs text-muted-foreground">Se toma de los días de teletrabajo indicados en la modalidad de cada oferta.</p>:<label className="block min-w-0 space-y-1"><span>{builtInRoute?"Dato del trayecto que puntúa":"Cómo se obtiene"}</span>
-        <select className={inputStyle} value={source} onChange={e=>{
-          const next=e.target.value as ObjectiveSource;
-          update({objectiveSource:next,unit:next==="value"?concept.unit:routeSourceUnit[next],scoreZero:undefined,scoreTen:undefined,scoreFunction:"linear",scorePoints:undefined});
-        }}>
-          {!builtInRoute&&<option value="value">Lo escribo en la oferta</option>}
-          <option value="commute_time">Tiempo del trayecto (min/día presencial)</option>
-          <option value="commute_week">Tiempo total de trayecto (h/semana)</option>
-          <option value="commute_distance">Distancia de ida (km)</option>
-          <option value="fuel">Combustible calculado (€/año)</option>
-        </select>
-      </label>}
+      {canonicalTelework?<p className="text-xs text-muted-foreground">Se toma de los días de teletrabajo indicados en la modalidad de cada oferta.</p>
+        :builtInRoute?routeOptions:<Fold label="Usar datos del trayecto" quiet defaultOpen={linked}
+          meta={linked?measuredSources.find(entry=>entry.key===source)?.title:undefined}>{routeOptions}</Fold>}
       {!canonicalTelework&&!linked&&<label className="block min-w-0 space-y-1"><span>Unidad</span>
         <select className={inputStyle} value={concept.unit} onChange={e=>{
           const unit=e.target.value as Concept["unit"];
@@ -100,7 +117,9 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
             scoreFunction:factor===null?"linear":concept.scoreFunction,
             scorePoints:factor===null?undefined:concept.scorePoints?.map(p=>({...p,value:p.value*factor}))});
         }}>
-          {Object.entries(unitNames).map(([v,n])=><option key={v} value={v}>{n}</option>)}
+          {unitGroups.map(({label,units})=><optgroup key={label} label={label}>
+            {units.map(v=><option key={v} value={v}>{unitNames[v]}</option>)}
+          </optgroup>)}
         </select>
       </label>}
       {!linked&&concept.unit==="CUSTOM"&&<label className="block min-w-0 space-y-1"><span>Nombre de la unidad</span>
@@ -145,13 +164,24 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
     </section>
     <section className={sectionStyle} aria-label="Cómo se convierte a una nota">
       <h3 className="font-bold">2. Cómo se convierte a una nota</h3>
-      {mode==="personal"?<p className="text-xs text-muted-foreground">Un 8/10 aporta {pointsText(ceiling*0.8)} de {pointsText(ceiling)} puntos.</p>
+      {mode==="personal"?rubric?<Fold label="Ver opciones y notas" quiet>
+        <dl className="divide-y divide-border/70">
+          {rubric.map(({label,score})=><div key={score} className="flex items-center justify-between gap-2 px-1 py-1.5 text-xs">
+            <dt className="min-w-0 break-words">{label}</dt><dd className="shrink-0 font-bold text-primary">{score}/10</dd>
+          </div>)}
+        </dl>
+      </Fold>:<p className="text-xs text-muted-foreground">Un 8/10 aporta {pointsText(ceiling*0.8)} de {pointsText(ceiling)} puntos.</p>
       :binary?<div className="space-y-2">
-        <label className="block space-y-1">Respuesta que vale 10/10
-          <select className={inputStyle} value={concept.isPositive?"yes":"no"} onChange={e=>update({isPositive:e.target.value==="yes",scoreZero:undefined,scoreTen:undefined})}>
-            <option value="yes">Sí</option><option value="no">No</option>
-          </select>
-        </label>
+        <fieldset>
+          <legend className="mb-1.5 text-xs font-semibold">Respuesta que vale 10/10</legend>
+          <div className="grid grid-cols-2 gap-1.5">
+            {[true,false].map(positive=><label key={String(positive)} className={choiceStyle+" min-h-11 text-xs font-bold"}>
+              <input className="sr-only" type="radio" name={`${scope}-positive`} checked={concept.isPositive===positive}
+                onChange={()=>update({isPositive:positive,scoreZero:undefined,scoreTen:undefined})}/>
+              {positive?"Sí":"No"}
+            </label>)}
+          </div>
+        </fieldset>
         <p className="text-xs text-muted-foreground">La otra respuesta vale 0/10.</p>
       </div>:<>
         <fieldset>

@@ -10,6 +10,7 @@ import {evaluateDecisionGates,type DecisionGates} from "./decisionGates";
 import {ScoreLabel, pointsText} from "./PointsBreakdown";
 import {conceptSource, objectiveValue,personalOpinion, fuelSummary, calculateConceptMonetaryValue, templateWeights, type FuelSettings} from "./initialData";
 import {isMealBenefit,mealBenefit,mealTypes} from "./offerBenefits";
+import {careerLevelForOffer} from "./careerRubric";
 import {getDecisionMetrics} from "./decisionMetrics";
 import type {Concept,ConceptGroup,ConceptGroupResult,EvaluationResult,JobOffer} from "./types";
 
@@ -325,7 +326,7 @@ function GroupBreakdown({group,items,concepts,sides,fuel,mealSaving,formatValue}
               {score&&score.maxPoints>0&&<div className="pb-0.5 pt-1"><Meter value={score.points} max={score.maxPoints} tone={i?"bg-primary":"bg-muted-foreground/65"} height="h-1"/></div>}
               {c.scoreMode!=="personal"&&<p className="break-words"><span className="text-muted-foreground">Dato: </span><strong>{meal&&meal.kind!==null?`${mealTypes[meal.kind]}${meal.kind!==0?(meal.annual===null?" · valor por estimar":` · ${withUnit("€/año")(meal.annual)}`):""}`:c.objectiveSource==="fuel"&&typeof value==="number"?withUnit("€/año")(value):formatValue(c,value)}</strong></p>}
               {isMonetaryBonus(c)&&typeof offer.annualBonusPercent==="number"&&<p className="break-words text-muted-foreground">{pointsText(offer.annualBonusPercent)} % del bruto fijo</p>}
-              {(c.scoreMode==="personal"||c.scoreMode==="both")&&<p className="break-words">Valoración: {pointsText(personal??null)}/10</p>}
+              {(c.scoreMode==="personal"||c.scoreMode==="both")&&<p className="break-words">{careerLevelForOffer(c,offer)?.label??`Valoración: ${pointsText(personal??null)}/10`}</p>}
               {amount!==0&&c.unit!=="EUR_YEAR"&&<p className="break-words text-muted-foreground">Valor: {withUnit("€/año")(amount)}</p>}
               {score?.score10!=null&&c.scoreMode!=="personal"&&<p className="text-muted-foreground">Nota del concepto: {pointsText(score.score10)}/10</p>}
               {note&&<p className="break-words text-muted-foreground">{note}</p>}

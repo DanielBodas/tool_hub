@@ -4,6 +4,7 @@ import { objectiveValue,personalOpinion,type FuelSettings } from "./initialData"
 import { routeDistance,routeMinutes } from "./decisionMetrics";
 import { isMonetaryBonus } from "./bonusAmount";
 import {isMealBenefit,mealBenefit,mealTypes} from "./offerBenefits";
+import {careerLevelForOffer} from "./careerRubric";
 import { Fold } from "./OfferLayout";
 
 export const pointsText=(n:number|null)=>n===null?"—":new Intl.NumberFormat("es-ES",{maximumFractionDigits:2}).format(n);
@@ -27,6 +28,7 @@ export function PointsBreakdown({result,offer,concepts,fuel,mealSaving,formatVal
           const c=concepts.find(x=>x.id===item.conceptId);if(!c)return null;
           const v=objectiveValue(c,offer,fuel,concepts,mealSaving);
           const personal=personalOpinion(c,offer);
+          const careerLevel=careerLevelForOffer(c,offer);
           const meal=isMealBenefit(c)?mealBenefit(offer,c,mealSaving):null;
           const km=c.id==="c_commute"?routeDistance(offer):null;
           const time=c.id==="c_commute"?routeMinutes(offer):null;
@@ -45,7 +47,7 @@ export function PointsBreakdown({result,offer,concepts,fuel,mealSaving,formatVal
                 ?`${offer.workModality==="remoto"||offer.officeDaysPerWeek===0?"Sin desplazamiento":offer.commuteKmOneWay===undefined?"Sin distancia":offer.commuteKmOneWay+" km de ida"} · ${typeof v==="number"?formatCurrency(v)+"/año":"coste pendiente"}`
                 :meal&&meal.kind!==null?`${mealTypes[meal.kind]}${meal.kind!==0?(meal.annual===null?" · valor por estimar":` · ${formatCurrency(meal.annual)}/año`):""}`:formatValue(c,v))}
               {c.scoreMode==="both"?" · ":""}
-              {c.scoreMode && c.scoreMode!=="objective"?`Opinión: ${pointsText(personal??null)}/10`:""}
+              {c.scoreMode && c.scoreMode!=="objective"?careerLevel?.label??`Opinión: ${pointsText(personal??null)}/10`:""}
             </p>
             {isMonetaryBonus(c)&&typeof offer.annualBonusPercent==="number"&&<p className="text-xs text-muted-foreground">{pointsText(offer.annualBonusPercent)} % del bruto fijo</p>}
             <p className="text-muted-foreground">{item.maxPoints===0?"No cuenta en la nota":item.score10===null

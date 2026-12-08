@@ -1004,7 +1004,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
                     <Meter value={eligible-pending} max={eligible} tone={pending?"bg-primary":"bg-teal-600 dark:bg-teal-400"} height="h-1"/>
                   </span>:undefined}>
 
-                  <div className="rounded-xl border border-border/70 bg-card">{criteria.map(c=>{
+                  <div className="space-y-2">{criteria.map(c=>{
                     const drivesWork=c.id===intakeOwners.work,drivesCar=c.id===intakeOwners.car;
                     const measured=offerValues[c.id],source=conceptSource(c);
                     const routeTitle=drivesCar&&(c.id==="c_commute"||c.name==="Trayecto al trabajo");
@@ -1013,9 +1013,10 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
                     const careerEvidenceKey=`career_evidence_${c.id}`;
                     const careerEvidenceKnown=typeof offerValues[careerEvidenceKey]==="number"&&offerValues[careerEvidenceKey]===offerPersonalScores[c.id];
                     const unit=conceptUnitText(c);
-                    return <section aria-label={title} key={c.id} className="space-y-2 border-b border-border/70 px-2 py-3 last:border-0 sm:px-3">
-                    <div className="flex flex-wrap items-baseline gap-1.5"><h3 className="min-w-0 break-words font-bold">{title}</h3>{c.optional&&<span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">Extra</span>}</div>
+                    return <section aria-label={title} key={c.id} className="min-w-0 overflow-hidden rounded-xl border border-border/70 bg-card">
+                    <div className="flex flex-wrap items-baseline gap-1.5 border-b border-border/60 bg-muted/40 px-2.5 py-2"><h3 className="min-w-0 break-words font-bold">{title}</h3>{c.optional&&<span className="rounded bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">Extra</span>}</div>
 
+                    <div className="space-y-2 px-2.5 py-2">
                     {drivesWork&&workPatternFields}
                     {c.id==="c_team_direct"&&!roleLevels&&teamConfirmation}
                     {isMealBenefit(c)?<Fold label="Editar ayuda de comida" quiet bare meta={(()=>{
@@ -1069,6 +1070,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
                       <input className={inputStyle} value={offerConceptNotes[c.id]??""} onChange={e=>setOfferConceptNotes(old=>({...old,[c.id]:e.target.value}))}/>
                       </label>
                     </Fold>
+                    </div>
                   </section>;})}</div>
                   {group.id===equityGroup&&<div className="space-y-2">{fallbackMeal}{equityEditor}</div>}
                 </Fold>;

@@ -1,9 +1,10 @@
-import type {Concept} from "./types";
+import type {Concept,JobOffer} from "./types";
 
 export type CareerLevel={score:number; label:string; evidence:string; direct?:boolean};
 const RUBRICS:Record<string,{name:string; levels:readonly CareerLevel[]}>={
   c_team_direct:{name:"Equipo a cargo",levels:[
-    {score:0,label:"Sin personas a cargo",evidence:"Coordinación transversal o equipo prestado; sin responsabilidad sobre las personas.",direct:false},
+    {score:0,label:"Sin personas a cargo",evidence:"Si coordinas trabajo entre equipos sin ser su responsable jerárquico, elige Gestión transversal.",direct:false},
+    {score:3,label:"Gestión transversal",evidence:"Coordinas equipos, áreas o proveedores sin personas a cargo directo.",direct:false},
     {score:5,label:"Personas a cargo, alcance parcial",evidence:"Hay relación jerárquica confirmada, con parte de la gestión delegada.",direct:true},
     {score:8,label:"Equipo propio y estable",evidence:"Responsabilidad directa sobre objetivos, desarrollo y desempeño.",direct:true},
     {score:10,label:"Construyes el equipo",evidence:"Además de gestionar, decides estructura, necesidades de contratación y desarrollo.",direct:true},
@@ -26,4 +27,10 @@ const RUBRICS:Record<string,{name:string; levels:readonly CareerLevel[]}>={
 export function careerLevels(concept:Concept):readonly CareerLevel[]|undefined {
   const match=Object.hasOwn(RUBRICS,concept.id)?RUBRICS[concept.id]:undefined;
   return concept.scoreMode==="personal"&&concept.unit==="SCORE_10"&&match?.name===concept.name?match.levels:undefined;
+}
+
+export function careerLevelForOffer(concept:Concept,offer:JobOffer):CareerLevel|undefined {
+  const score=offer.personalScores?.[concept.id];
+  if(score===undefined||offer.values?.[`career_evidence_${concept.id}`]!==score)return;
+  return careerLevels(concept)?.find(level=>level.score===score);
 }

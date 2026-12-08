@@ -141,6 +141,13 @@ try{
    await form.getByRole('heading',{name:'Datos y valoraciones'}).waitFor();
    await form.locator('summary').filter({hasText:'Retribución y beneficios'}).click();
    await form.getByRole('spinbutton',{name:'Salario bruto fijo anual',exact:true}).fill('60000');
+   const selectCareer=async(name,option)=>{
+     const trigger=form.getByRole('button',{name:new RegExp(`^Situación confirmada: ${name}\\.`)});
+     await trigger.click();
+     await form.getByRole('button',{name:new RegExp(`^${option}`)}).click();
+     assert.equal(await trigger.getAttribute('aria-expanded'),'false');
+     assert.equal(await trigger.evaluate(el=>el===document.activeElement),true);
+   };
    if(company==='Empresa Sur'){
      await form.locator('label').filter({has:p.getByRole('radio',{name:'Porcentaje del bruto'})}).click();
      await form.getByRole('spinbutton',{name:'Bonus (% del bruto fijo)',exact:true}).fill('10');
@@ -174,6 +181,8 @@ try{
      await form.getByRole('combobox',{name:'Plan de compra de acciones'}).selectOption('1');
      await form.getByRole('spinbutton',{name:'Dinero que aportas tú (€)'}).fill('2100');
      await form.getByRole('spinbutton',{name:'Ventaja que aporta la empresa (€/año)'}).fill('400');
+     await form.locator('summary').filter({hasText:'Puesto y futuro'}).click();
+     await selectCareer('Equipo a cargo','Gestión transversal');
    }
    assert.deepEqual(await frame(form),initialFrame);await checkOverflow();
 
@@ -201,9 +210,9 @@ try{
      await none.click();assert.equal(await none.getAttribute('aria-pressed'),'true');
      await benefit.getByRole('button',{name:'Sí',exact:true}).click();
      await form.locator('summary').filter({hasText:'Puesto y futuro'}).click();
-     await form.getByRole('combobox',{name:'Situación confirmada: Equipo a cargo'}).selectOption('8');
-     await form.getByRole('combobox',{name:'Situación confirmada: Autonomía y alcance'}).selectOption('8');
-     await form.getByRole('combobox',{name:'Situación confirmada: Trayectoria hacia producto, IA o datos'}).selectOption('6');
+     await selectCareer('Equipo a cargo','Equipo propio y estable');
+     await selectCareer('Autonomía y alcance','Decides hoja de ruta y métricas');
+     await selectCareer('Trayectoria hacia producto, IA o datos','Entregas un piloto con usuarios');
      await form.locator('summary').filter({hasText:'Notas de la oferta'}).click();
      await form.getByRole('textbox',{name:'Notas de la oferta'}).fill('Nota de prueba para verificar el desplazamiento interior. '.repeat(85));
      await checkOverflow();
@@ -224,6 +233,7 @@ try{
  assert.equal(savedOffer.commuteKmOneWay,12);assert.equal(savedOffer.commuteMinutesRoundTrip,120);assert.equal(savedOffer.personalScores.c_commute,10);
  assert.equal(savedValues.c_vacation,25);assert.equal(savedValues.c_health,true);assert.equal(savedValues.c_direct_reports_confirmed,true);
  assert.equal(savedOffer.personalScores.c_team_direct,8);assert.equal(savedValues.career_evidence_c_team_direct,8);assert.equal(savedOffer.personalScores.c_growth,6);
+ assert.equal(north.personalScores.c_team_direct,3);assert.equal(north.values.c_direct_reports_confirmed,false);
  assert.equal(north.officeDaysPerWeek,undefined);assert.equal(north.values.c_telework,undefined);
  await nav('Comparar').click();await p.getByRole('region',{name:'Puestos comparados'}).getByRole('button',{name:'Cambiar Oferta Sur, Empresa Sur'}).waitFor();await checkOverflow();
  assert.doesNotMatch(await p.locator('meta[name=viewport]').getAttribute('content'), /user-scalable=no|maximum-scale=1/);
@@ -266,6 +276,14 @@ try{
  popup=p.getByRole('dialog');await frame(popup);
  await popup.getByRole('button',{name:'Volver a puntuación'}).click();
  await nav('Configuración').click();
+ const roleSettings=p.getByRole('region',{name:'Configuración de la plantilla'}).getByRole('button',{name:/^Puesto y futuro/});
+ await roleSettings.click();
+ await p.getByRole('button',{name:'Editar datos de Equipo a cargo',exact:true}).click();
+ await p.getByRole('dialog',{name:'Editar concepto'}).getByRole('button',{name:'Puntuación',exact:true}).click();
+ const roleDialog=p.getByRole('dialog',{name:'Editar puntuación'});
+ await roleDialog.getByText('Ver opciones y notas',{exact:true}).click();
+ await roleDialog.getByText('Gestión transversal',{exact:true}).waitFor();await checkOverflow();
+ await roleDialog.getByRole('button',{name:'Cancelar',exact:true}).click();
  const flexibility=p.getByRole('region',{name:'Configuración de la plantilla'}).getByRole('button',{name:/^Tiempo y conciliación/});
  await flexibility.click();
  await p.getByRole('button',{name:/^Editar datos de Teletrabajo/}).click();
