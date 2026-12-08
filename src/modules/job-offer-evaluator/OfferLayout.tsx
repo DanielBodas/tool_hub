@@ -45,15 +45,20 @@ export function Editor({title, onClose, footer, children, scrollKey}:{title:stri
   useEffect(()=>{
     if(bodyRef.current)bodyRef.current.scrollTop=0;
   },[scrollKey]);
-  const gutter="[padding-left:max(0.75rem,env(safe-area-inset-left))] [padding-right:max(0.75rem,env(safe-area-inset-right))] sm:px-5";
+  const gutter="[padding-left:max(0.75rem,env(safe-area-inset-left))] [padding-right:max(0.75rem,env(safe-area-inset-right))] sm:pointer-fine:px-5";
   useEffect(()=>{
     const dialog=ref.current;
     if(!dialog)return;
     const viewport=window.visualViewport;
     const fit=()=>{
       const layoutHeight=document.documentElement.clientHeight||window.innerHeight;
-      dialog.style.setProperty("--offer-height",`${viewport?.height??window.innerHeight}px`);
-      dialog.style.setProperty("--offer-keyboard",`${Math.max(0,layoutHeight-(viewport?.height??layoutHeight)-(viewport?.offsetTop??0))}px`);
+      // Use the area above the keyboard, but don't resize the editor during pinch zoom.
+      const visible=viewport&&Math.abs(viewport.scale-1)<0.01?viewport:null;
+      const top=visible?.offsetTop??0;
+      const height=visible?.height??layoutHeight;
+      dialog.style.setProperty("--offer-height",`${height}px`);
+      dialog.style.setProperty("--offer-top",`${top}px`);
+      dialog.style.setProperty("--offer-keyboard",`${Math.max(0,layoutHeight-height-top)}px`);
     };
     fit();
     viewport?.addEventListener("resize",fit);
@@ -74,9 +79,9 @@ export function Editor({title, onClose, footer, children, scrollKey}:{title:stri
     };
   },[]);
   return <dialog ref={ref} aria-labelledby={headingId} onCancel={event=>{event.preventDefault();onClose();}}
-    className="fixed m-0 inset-auto inset-x-0 bottom-[var(--offer-keyboard,0px)] w-full max-w-none max-h-none overflow-hidden rounded-t-2xl border border-border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/60 sm:left-0 sm:right-0 sm:top-0 sm:m-auto sm:w-[calc(100%-2rem)] sm:max-w-2xl sm:rounded-2xl">
-    <div className="flex h-[min(42rem,86dvh,calc(var(--offer-height,100dvh)_-_16px))] min-w-0 flex-col">
-      <header className={`flex shrink-0 items-center gap-2 border-b border-border bg-card py-1.5 ${gutter}`}>
+    className="fixed m-0 inset-x-0 top-[var(--offer-top,0px)] bottom-auto h-[var(--offer-height,100dvh)] w-full max-h-none max-w-none overflow-hidden border-0 bg-card p-0 text-foreground backdrop:bg-black/60 sm:pointer-fine:top-0 sm:pointer-fine:bottom-[var(--offer-keyboard,0px)] sm:pointer-fine:m-auto sm:pointer-fine:h-[min(42rem,86dvh,calc(var(--offer-height,100dvh)_-_16px))] sm:pointer-fine:w-[calc(100%-2rem)] sm:pointer-fine:max-w-2xl sm:pointer-fine:rounded-2xl sm:pointer-fine:border sm:pointer-fine:border-border sm:pointer-fine:shadow-xl">
+    <div className="flex h-full min-w-0 flex-col">
+      <header className={`flex shrink-0 items-center gap-2 border-b border-border bg-card pb-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] sm:pointer-fine:pt-1.5 ${gutter}`}>
         <h2 id={headingId} className="min-w-0 flex-1 line-clamp-2 break-words text-base font-black leading-5">{title}</h2>
         <button type="button" aria-label="Cerrar editor" onClick={onClose} className={compactButton+" w-11 shrink-0 px-0"}><X aria-hidden="true" size={17}/></button>
       </header>

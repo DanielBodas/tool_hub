@@ -38,6 +38,13 @@ try{
    const foot=await dialog.locator('footer').boundingBox();
    assert.ok(rect.height>200 && rect.width<=p.viewportSize().width);
    assert.ok(rect.y>=0&&rect.y+rect.height<=p.viewportSize().height+1);
+   if(desktop){
+     assert.ok(rect.x>0&&rect.y>0,'Desktop dialog is centered with space around it');
+   }else{
+     const viewport=await p.evaluate(()=>({top:visualViewport.offsetTop,height:visualViewport.height,width:visualViewport.width}));
+     assert.ok(Math.abs(rect.y-viewport.top)<1.5&&Math.abs(rect.height-viewport.height)<1.5&&Math.abs(rect.width-viewport.width)<1.5,'Phone dialogs cover the visible page edge to edge');
+     assert.ok(await dialog.evaluate(el=>el.contains(document.elementFromPoint(2,2))),'The dialog, not the dimmed app behind it, occupies the top edge');
+   }
    const size=[rect.width,rect.height,head.height,foot.height].map(Math.round);
    frameSize??=size;
    assert.deepEqual(size,frameSize,'Every editor has the same frame and controls');
