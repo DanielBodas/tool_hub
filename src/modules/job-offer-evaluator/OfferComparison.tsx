@@ -7,7 +7,7 @@ import {Meter} from "./VisualControls";
 import {DecisionBenefits, DecisionGateDetails, GatePill} from "./DecisionComparisonCards";
 import {baseScoreInterval,comparisonFuel,comparisonOneOffs,preventsConclusion} from "./decisionComparison";
 import {evaluateDecisionGates,type DecisionGates} from "./decisionGates";
-import {ScoreLabel, pointsText} from "./PointsBreakdown";
+import {ScoreLabel, TotalScoreBar, pointsText, scoreScale} from "./PointsBreakdown";
 import {conceptSource, objectiveValue,personalOpinion, fuelSummary, calculateConceptMonetaryValue, templateWeights, type FuelSettings} from "./initialData";
 import {isMealBenefit,mealBenefit,mealTypes} from "./offerBenefits";
 import {careerLevelForOffer} from "./careerRubric";
@@ -151,7 +151,7 @@ export function OfferComparison({offers,results,groups,concepts,fuel,mealSaving,
             <div className={`break-words leading-tight ${hasExtras?"min-h-12":""}`}>
               {baseScoreInterval(result)?<ProvisionalInterval result={result}/>:<ScoreLabel result={result}/>}
             </div>
-            <Meter value={result?.compositeScore} tone={i?"bg-primary":"bg-muted-foreground/60"} height="h-1"/>
+            <TotalScoreBar result={result}/>
             <span className="block min-h-4 break-words text-[11px] leading-tight text-muted-foreground">{result?.missingRequired?`Provisional · ${result.missingRequired} sin dato`:" "}</span>
             <GatePill state={gates[i].state}/>
           </div>
@@ -226,11 +226,12 @@ export function OfferComparison({offers,results,groups,concepts,fuel,mealSaving,
 function ProvisionalInterval({result}:{result?:EvaluationResult}){
   const interval=baseScoreInterval(result);
   if(!interval)return null;
-  const fmt=(n:number)=>pointsText(Number(n.toFixed(1)));
+  const extras=result?.extraPoints??0;
+  const fmt=(n:number)=>pointsText(Number(n.toFixed(2)));
   return <>
-    <strong className="block text-base font-black tabular-nums text-primary">{fmt(interval.low)}–{fmt(interval.high)} <span className="text-[11px] font-medium text-muted-foreground">/ 100</span></strong>
-    <p className="text-[11px] text-muted-foreground">Rango de nota base</p>
-    {!!result?.extraPoints&&<p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">+{pointsText(result.extraPoints)} extra, aparte</p>}
+    <span className="block text-[11px] font-semibold text-muted-foreground">Rango de nota total</span>
+    <strong className="block text-base font-black tabular-nums text-primary">{fmt(interval.low+extras)}–{fmt(interval.high+extras)} <span className="whitespace-nowrap text-[11px] font-medium text-muted-foreground">/ {pointsText(scoreScale(result).totalMax)}</span></strong>
+    {extras>0&&<p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">Incluye +{pointsText(extras)} extra</p>}
   </>;
 }
 

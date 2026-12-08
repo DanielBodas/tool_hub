@@ -384,13 +384,18 @@ try{
  const offerDetails=p.getByRole('dialog',{name:'Edición sin conexión'});
  const detailFrame=await frame(offerDetails);
  const hero=offerDetails.getByRole('region',{name:'Resumen de la oferta'});
- await hero.getByText('Nota base',{exact:true}).waitFor();
+ await hero.getByText('Nota total',{exact:true}).waitFor();
  await hero.getByText(/datos pendientes/).waitFor();
  const mid = box => box.x+box.width/2;
  const heroBox=await hero.boundingBox();
- const scoreLine=await hero.getByText('Nota base',{exact:true}).locator('..').boundingBox();
+ const scoreLine=await hero.getByText('Nota total',{exact:true}).locator('..').boundingBox();
  assert.ok(Math.abs(mid(heroBox)-mid(scoreLine))<2,'Score line should remain centered');
- assert.ok(heroBox.height<145,`Expected compact summary, found ${heroBox.height}px`);
+ const scoreAfter=label=>hero.getByText(label,{exact:true}).locator('xpath=following-sibling::dd').textContent();
+ const number=text=>Number(text.trim().replace('+','').replace(',','.'));
+ const [totalShown,baseShown,extraShown]=await Promise.all(['Nota total','Base','Extras'].map(scoreAfter)).then(values=>values.map(number));
+ assert.ok(Number.isFinite(totalShown)&&Math.abs(totalShown-baseShown-extraShown)<0.001,'The central score includes the extra points');
+
+ assert.ok(heroBox.height<195,`Expected compact summary, found ${heroBox.height}px`);
  await offerDetails.getByText('Imprescindibles',{exact:true}).click();
  await offerDetails.getByText(/no cumple · 4 h\/semana/).waitFor();
  await offerDetails.getByText(/Teletrabajo: no cumple.*Mínimo: 4/).waitFor();

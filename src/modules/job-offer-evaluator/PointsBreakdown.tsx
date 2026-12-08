@@ -9,13 +9,38 @@ import {Meter} from "./VisualControls";
 import { Fold } from "./OfferLayout";
 
 export const pointsText=(n:number|null)=>n===null?"—":new Intl.NumberFormat("es-ES",{maximumFractionDigits:2}).format(n);
+export function scoreScale(result?:EvaluationResult) {
+  const groups=result?.groupResults??[];
+  const round=(n:number)=>Math.round(n*100)/100;
+  const baseMax=round(groups.reduce((sum,g)=>sum+g.baseMax,0));
+  const extraMax=round(groups.reduce((sum,g)=>sum+g.criteria.reduce((n,c)=>n+(c.isExtra?c.maxPoints:0),0),0));
+  const totalMax=round(baseMax+extraMax);
+  const fraction=(n:number)=>totalMax>0?Math.max(0,Math.min(100,n/totalMax*100)):0;
+  const baseFill=result?.finalScore==null?0:fraction(result.compositeScore??0);
+  const extraFill=result?.finalScore==null?0:Math.min(100-baseFill,fraction(result.extraPoints));
+  return {baseMax,extraMax,totalMax,baseFill,extraFill};
+}
+
 export function ScoreLabel({result}:{result?:EvaluationResult}){
-  if(!result || result.compositeScore===null)
-    return <><strong className="text-xl tabular-nums text-primary">—</strong><span className="text-xs text-muted-foreground"> / 100</span>{!!result?.extraPoints&&<p className="text-xs text-emerald-700 dark:text-emerald-400">+{pointsText(result.extraPoints)} extra · base pendiente</p>}</>;
+  const total=result?.finalScore??null;
+  const {totalMax}=scoreScale(result);
   return <>
-    <strong className="text-xl tabular-nums text-primary">{pointsText(result.compositeScore)}</strong><span className="text-xs text-muted-foreground"> / 100</span>
-    {result.extraPoints>0&&<p className="text-xs font-bold text-emerald-700 dark:text-emerald-400">+{pointsText(result.extraPoints)} extra <span className="font-normal text-muted-foreground">· {pointsText(result.finalScore)} total</span></p>}
+    <span className="block text-[11px] font-semibold text-muted-foreground">Nota total</span>
+    <strong className="text-xl tabular-nums text-primary">{pointsText(total)}</strong>
+    {totalMax>0&&<span className="whitespace-nowrap text-xs text-muted-foreground"> / {pointsText(totalMax)}</span>}
+    {!!result?.extraPoints&&<p className="text-[11px] font-semibold text-muted-foreground">
+      {total===null?"Base pendiente":pointsText(result.compositeScore)+" base"}
+      <span className="text-emerald-700 dark:text-emerald-400"> +{pointsText(result.extraPoints)} extra</span>
+    </p>}
   </>;
+}
+
+export function TotalScoreBar({result,prominent=false}:{result?:EvaluationResult;prominent?:boolean}) {
+  const {baseFill,extraFill}=scoreScale(result);
+  return <div aria-hidden="true" className={`flex ${prominent?"h-2.5":"h-1.5"} overflow-hidden rounded-full bg-muted-foreground/15`}>
+    <span className={result?.missingRequired?"bg-primary/55":"bg-primary"} style={{width: baseFill+"%"}}/>
+    <span className="bg-emerald-500" style={{width: extraFill+"%"}}/>
+  </div>;
 }
 
 export function PointsBreakdown({result,offer,concepts,fuel,mealSaving,formatValue,formatCurrency}:{

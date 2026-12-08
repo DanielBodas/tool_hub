@@ -28,7 +28,7 @@ import { BonusFields } from "./BonusFields";
 import { annualBonusAmount, annualizeGrossSalary, BONUS_ID, isMonetaryBonus } from "./bonusAmount";
 import { GroupWeightsMixer } from "./GroupWeightsMixer";
 import { Editor, Fold, compactButton, primaryButton } from "./OfferLayout";
-import { PointsBreakdown, ScoreLabel, pointsText } from "./PointsBreakdown";
+import { PointsBreakdown, ScoreLabel, TotalScoreBar, pointsText } from "./PointsBreakdown";
 import { ScoringFields, conceptUnitText, inputStyle, scoreModeNames } from "./ScoringFields";
 import { readAmount,savedRouteMinutes,routeDistance,routeMinutes,routeHoursPerWeek,confirmedOfficeDaysPerWeek } from "./decisionMetrics";
 import {
@@ -857,7 +857,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
                   {!!result.missingRequired&&<p className="text-[11px] text-muted-foreground">Provisional</p>}
                 </div>
               </div>
-              <div className="px-3.5 pb-3"><Meter value={result.compositeScore} tone={result.missingRequired?"bg-primary/55":"bg-primary"}/></div>
+              <div className="px-3.5 pb-3"><TotalScoreBar result={result}/></div>
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-stretch border-t border-border/70">
                 <button type="button" aria-haspopup="dialog" onClick={()=>setOfferDetailId(offer.id)} className="flex min-h-11 items-center gap-2 px-3.5 text-left text-xs font-bold text-primary hover:bg-muted/50">
                   Ver detalle <ChevronRight size={14} aria-hidden="true"/>
