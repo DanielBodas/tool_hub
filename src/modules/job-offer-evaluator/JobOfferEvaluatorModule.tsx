@@ -15,15 +15,14 @@ import { createDecisionPreset, createDecisionDemoOffers } from "./decisionPreset
 import { exampleKey, readDecisionExample, type DecisionWorkspace } from "./decisionPreview";
 import { CareerEvidenceField } from "./CareerEvidenceField";
 import { careerLevels } from "./careerRubric";
-import { MarketBenchmarkEditor } from "./MarketBenchmarkEditor";
-import { applyMarketCurve } from "./marketBenchmark";
+import {marketCompatible,validMarketCurve} from "./marketBenchmark";
 import { DecisionGatesEditor } from "./DecisionGatesEditor";
 import { DIRECT_REPORTS_CONFIRMED, EMPTY_DECISION_GATES, evaluateDecisionGates, initializeConceptGates, markedGateIds, toggleConceptGate, type DecisionGates } from "./decisionGates";
 import { comparisonFuel } from "./decisionComparison";
 import { validScorePoints } from "./scoreCurves";
 import { RatingScale } from "./RatingScale";
 import { WorkCalendarFields, WorkPatternFields } from "./WorkPatternFields";
-import { BriefcaseBusiness, SlidersHorizontal, ArrowLeftRight, Plus, Pencil, Gauge, Fuel, Utensils, ChevronRight, Layers, Clock3, MessageSquare, CalendarDays, ClipboardCheck, ChartNoAxesCombined } from "lucide-react";
+import { BriefcaseBusiness, SlidersHorizontal, ArrowLeftRight, Plus, Pencil, Gauge, Fuel, Utensils, ChevronRight, Layers, Clock3, MessageSquare, CalendarDays, ClipboardCheck } from "lucide-react";
 import { FuelSettingsEditor } from "./FuelSettingsEditor";
 import { MealSettingsEditor } from "./MealSettingsEditor";
 import { EquityFields, MealFields } from "./BenefitFields";
@@ -85,7 +84,6 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
   const [gates,setGates]=useState<DecisionGates>(()=>sandbox?initializeConceptGates(sandbox.gates,sandbox.concepts,null):EMPTY_DECISION_GATES);
   const [showFuelSettings,setShowFuelSettings]=useState(false);
   const [showDecisionGates,setShowDecisionGates]=useState(false);
-  const [showMarketBenchmark,setShowMarketBenchmark]=useState(false);
   const [localWarning,setLocalWarning]=useState(false);
 
   const [offerDetailId,setOfferDetailId]=useState("");
@@ -592,11 +590,18 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
     const [zero,ten] = scoreScale(next);
     const numeric=next.scoreMode!=="personal"&&!(conceptSource(next)==="value"&&next.unit==="BOOLEAN");
     if(numeric&&(next.scoreFunction==="curve"||next.scoreFunction==="steps")){
+      const market=marketCompatible(next)&&next.scoreFunction==="curve";
       if(!validScorePoints(next.scorePoints,...(next.id==="c_telework"?[0,5] as const:[] as const))){
         setConceptSection("points");
-        return setConceptError(next.id==="c_telework"?"Usa días distintos entre 0 y 5 y notas de 0 a 10.":"Usa al menos dos valores distintos y notas de 0 a 10.");
+        return setConceptError(next.id==="c_telework"?"Usa días distintos entre 0 y 5 y notas de 0 a 10.":market?"Usa al menos dos importes distintos y notas de 0 a 10.":"Usa al menos dos valores distintos y notas de 0 a 10.");
       }
-      next.scorePoints=[...next.scorePoints].sort((a,b)=>a.value-b.value);
+      const points=[...next.scorePoints].sort((a,b)=>a.value-b.value);
+      const changed=editingConcept?.scoreFunction!==next.scoreFunction||JSON.stringify(points)!==JSON.stringify(editingConcept?.scorePoints);
+      if(market&&changed&&!validMarketCurve(points)){
+        setConceptSection("points");
+        return setConceptError("La nota no puede bajar al subir el salario fijo. Revisa los importes y las notas del baremo.");
+      }
+      next.scorePoints=points;
     }else{
       next.scoreFunction=undefined;
       next.scorePoints=undefined;
@@ -955,10 +960,6 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
         <Fold label="Otros ajustes">
           <div className="space-y-2">
             <div className="divide-y divide-border/70 rounded-lg border border-border/70 bg-card">
-              <button type="button" aria-haspopup="dialog" disabled={mutationsBlocked} onClick={()=>setShowMarketBenchmark(true)} className="flex min-h-11 w-full items-center gap-2 px-2.5 py-2 text-left text-xs font-bold disabled:opacity-50">
-                <ChartNoAxesCombined size={15} aria-hidden="true" className="shrink-0 text-primary"/>
-                <span className="min-w-0 flex-1">Baremo salarial</span><ChevronRight size={14} aria-hidden="true" className="shrink-0 text-muted-foreground"/>
-              </button>
               <button type="button" aria-haspopup="dialog" disabled={mutationsBlocked} onClick={()=>setShowFuelSettings(true)} className="flex min-h-11 w-full items-center gap-2 px-2.5 py-2 text-left text-xs font-bold disabled:opacity-50">
                 <Fuel size={15} aria-hidden="true" className="shrink-0 text-primary"/>
                 <span className="min-w-0 flex-1">Combustible</span><span className="text-right text-[11px] font-normal text-muted-foreground">{fuelSummary(fuel)}</span><ChevronRight size={14} aria-hidden="true" className="shrink-0 text-muted-foreground"/>
@@ -1138,11 +1139,6 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
       </Editor>}
 
       {/* MODAL: ADD / EDIT GROUP                                                  */}
-      {showMarketBenchmark&&<MarketBenchmarkEditor salary={concepts.find(c=>c.id==="c_salary_base")} onClose={()=>setShowMarketBenchmark(false)}
-        onApply={points=>{
-          const next=applyMarketCurve(concepts,points);
-          if(next&&!mutationsBlocked){void saveData(offers,next,groups);setShowMarketBenchmark(false);}
-        }}/>}
       {activeTab==="settings"&&showDecisionGates&&<DecisionGatesEditor gates={gates} concepts={concepts} onClose={()=>setShowDecisionGates(false)}
         onSave={next=>{void saveData(offers,concepts,groups,fuel,next);setShowDecisionGates(false);}}/>}
       {showMealSettings&&<MealSettingsEditor saving={mealSaving} onClose={()=>setShowMealSettings(false)}

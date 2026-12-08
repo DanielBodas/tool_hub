@@ -308,7 +308,7 @@ function ScoreGroups({groups,sides,names,totalDelta,hasBase,onOpen}:{groups:Conc
         </button>)}
       </div>}
     </section>
-  return <div className="overflow-hidden rounded-xl border border-border bg-card">
+    <div className="overflow-hidden rounded-xl border border-border bg-card">
     <div className="space-y-1.5 bg-muted/40 px-2.5 py-2 sm:px-3">
       <h2 className="text-sm font-black">Puntos por grupo</h2>
       {(hasExtras||hasPending)&&<p className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">

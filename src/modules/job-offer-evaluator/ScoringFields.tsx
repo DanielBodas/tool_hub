@@ -5,7 +5,8 @@ import type { Concept, ObjectiveSource, ScoreMode } from "./types";
 import {careerLevels} from "./careerRubric";
 import {CurveFields} from "./CurveFields";
 import {Meter} from "./VisualControls";
-import { Fold } from "./OfferLayout";
+import {compactButton,Fold} from "./OfferLayout";
+import {MARKET_ANCHORS,marketCompatible} from "./marketBenchmark";
 import { pointsText } from "./PointsBreakdown";
 import { conceptSource, routeSourceUnit, scoreScale } from "./initialData";
 
@@ -141,6 +142,7 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
     </Fold>}
   </div>;
 
+  const salary=marketCompatible(concept);
   const ceiling=concept.optional?(concept.bonusPoints??3):(maxPoints??0);
   return <div className="space-y-3">
     <section className={sectionStyle} aria-label="Aportación a la nota">
@@ -168,7 +170,8 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
       </div>
     </section>
     <section className={sectionStyle} aria-label="Cómo se convierte a una nota">
-      <h3 className="font-bold">2. Cómo se convierte a una nota</h3>
+      <h3 className="font-bold">{salary?"2. Baremo salarial":"2. Cómo se convierte a una nota"}</h3>
+      {salary&&<p className="text-xs text-muted-foreground">Convierte el salario bruto fijo anual en una nota de 0 a 10. No incluye bonus ni beneficios.</p>}
       {builtInRoute&&mode!=="personal"&&sourceGuide&&<p className="rounded-lg bg-primary/5 px-2.5 py-2 text-xs">
         Esta regla usa <strong>{sourceGuide.title.toLocaleLowerCase("es")}</strong>. {sourceGuide.example}
       </p>}
@@ -201,7 +204,7 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
             </label>)}
           </div>
         </fieldset>
-        {method!=="linear"?<CurveFields points={points} kind={method} telework={canonicalTelework} unit={unit} onChange={scorePoints=>update({scorePoints})}/>:<>
+        {method!=="linear"?<CurveFields points={points} kind={method} telework={canonicalTelework} unit={unit} collapsePoints={salary} onChange={scorePoints=>update({scorePoints})}/>:<>
         <p className="text-xs text-muted-foreground">Elige qué dato vale 0 y cuál vale 10.</p>
         <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
           {([{note:"0/10",value:zero,key:"scoreZero"},{note:"10/10",value:ten,key:"scoreTen"}] as const).map(({note,value,key},i)=>(
@@ -232,6 +235,9 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
         </p>}
         </>}
       </>}
+      {salary&&<button type="button" className={compactButton} onClick={()=>update({
+        scoreFunction:"curve",scorePoints:MARKET_ANCHORS.map(p=>({...p})),
+      })}>Cargar propuesta</button>}
     </section>
     {mode==="both"&&<section className={sectionStyle} aria-label="Mezcla de dato y valoración">
       <h3 className="font-bold">3. Dato frente a valoración</h3>

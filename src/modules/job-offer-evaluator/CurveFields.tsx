@@ -1,13 +1,13 @@
 "use client";
 
 import {Plus,Trash2} from "lucide-react";
-import {compactButton} from "./OfferLayout";
+import {compactButton,Fold} from "./OfferLayout";
 import {pointsText} from "./PointsBreakdown";
 import {HYBRID_EXAMPLE,MAX_SCORE_POINTS,validScorePoints} from "./scoreCurves";
 import type {ScorePoint} from "./types";
 
-export function CurveFields({points,kind,telework,unit,onChange}:{
-  points:ScorePoint[];kind:"curve"|"steps";telework:boolean;unit:string;onChange:(points:ScorePoint[])=>void;
+export function CurveFields({points,kind,telework,unit,onChange,collapsePoints=false}:{
+  points:ScorePoint[];kind:"curve"|"steps";telework:boolean;unit:string;onChange:(points:ScorePoint[])=>void;collapsePoints?:boolean;
 }){
   const valid=validScorePoints(points,...(telework?[0,5] as const:[] as const));
   const sorted=valid?[...points].sort((a,b)=>a.value-b.value):[];
@@ -22,16 +22,7 @@ export function CurveFields({points,kind,telework,unit,onChange}:{
     if(value>left&&value<right)onChange([...points,{value,score:5}]);
   };
   const cell="w-full min-w-0 rounded-lg border border-border bg-background px-2 font-semibold tabular-nums text-foreground";
-  return <div className="space-y-2">
-    {telework&&<button type="button" className={compactButton+" w-full"} onClick={()=>onChange(HYBRID_EXAMPLE.map(p=>({...p})))}>Ejemplo: 3 días es mi ideal</button>}
-    {valid&&<div className="space-y-1 rounded-xl border border-border bg-card p-2.5" role="img"
-      aria-label={sorted.map(p=>`${pointsText(p.value)} ${unit}: ${pointsText(p.score)} de 10`).join("; ")}>
-      <svg aria-hidden="true" className="block h-16 w-full text-primary" viewBox="0 0 240 50" preserveAspectRatio="none">
-        <path d="M4 5H236M4 25H236M4 45H236" stroke="currentColor" strokeOpacity=".16" fill="none" vectorEffect="non-scaling-stroke"/>
-        <path d={path} stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" fill="none" vectorEffect="non-scaling-stroke"/>
-      </svg>
-      <div className="flex justify-between gap-2 text-[11px] font-semibold text-muted-foreground" aria-hidden="true"><span>{pointsText(low)} {unit}</span><span>{pointsText(high)} {unit}</span></div>
-    </div>}
+  const editor=<div className="space-y-2">
     <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.75rem] items-center gap-1.5">
       <span className="text-xs font-bold">{unit}</span><span className="text-xs font-bold">Nota / 10</span><span aria-hidden="true"/>
       {points.map((point,i)=><div className="contents" key={i}>
@@ -49,6 +40,18 @@ export function CurveFields({points,kind,telework,unit,onChange}:{
       </div>)}
     </div>
     <button type="button" className={compactButton+" gap-1"} onClick={add} disabled={!valid||points.length>=MAX_SCORE_POINTS}><Plus size={14} aria-hidden="true"/> Añadir punto</button>
+  </div>;
+  return <div className="space-y-2">
+    {telework&&<button type="button" className={compactButton+" w-full"} onClick={()=>onChange(HYBRID_EXAMPLE.map(p=>({...p})))}>Ejemplo: 3 días es mi ideal</button>}
+    {valid&&<div className="space-y-1 rounded-xl border border-border bg-card p-2.5" role="img"
+      aria-label={sorted.map(p=>`${pointsText(p.value)} ${unit}: ${pointsText(p.score)} de 10`).join("; ")}>
+      <svg aria-hidden="true" className="block h-16 w-full text-primary" viewBox="0 0 240 50" preserveAspectRatio="none">
+        <path d="M4 5H236M4 25H236M4 45H236" stroke="currentColor" strokeOpacity=".16" fill="none" vectorEffect="non-scaling-stroke"/>
+        <path d={path} stroke="currentColor" strokeWidth="2.5" strokeLinejoin="round" fill="none" vectorEffect="non-scaling-stroke"/>
+      </svg>
+      <div className="flex justify-between gap-2 text-[11px] font-semibold text-muted-foreground" aria-hidden="true"><span>{pointsText(low)} {unit}</span><span>{pointsText(high)} {unit}</span></div>
+    </div>}
+    {collapsePoints?<Fold quiet label="Editar puntos">{editor}</Fold>:editor}
     <p className="text-xs text-muted-foreground">{kind==="steps"?"Mantiene la nota hasta llegar al siguiente umbral.":"Calcula la nota entre dos puntos vecinos."} Fuera de los extremos, mantiene la nota del punto más cercano.</p>
   </div>;
 }
