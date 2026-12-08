@@ -32,3 +32,10 @@ export function moveSlider(rows:MixerRow[],id:string,next:number):MixerRow[] {
   const split=new Map(other.map((r,i)=>[r.id,shares[i]]));
   return rows.map(r=>r.id===id?{...r,units}:r.locked?r:{...r,units:split.get(r.id)!});
 }
+
+/** Parse an exact percentage typed with a decimal comma or point. */
+export function parseWeightUnits(text:string):number|null {
+  const match=/^(\d{1,3})(?:[,.](\d{0,2}))?$|^[,.](\d{1,2})$/.exec(text.trim());
+  if(!match)return null;
+  return Number(match[1]??0)*100+Number((match[2]??match[3]??"").padEnd(2,"0"));
+}

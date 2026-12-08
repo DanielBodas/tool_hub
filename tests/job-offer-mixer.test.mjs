@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {BUDGET,moveSlider,sliderBounds,startMix} from "../src/modules/job-offer-evaluator/groupWeightMixer.ts";
+import {BUDGET,moveSlider,parseWeightUnits,sliderBounds,startMix} from "../src/modules/job-offer-evaluator/groupWeightMixer.ts";
 const initial=()=>startMix([{id:"a",share:40,locked:true},{id:"b",share:30,locked:false},{id:"c",share:20,locked:false},{id:"d",share:10,locked:false}]);
 const values=rows=>rows.map(r=>r.units);
 
@@ -27,4 +27,14 @@ test("Equal thirds, tiny changes and all-zero legacy weights retain an exact bud
     assert.equal(rows[0].units,4000);
   }
   assert.deepEqual(startMix([]),[]);
+});
+
+test("Exact weights accept decimal commas or points without rounding the input",()=>{
+  assert.equal(parseWeightUnits("27,35"),2735);
+  assert.equal(parseWeightUnits("27.35"),2735);
+  assert.equal(parseWeightUnits(" 20 "),2000);
+  assert.equal(parseWeightUnits(",5"),50);
+  assert.equal(parseWeightUnits("0"),0);
+  for(const input of ["","27,351","-1","1e2","20%"]) assert.equal(parseWeightUnits(input),null);
+  assert.deepEqual(values(moveSlider(initial(),"b",parseWeightUnits("27,35"))),[4000,2735,2177,1088]);
 });
