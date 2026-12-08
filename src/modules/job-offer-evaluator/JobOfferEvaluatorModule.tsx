@@ -9,6 +9,7 @@ import {ALIGNMENT_ID,TRAINING_ID,isTrainingAccess} from "./developmentRubric";
 import {TEAM_CLIMATE,climateAnchors,climateObservation} from "./teamClimate";
 import { OfferDecisionGates } from "./DecisionComparisonCards";
 import { OfferComparison } from "./OfferComparison";
+import { PendingScore } from "./PendingScore";
 import { DecisionExampleBanner, DecisionProfileControls } from "./DecisionPreviewControls";
 import { createDecisionPreset, createDecisionDemoOffers } from "./decisionPreset";
 import { exampleKey, readDecisionExample, type DecisionWorkspace } from "./decisionPreview";
@@ -878,6 +879,9 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
                 </div>
               </div>
               <div className="px-3.5 pb-3"><TotalScoreBar result={result}/></div>
+              {result.missingRequired>0&&<div className="px-3.5 pb-2">
+                <PendingScore offers={[{id:offer.id,name:offer.title,result}]} concepts={concepts}/>
+              </div>}
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-stretch border-t border-border/70">
                 <button type="button" aria-haspopup="dialog" onClick={()=>setOfferDetailId(offer.id)} className="flex min-h-11 items-center gap-2 px-3.5 text-left text-xs font-bold text-primary hover:bg-muted/50">
                   Ver detalle <ChevronRight size={14} aria-hidden="true"/>

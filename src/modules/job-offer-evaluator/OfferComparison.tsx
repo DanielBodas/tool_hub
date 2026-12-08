@@ -6,6 +6,7 @@ import {ArrowLeftRight, BriefcaseBusiness, ChevronDown, ChevronRight, Gauge, Lis
 import {isMonetaryBonus} from "./bonusAmount";
 import {Editor, Fold, compactButton, primaryButton} from "./OfferLayout";
 import {Meter} from "./VisualControls";
+import {PendingScore} from "./PendingScore";
 import {DecisionBenefits, DecisionGateDetails, GatePill} from "./DecisionComparisonCards";
 import {baseScoreInterval,comparisonFuel,comparisonOneOffs,preventsConclusion} from "./decisionComparison";
 import {evaluateDecisionGates,type DecisionGates} from "./decisionGates";
@@ -160,6 +161,7 @@ export function OfferComparison({offers,results,groups,concepts,fuel,mealSaving,
           </div>
         </div>})}
       </div>
+      <PendingScore key={a.id+":"+b.id} offers={sides.map(({offer,result},i)=>({id:offer.id,name:shortName(i),result}))} concepts={concepts}/>
       <DecisionGateDetails results={gates} names={names}/>
       <p className="flex items-center gap-2 rounded-lg bg-primary/5 px-2.5 py-2 text-xs" aria-live="polite">
         <Gauge aria-hidden="true" size={15} className="shrink-0 text-primary"/>

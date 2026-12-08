@@ -320,7 +320,34 @@ try{
  assert.equal(savedOffer.personalScores.c_team_direct,8);assert.equal(savedValues.career_evidence_c_team_direct,8);assert.equal(savedOffer.personalScores.c_career_alignment,6);
  assert.equal(north.personalScores.c_team_direct,3);assert.equal(north.values.c_direct_reports_confirmed,false);
  assert.equal(north.officeDaysPerWeek,undefined);assert.equal(north.values.c_telework,undefined);
+ const pendingName='Datos pendientes de puntuar';
+ const pendingNorth=p.getByRole('article').filter({hasText:'Empresa Norte'}).getByRole('region',{name:pendingName});
+ const pendingSouth=p.getByRole('article').filter({hasText:'Empresa Sur'}).getByRole('region',{name:pendingName});
+ const vacation='Vacaciones laborables';
+ await pendingNorth.locator('summary').waitFor();
+ assert.equal(await pendingNorth.getByText(vacation,{exact:true}).isVisible(),false);
+ await pendingNorth.locator('summary').click();
+ await pendingNorth.getByText('Tiempo y conciliación',{exact:true}).waitFor();
+ await pendingNorth.getByText(vacation,{exact:true}).waitFor();
+ await pendingNorth.getByText('Buen rollo en el equipo',{exact:true}).waitFor();
+ assert.equal(await pendingNorth.getByText('Seguro médico que usaría',{exact:true}).count(),0);
+ if(await pendingSouth.count()){
+   await pendingSouth.locator('summary').click();
+   assert.equal(await pendingSouth.getByText(vacation,{exact:true}).count(),0);
+   assert.equal(await pendingSouth.getByText('Buen rollo en el equipo',{exact:true}).count(),0);
+ }
+ assert.equal(await p.getByRole('dialog').count(),0);
+ await checkOverflow();
  await nav('Comparar').click();await p.getByRole('region',{name:'Puestos comparados'}).getByRole('button',{name:'Cambiar Oferta Sur, Empresa Sur'}).waitFor();await checkOverflow();
+ const comparisonPending=p.getByRole('region',{name:pendingName});
+ await comparisonPending.locator('summary').click();
+ await comparisonPending.getByText('Empresa Norte',{exact:true}).waitFor();
+ assert.equal(await comparisonPending.getByText(vacation,{exact:true}).count(),1);
+ await comparisonPending.getByText(vacation,{exact:true}).waitFor();
+ assert.equal(await p.getByRole('dialog').count(),0);
+ await checkOverflow();
+ await comparisonPending.locator('summary').click();
+
  assert.doesNotMatch(await p.locator('meta[name=viewport]').getAttribute('content'), /user-scalable=no|maximum-scale=1/);
  await p.getByText('No cumple mínimos',{exact:true}).waitFor();
  const comparable=p.getByRole('region',{name:'Resumen de la comparativa'});
