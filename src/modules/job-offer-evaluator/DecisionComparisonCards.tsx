@@ -36,13 +36,13 @@ function GateCounts({checks}:{checks:GateResult["checks"]}){
   </span>;
 }
 
-function GateCheckList({checks}:{checks:GateResult["checks"]}){
+function GateCheckList({checks,compact=false}:{checks:GateResult["checks"];compact?:boolean}){
   return <ul className="space-y-1">
     {checks.map(({id,label,state,detail})=>{
       const {Icon,color}=gateStyle[state];
       const status=state==="passes"?"Cumple":state==="fails"?"No cumple":"Pendiente";
       return <li key={id} className={`rounded-lg border px-2.5 py-1.5 text-xs ${state==="fails"?"border-rose-500/25 bg-rose-500/5":state==="pending"?"border-amber-500/25 bg-amber-500/5":"border-border bg-card"}`}>
-        <div className="flex items-start justify-between gap-2">
+        <div className={compact?"flex flex-col items-start gap-1":"flex flex-wrap items-start justify-between gap-x-2 gap-y-1"}>
           <strong className="min-w-0 pt-0.5 [overflow-wrap:anywhere]">{label}</strong>
           <span className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-bold ${color}`}>
             <Icon size={12} aria-hidden="true"/>{status}
@@ -63,20 +63,12 @@ export function OfferDecisionGates({result}:{result:GateResult}){
   </section>;
 }
 
-export function DecisionGateDetails({results,names}:{results:readonly [GateResult,GateResult];names:[string,string]}){
-  const checks=results.flatMap(result=>result.checks);
-  return <section aria-label="Imprescindibles">
-    <Fold quiet label="Imprescindibles" icon={ShieldCheck} meta={<GateCounts checks={checks}/>}>
-      <div className="space-y-2">
-        {checks.length>0?<div className="grid gap-2 sm:grid-cols-2">
-          {results.map(({state,checks},i)=><div key={i} className="min-w-0 space-y-1 px-0.5">
-            <h4 className="text-xs font-bold [overflow-wrap:anywhere]">{names[i]}</h4>
-            {state==="reference"?<p className="text-xs text-muted-foreground">Es tu referencia: no se le aplican los mínimos.</p>:
-              checks.length?<GateCheckList checks={orderedChecks(checks)}/>:
-                <p className="text-xs text-muted-foreground">No hay requisitos configurados para este puesto.</p>}
-          </div>)}
-        </div>:<p className="text-xs text-muted-foreground">Son condiciones aparte de la nota. Si una no se cumple, una nota alta no la compensa.</p>}
-      </div>
+export function ComparedOfferGates({result,name}:{result:GateResult;name:string}){
+  return <section className="border-t border-border/70" aria-label={`Imprescindibles de ${name}`}>
+    <Fold bare quiet label="Imprescindibles">
+      {result.state==="reference"?<p className="text-xs text-muted-foreground">Tu puesto de referencia. No se le aplican los mínimos.</p>:
+        result.checks.length?<GateCheckList compact checks={orderedChecks(result.checks)}/>:
+          <p className="text-xs text-muted-foreground">No hay mínimos configurados para este puesto.</p>}
     </Fold>
   </section>;
 }

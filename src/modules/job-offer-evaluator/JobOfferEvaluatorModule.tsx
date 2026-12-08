@@ -9,7 +9,7 @@ import {ALIGNMENT_ID,TRAINING_ID,isTrainingAccess} from "./developmentRubric";
 import {TEAM_CLIMATE,climateAnchors,climateObservation} from "./teamClimate";
 import { OfferDecisionGates } from "./DecisionComparisonCards";
 import { OfferComparison } from "./OfferComparison";
-import { PendingScore } from "./PendingScore";
+import { pendingScoreText } from "./PendingScore";
 import { DecisionExampleBanner, DecisionProfileControls } from "./DecisionPreviewControls";
 import { createDecisionPreset, createDecisionDemoOffers } from "./decisionPreset";
 import { exampleKey, readDecisionExample, type DecisionWorkspace } from "./decisionPreview";
@@ -875,13 +875,10 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
                 </div>
                 <div className="max-w-[34%] shrink-0 text-right">
                   <ScoreLabel result={result}/>
-                  {!!result.missingRequired&&<p className="text-[11px] text-muted-foreground">Provisional</p>}
+                  {result.missingRequired>0&&<p className="mt-0.5 text-[11px] leading-tight text-amber-800 dark:text-amber-400">{pendingScoreText(result.missingRequired)}</p>}
                 </div>
               </div>
               <div className="px-3.5 pb-3"><TotalScoreBar result={result}/></div>
-              {result.missingRequired>0&&<div className="px-3.5 pb-2">
-                <PendingScore offers={[{id:offer.id,name:offer.title,result}]} concepts={concepts}/>
-              </div>}
               <div className="grid grid-cols-[minmax(0,1fr)_auto] items-stretch border-t border-border/70">
                 <button type="button" aria-haspopup="dialog" onClick={()=>setOfferDetailId(offer.id)} className="flex min-h-11 items-center gap-2 px-3.5 text-left text-xs font-bold text-primary hover:bg-muted/50">
                   Ver detalle <ChevronRight size={14} aria-hidden="true"/>

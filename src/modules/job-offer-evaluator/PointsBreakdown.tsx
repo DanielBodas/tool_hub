@@ -8,6 +8,7 @@ import { isMonetaryBonus } from "./bonusAmount";
 import {isMealBenefit,mealBenefit,mealTypes} from "./offerBenefits";
 import {careerLevelForOffer} from "./careerRubric";
 import {Meter} from "./VisualControls";
+import {isPendingScore,pendingScoreText} from "./PendingScore";
 import { Fold } from "./OfferLayout";
 
 export const pointsText=(n:number|null)=>n===null?"—":new Intl.NumberFormat("es-ES",{maximumFractionDigits:2}).format(n);
@@ -49,13 +50,16 @@ export function PointsBreakdown({result,offer,concepts,fuel,mealSaving,formatVal
   result:EvaluationResult;offer:JobOffer;concepts:Concept[];fuel:FuelSettings;mealSaving:number;formatValue:(c:Concept,v:number|boolean|undefined)=>string;formatCurrency:(v:number)=>string;
 }){
   return <div className="space-y-1.5">
-    {result.groupResults.filter(g=>g.criteria.length>0).map(g=><Fold nested key={g.groupId} name={`points-${offer.id}`} label={g.groupName}
+    {result.groupResults.filter(g=>g.criteria.length>0).map(g=>{
+      const pending=g.criteria.filter(isPendingScore).length;
+      return <Fold nested key={g.groupId} name={`points-${offer.id}`} label={g.groupName}
       meta={<span className="block min-w-14 space-y-0.5">
         <span className="block">{pointsText(g.basePoints)} / {pointsText(g.baseMax)} pt{g.extraPoints>0&&<span className="ml-1 text-emerald-700 dark:text-emerald-400">+{pointsText(g.extraPoints)}</span>}</span>
+        {pending>0&&<span className="block font-bold text-amber-800 dark:text-amber-400">{pendingScoreText(pending)}</span>}
         {g.baseMax>0&&<Meter value={g.basePoints} max={g.baseMax} height="h-1"/>}
       </span>}>
       <ul className="divide-y divide-border">
-        {g.criteria.map(item=>{
+        {[...g.criteria].sort((a,b)=>Number(isPendingScore(b))-Number(isPendingScore(a))).map(item=>{
           const c=concepts.find(x=>x.id===item.conceptId);if(!c)return null;
           const v=objectiveValue(c,offer,fuel,concepts,mealSaving);
           const personal=personalOpinion(c,offer);
@@ -63,11 +67,12 @@ export function PointsBreakdown({result,offer,concepts,fuel,mealSaving,formatVal
           const meal=isMealBenefit(c)?mealBenefit(offer,c,mealSaving):null;
           const km=c.id==="c_commute"?routeDistance(offer):null;
           const time=c.id==="c_commute"?routeMinutes(offer):null;
-          return <li key={c.id} className="py-2 space-y-1">
-            <div className="flex items-start justify-between gap-2">
+          const missing=isPendingScore(item);
+          return <li key={c.id} className={`space-y-1 py-2 ${missing?"bg-amber-500/5":""}`}>
+            <div className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
               <strong className="min-w-0 break-words">{c.name}</strong>
-              <span className="shrink-0 font-bold text-primary">
-                {item.maxPoints===0?"Sin peso":item.isExtra?`+${pointsText(item.points)} extra`:`${pointsText(item.points)} / ${pointsText(item.maxPoints)} pt`}
+              <span className={`shrink-0 font-bold ${missing?"rounded bg-amber-500/10 px-1.5 text-amber-800 dark:text-amber-400":"text-primary"}`}>
+                {missing?"Pendiente":item.maxPoints===0?"Sin peso":item.isExtra?`+${pointsText(item.points)} extra`:`${pointsText(item.points)} / ${pointsText(item.maxPoints)} pt`}
               </span>
             </div>
             {c.id==="c_commute"&&(km!==null||time!==null)&&<p className="text-xs text-muted-foreground">
@@ -82,13 +87,13 @@ export function PointsBreakdown({result,offer,concepts,fuel,mealSaving,formatVal
             </p>
             {isTrainingAccess(c)&&typeof offer.values[c.id]==="number"&&<p className="text-xs text-muted-foreground">Presupuesto: {formatCurrency(Number(offer.values[c.id]))}/año</p>}
             {isMonetaryBonus(c)&&typeof offer.annualBonusPercent==="number"&&<p className="text-xs text-muted-foreground">{pointsText(offer.annualBonusPercent)} % del bruto fijo</p>}
-            <p className="text-muted-foreground">{item.maxPoints===0?"No cuenta en la nota":item.score10===null
+            {!missing&&<p className="text-muted-foreground">{item.maxPoints===0?"No cuenta en la nota":item.score10===null
               ?item.isExtra?"Sin dato · no penaliza":"Pendiente"
-              :`Nota del concepto: ${pointsText(item.score10)}/10${item.isExtra?` · máximo +${pointsText(item.maxPoints)} pt`:""}`}</p>
+              :`Nota del concepto: ${pointsText(item.score10)}/10${item.isExtra?` · máximo +${pointsText(item.maxPoints)} pt`:""}`}</p>}
             {offer.conceptNotes?.[c.id]&&<p className="break-words text-muted-foreground">{offer.conceptNotes[c.id]}</p>}
           </li>;
         })}
       </ul>
-    </Fold>)}
+    </Fold>})}
   </div>;
 }
