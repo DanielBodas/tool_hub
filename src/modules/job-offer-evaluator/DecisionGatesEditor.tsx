@@ -50,22 +50,22 @@ export function DecisionGatesEditor({gates,concepts,onSave,onClose}:{
   const setValue=(id:string,value:string)=>{
     setValues(prev=>({...prev,[id]:value}));if(invalid===id)setInvalid(null);
   };
-  const numberField=(id:string,label:string,unit:string)=><label key={id} className="flex items-center justify-between gap-2 text-xs font-semibold">
+  const numberField=(id:string,label:string,unit:string)=><label key={id} className="grid min-w-0 gap-1 text-xs font-semibold">
     <span className="min-w-0 break-words">{label}</span>
-    <span className="flex shrink-0 items-center gap-1">
+    <span className="flex min-w-0 items-center gap-2 rounded-xl border border-border bg-background px-2.5 focus-within:ring-2 focus-within:ring-primary">
       <input id={formId+"-"+id} aria-label={label} aria-invalid={invalid===id||undefined} type="text" inputMode="decimal" autoComplete="off"
-        value={values[id]??""} placeholder="Sin límite" className="w-[5.5rem] rounded-lg border border-border bg-background px-1.5 text-right font-bold tabular-nums placeholder:text-xs focus-visible:outline-2 focus-visible:outline-primary"
+        value={values[id]??""} placeholder="Sin límite" className="block w-full min-w-0 flex-1 bg-transparent px-0 font-bold tabular-nums outline-none placeholder:text-xs"
         onChange={event=>setValue(id,event.target.value)}/>
-      <span className="text-[11px] text-muted-foreground" aria-hidden="true">{unit}</span>
+      {unit&&<span className="max-w-[45%] shrink-0 break-words text-right text-[11px] text-muted-foreground" aria-hidden="true">{unit}</span>}
     </span>
   </label>;
   return <Editor title="Imprescindibles" onClose={onClose} footer={<>
-    <button type="button" className={compactButton+" flex-1 sm:flex-none"} onClick={onClose}>Cancelar</button>
-    <button type="submit" form={formId} className={primaryButton+" flex-1 sm:flex-none"}>Guardar imprescindibles</button>
+    <button type="button" className={compactButton+" min-w-0 flex-1 basis-0 sm:flex-none"} onClick={onClose}>Cancelar</button>
+    <button type="submit" form={formId} aria-label="Guardar imprescindibles" className={primaryButton+" min-w-0 flex-1 basis-0 sm:flex-none"}>Guardar</button>
   </>}>
     <p className="flex items-start gap-2 rounded-xl border border-primary/20 bg-primary/5 p-2.5 text-xs">
       <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-primary" aria-hidden="true"/>
-      <span><strong>Son filtros, no puntos.</strong> Marca o desmarca conceptos en Configuración. No se aplican a tu puesto actual.</span>
+      <span><strong>No cambian la nota.</strong> Son límites para las ofertas nuevas. Para añadir otro, marca el concepto en Configuración.</span>
     </p>
     <form id={formId} className="space-y-2" onSubmit={event=>{event.preventDefault();submit();}}>
     {selected.length===0&&<p className="text-sm text-muted-foreground">No hay conceptos marcados como imprescindibles.</p>}
@@ -74,7 +74,7 @@ export function DecisionGatesEditor({gates,concepts,onSave,onClose}:{
       const limits=fixedFields.filter(field=>field.owner===id);
       return <section key={id} aria-label={concept.name} className="space-y-2 rounded-xl border border-border bg-muted/35 px-2.5 py-2">
         <h3 className="break-words text-sm font-bold">{concept.name}</h3>
-        {limits.length?limits.map(({id,label,unit})=>numberField(id,label,unit)):
+        {limits.length?<div className={`grid gap-2 ${limits.length>1?"min-[380px]:grid-cols-2":""}`}>{limits.map(({id,label,unit})=>numberField(id,label,unit))}</div>:
           id===TEAM_GATE?<p className="text-xs text-muted-foreground">Debe tener personas a cargo directo. La gestión transversal no lo cumple.</p>:
           gateIsBoolean(concept)?<label className="block space-y-1 text-xs font-semibold">Respuesta requerida
             <select className={inputStyle} value={values[id]??""} onChange={e=>setValue(id,e.target.value)}><option value="">Por definir</option><option value="1">Sí</option><option value="0">No</option></select>

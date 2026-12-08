@@ -1,6 +1,6 @@
 "use client";
 import {CircleCheck, CircleHelp, CircleX, Gift, ShieldCheck} from "lucide-react";
-import {Fold, compactButton} from "./OfferLayout";
+import {Fold} from "./OfferLayout";
 import type {evaluateDecisionGates} from "./decisionGates";
 import {equityBenefit,mealBenefit,MEAL_ID,mealTypes} from "./offerBenefits";
 import {comparisonBenefits} from "./decisionComparison";
@@ -63,7 +63,7 @@ export function OfferDecisionGates({result}:{result:GateResult}){
   </section>;
 }
 
-export function DecisionGateDetails({results,names,onEdit}:{results:readonly [GateResult,GateResult];names:[string,string];onEdit?:()=>void}){
+export function DecisionGateDetails({results,names}:{results:readonly [GateResult,GateResult];names:[string,string]}){
   const checks=results.flatMap(result=>result.checks);
   return <section aria-label="Imprescindibles">
     <Fold quiet label="Imprescindibles" icon={ShieldCheck} meta={<GateCounts checks={checks}/>}>
@@ -76,7 +76,6 @@ export function DecisionGateDetails({results,names,onEdit}:{results:readonly [Ga
                 <p className="text-xs text-muted-foreground">No hay requisitos configurados para este puesto.</p>}
           </div>)}
         </div>:<p className="text-xs text-muted-foreground">Son condiciones aparte de la nota. Si una no se cumple, una nota alta no la compensa.</p>}
-        {onEdit&&<button type="button" className={compactButton} onClick={onEdit}>Editar mínimos</button>}
       </div>
     </Fold>
   </section>;

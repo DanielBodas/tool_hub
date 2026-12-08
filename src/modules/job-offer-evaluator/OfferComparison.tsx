@@ -1,6 +1,6 @@
 "use client";
 import {useEffect,useRef,useState} from "react";
-import {ArrowLeftRight, BriefcaseBusiness, ChevronDown, ChevronRight, ChevronUp, Gauge, List, Wallet, CalendarDays, Route, Laptop, type LucideIcon} from "lucide-react";
+import {ArrowLeftRight, BriefcaseBusiness, ChevronDown, ChevronRight, Gauge, List, Wallet, CalendarDays, Route, Laptop, type LucideIcon} from "lucide-react";
 import {isMonetaryBonus} from "./bonusAmount";
 import {Editor, Fold, compactButton, primaryButton} from "./OfferLayout";
 import {Meter} from "./VisualControls";
@@ -52,15 +52,14 @@ function ComparisonRows({rows,names}:{rows:Row[];names:[string,string]}){
   </dl>;
 }
 
-export function OfferComparison({offers,results,groups,concepts,fuel,mealSaving,aId,bId,onA,onB,onSwap,formatValue,onAdd,decisionGates,onEditGates}:{
+export function OfferComparison({offers,results,groups,concepts,fuel,mealSaving,aId,bId,onA,onB,onSwap,formatValue,onAdd,decisionGates}:{
   offers:JobOffer[];results:EvaluationResult[];groups:ConceptGroup[];concepts:Concept[];fuel:FuelSettings;mealSaving:number;
   aId:string;bId:string;onA:(id:string)=>void;onB:(id:string)=>void;onSwap:()=>void;
   formatValue:(c:Concept,v:number|boolean|undefined)=>string;onAdd?:()=>void;
-  decisionGates:DecisionGates;onEditGates?:()=>void;
+  decisionGates:DecisionGates;
 }){
   const [view,setView]=useState<View>("summary");
   const [groupId,setGroupId]=useState("");
-  const [showMore,setShowMore]=useState(false);
   const [picker,setPicker]=useState<0|1|null>(null);
   const marker=useRef<HTMLSpanElement>(null);
   const [condensed,setCondensed]=useState(false);
@@ -99,10 +98,9 @@ export function OfferComparison({offers,results,groups,concepts,fuel,mealSaving,
   const selected=listedGroups.find(({group})=>group.id===groupId);
   const closeGroup=()=>setGroupId("");
   const eurosYear=withUnit("€/año");
-  const remoteFmt=withUnit("d/sem");
+  const remoteFmt=withUnit("d/semana");
   const hoursFmt=withUnit("h/año");
-  const pay:Row[]=[
-    {label:"Sueldo fijo bruto",a:dA.fixed,b:dB.fixed,format:money,delta:eurosYear,icon:Wallet,hint:"al año"},
+  const payDetails:Row[]=[
     {label:"Bonus objetivo",a:dA.bonus,b:dB.bonus,format:money,delta:eurosYear,hint:"no garantizado"},
     {label:"Combustible si vas en coche",a:gasA,b:gasB,format:eurosYear,delta:eurosYear,hint:"coste estimado"},
   ];
@@ -111,11 +109,11 @@ export function OfferComparison({offers,results,groups,concepts,fuel,mealSaving,
     ...(infoA.signOn!==null||infoB.signOn!==null?[{label:"Pago de incorporación",a:infoA.signOn,b:infoB.signOn,format:money,hint:"solo una vez"}]:[]),
     ...(infoA.training!==null||infoB.training!==null?[{label:"Presupuesto de formación",a:infoA.training,b:infoB.training,format:money,hint:"no es sueldo"}]:[]),
   ];
-  const weeklyFmt=withUnit("h/sem");
-  const daily:Row[]=[
-    {label:"Teletrabajo",a:dA.remote,b:dB.remote,format:remoteFmt,delta:remoteFmt,icon:Laptop},
-    {label:"Vacaciones",a:dA.vacation,b:dB.vacation,format:withUnit("días"),delta:withUnit("días"),icon:CalendarDays,hint:"al año"},
-    {label:"Trayecto semanal",a:dA.commuteHoursWeek,b:dB.commuteHoursWeek,format:weeklyFmt,delta:weeklyFmt,icon:Route},
+  const highlights:Row[]=[
+    {label:"Sueldo fijo bruto",a:dA.fixed,b:dB.fixed,format:eurosYear,icon:Wallet},
+    {label:"Teletrabajo",a:dA.remote,b:dB.remote,format:remoteFmt,icon:Laptop},
+    {label:"Trayecto semanal",a:dA.commuteHoursWeek,b:dB.commuteHoursWeek,format:withUnit("h/semana"),icon:Route,hint:"ida y vuelta"},
+    {label:"Vacaciones",a:dA.vacation,b:dB.vacation,format:withUnit("días/año"),icon:CalendarDays},
   ];
   const oneWay=(value:number|null)=>value===null?null:value/2;
   const dailyMore=[
@@ -138,7 +136,9 @@ export function OfferComparison({offers,results,groups,concepts,fuel,mealSaving,
           onClick={onSwap}><ArrowLeftRight aria-hidden="true" size={14}/> Intercambiar</button>
       </div>
       <div className="grid grid-cols-2 gap-2">
-        {sides.map(({offer,result},i)=><div key={i} className={`flex min-w-0 flex-col overflow-hidden rounded-xl border ${i?"border-primary/30 bg-primary/5":"border-border bg-muted/40"}`}>
+        {sides.map(({offer,result},i)=>{
+          const interval=baseScoreInterval(result);
+          return <div key={i} className={`flex min-w-0 flex-col overflow-hidden rounded-xl border ${i?"border-primary/30 bg-primary/5":"border-border bg-muted/40"}`}>
           <button type="button" aria-label={`Cambiar ${offer.title}, ${offer.company}`} aria-haspopup="dialog"
             onClick={()=>setPicker(i===0?0:1)} className="flex min-h-11 min-w-0 items-start justify-between gap-1 px-2 py-2 text-left hover:bg-muted">
             <span className="min-w-0">
@@ -149,24 +149,24 @@ export function OfferComparison({offers,results,groups,concepts,fuel,mealSaving,
           </button>
           <div className="mt-auto space-y-1 px-2 pb-2">
             <div className={`break-words leading-tight ${hasExtras?"min-h-12":""}`}>
-              {baseScoreInterval(result)?<ProvisionalInterval result={result}/>:<ScoreLabel result={result}/>}
+              {interval?<ProvisionalInterval result={result}/>:<ScoreLabel result={result}/>}
             </div>
-            <TotalScoreBar result={result}/>
-            <span className="block min-h-4 break-words text-[11px] leading-tight text-muted-foreground">{result?.missingRequired?`Provisional · ${result.missingRequired} sin dato`:" "}</span>
+            {!interval&&<TotalScoreBar result={result}/>}
+            {!!result?.missingRequired&&<p className="text-[11px] leading-tight text-muted-foreground">{result.missingRequired===1?"1 dato pendiente":`${result.missingRequired} datos pendientes`}</p>}
             <GatePill state={gates[i].state}/>
           </div>
-        </div>)}
+        </div>})}
       </div>
-      <DecisionGateDetails results={gates} names={names} onEdit={onEditGates}/>
+      <DecisionGateDetails results={gates} names={names}/>
       <p className="flex items-center gap-2 rounded-lg bg-primary/5 px-2.5 py-2 text-xs" aria-live="polite">
         <Gauge aria-hidden="true" size={15} className="shrink-0 text-primary"/>
-        {stop?(gateStates.includes("fails")?"Hay una oferta que no cumple tus mínimos. La nota no los compensa.":"Falta confirmar algún mínimo antes de sacar una conclusión."):!hasBase?"No hay conceptos con peso base. Puedes ajustar la plantilla en Configuración.":delta===null?"Comparación provisional: faltan datos.":delta===0?"Misma nota total con tus pesos.":<span className="min-w-0 break-words"><strong>{shortName(delta>0?1:0)} suma {pointsText(Math.abs(delta))} pt más</strong> con tus pesos{(rA?.extraPoints||rB?.extraPoints)?", incluidos los extras":""}.</span>}
+        {stop?(gateStates.includes("fails")?"La nota no compensa un imprescindible incumplido.":"Quedan imprescindibles por confirmar."):!hasBase?"No hay conceptos con peso base. Puedes ajustar la plantilla en Configuración.":delta===null?"Aún faltan datos para comparar las notas.":delta===0?"Misma nota total con tus pesos.":<span className="min-w-0 break-words"><strong>{shortName(delta>0?1:0)} suma {pointsText(Math.abs(delta))} pt más</strong> con tus pesos{(rA?.extraPoints||rB?.extraPoints)?", incluidos los extras":""}.</span>}
       </p>
     </section>
 
     <span ref={marker} className="block h-px" aria-hidden="true"/>
     <nav aria-label="Vistas de la comparativa" className="sticky top-[calc(2.25rem+env(safe-area-inset-top))] z-20 grid grid-cols-2 gap-1 rounded-xl border border-border bg-card p-1 shadow-2xs sm:top-[calc(5.625rem+env(safe-area-inset-top))] sm:rounded-full">
-      <button type="button" aria-pressed={view==="summary"} aria-controls="job-compare-summary" className={pill} onClick={()=>switchView("summary")}><Wallet size={15} aria-hidden="true"/> Resumen</button>
+      <button type="button" aria-pressed={view==="summary"} aria-controls="job-compare-summary" className={pill} onClick={()=>switchView("summary")}><Wallet size={15} aria-hidden="true"/> Condiciones</button>
       <button type="button" aria-pressed={view==="score"} aria-controls="job-compare-score" className={pill} onClick={()=>switchView("score")}><List size={15} aria-hidden="true"/> Puntuación</button>
       {condensed&&<div className="col-span-2 grid min-w-0 grid-cols-2 gap-1 border-t border-border/70 pt-1 sm:hidden" aria-label="Puestos seleccionados">
         {sides.map(({offer},i)=><button type="button" key={offer.id} onClick={()=>setPicker(i===0?0:1)}
@@ -180,21 +180,19 @@ export function OfferComparison({offers,results,groups,concepts,fuel,mealSaving,
 
     <section id="job-compare-summary" aria-label="Resumen de la comparativa" hidden={view!=="summary"} className="overflow-hidden rounded-xl border border-border bg-card">
       {view==="summary"&&<>
-        <div>
-          <h2 className="border-b border-border/70 bg-muted/40 px-3 py-2 text-sm font-black">Dinero y beneficios</h2>
-          <ComparisonRows rows={pay} names={names}/>
-          <p className="px-3 pb-2 text-[11px] text-muted-foreground">Importes brutos anuales, no sueldo neto. «—» significa que falta el dato. El coste no se resta del sueldo.</p>
+        <h2 className="border-b border-border/70 bg-muted/40 px-3 py-2 text-sm font-black">Lo principal</h2>
+        <ComparisonRows rows={highlights} names={names}/>
+        <div className="space-y-1.5 border-t border-border/70 p-2">
+          <Fold quiet label="Bonus y otros importes" icon={Wallet}>
+            <ComparisonRows rows={[...payDetails,...contextRows]} names={names}/>
+            <p className="px-3 pt-1 text-[11px] text-muted-foreground">Importes brutos. El bonus no está garantizado y la gasolina es un coste estimado.</p>
+          </Fold>
           <DecisionBenefits offers={[a,b]} concepts={concepts} money={eurosYear} oneTimeMoney={money} mealSaving={mealSaving}/>
-          {contextRows.length>0&&<Fold inset label="Pagos puntuales y presupuesto" meta="No son fijo"><ComparisonRows rows={contextRows} names={names}/></Fold>}
-          <h2 className="border-y border-border/70 bg-muted/40 px-3 py-2 text-sm font-black">Tiempo y conciliación</h2>
-          <ComparisonRows rows={showMore?[...daily,...dailyMore]:daily} names={names}/>
-          {showMore&&<p className="px-3 pb-2 text-[11px] text-muted-foreground">Combustible: {fuelSummary(fuel)}. Usamos 220 días laborables cuando no hay calendario informado.</p>}
+          <Fold quiet label="Ver jornada y trayecto al detalle" icon={Route}>
+            <ComparisonRows rows={dailyMore} names={names}/>
+            <p className="px-3 pt-1 text-[11px] text-muted-foreground">Usamos 220 días laborables cuando no hay calendario informado. Combustible: {fuelSummary(fuel)}.</p>
+          </Fold>
         </div>
-        <button type="button" aria-expanded={showMore} onClick={()=>{setShowMore(!showMore);}}
-          className="flex min-h-11 w-full items-center justify-center gap-1 border-t border-border/70 px-2 text-xs font-bold text-primary hover:bg-muted">
-          {showMore?"Ver menos datos":"Ver jornada y trayecto al detalle"}
-          {showMore?<ChevronUp aria-hidden="true" size={15}/>:<ChevronDown aria-hidden="true" size={15}/>}
-        </button>
       </>}
     </section>
 

@@ -34,12 +34,12 @@ const unitGroups:readonly {label:string;units:readonly Concept["unit"][]}[]=[
   {label:"Tiempo y distancia",units:["DAYS_YEAR","DAYS_WEEK","MINUTES_DAY","HOURS_WEEK","KM"]},
   {label:"Otras unidades",units:["SCORE_10","BOOLEAN","CUSTOM"]},
 ];
-const measuredSources:readonly {key:ObjectiveSource;title:string;description:string}[]=[
-  {key:"commute_week",title:"Tiempo semanal",description:"Horas a la semana"},
-  {key:"commute_time",title:"Tiempo diario",description:"Minutos por día presencial"},
-  {key:"commute_distance",title:"Distancia de ida",description:"Kilómetros"},
-  {key:"fuel",title:"Combustible",description:"Coste anual"},
-  {key:"value",title:"Dato de la oferta",description:"Lo escribo yo"},
+const measuredSources:readonly {key:ObjectiveSource;title:string;description:string;example:string}[]=[
+  {key:"commute_week",title:"Tiempo por semana",description:"Cuenta los días de oficina",example:"30 min de ida × 2 × 3 días de oficina = 3 h a la semana."},
+  {key:"commute_time",title:"Tiempo por día de oficina",description:"Suma la ida y la vuelta",example:"30 min de ida = 60 min de ida y vuelta por día presencial."},
+  {key:"commute_distance",title:"Distancia de ida",description:"Solo kilómetros de ida",example:"12 km de ida = 12 km para puntuar, aunque cambien los días de oficina."},
+  {key:"fuel",title:"Gasto en gasolina",description:"Estimación en € al año",example:"Se calcula con los kilómetros, los días de oficina y tus ajustes de combustible."},
+  {key:"value",title:"Dato de la oferta",description:"Lo escribo yo",example:"La nota usa el valor que escribas en cada oferta."},
 ];
 const percentages=(n:number)=>Math.max(0,Math.min(100,n));
 
@@ -74,8 +74,10 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
   const personalShare=percentages(concept.personalWeight??50);
   const rubric=careerLevels(concept);
   const scope=useId();
-  const routeOptions=<fieldset>
-    <legend className="mb-1.5 text-xs font-semibold">{builtInRoute?"Dato del trayecto que puntúa":"Origen del dato"}</legend>
+  const sourceGuide=measuredSources.find(entry=>entry.key===source);
+  const routeOptions=<fieldset className="min-w-0 space-y-1.5">
+    <legend className="mb-1.5 text-xs font-semibold">{builtInRoute?"¿Qué quieres valorar del trayecto?":"Origen del dato"}</legend>
+    {builtInRoute&&<p className="text-xs text-muted-foreground">{mode==="both"?"La medida elegida se usa para la parte de datos de la nota. Tu valoración personal va aparte.":"La nota se calcula con esta medida, a partir de la ruta guardada en cada oferta."}</p>}
     <div className="grid grid-cols-2 gap-1.5">
       {measuredSources.filter(({key})=>!builtInRoute||key!=="value").map(({key,title,description})=><label key={key} className={choiceStyle}>
         <input className="sr-only" type="radio" name={`${scope}-source`} checked={source===key} onChange={()=>
@@ -83,6 +85,9 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
         <span className="text-xs font-bold">{title}</span><span className="text-[11px] leading-tight text-muted-foreground">{description}</span>
       </label>)}
     </div>
+    {builtInRoute&&sourceGuide&&<p aria-live="polite" className="rounded-lg bg-primary/5 px-2.5 py-2 text-xs">
+      <strong>{sourceGuide.title}:</strong> {sourceGuide.example}
+    </p>}
   </fieldset>;
 
 
@@ -126,7 +131,7 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
         <input className={inputStyle} value={concept.customUnit??""} maxLength={24} placeholder="Ej. horas/mes" onChange={e=>update({customUnit:e.target.value})}/>
       </label>}
     </div>}
-    {mode!=="personal"&&linked&&<p className="text-xs text-muted-foreground">{source==="commute_week"?"Se calcula con el tiempo de ida y vuelta y los días presenciales. No hace falta introducirlo por separado.":"Se toma del trayecto de la oferta. Los kilómetros calculan el combustible; el tiempo no se convierte en euros."}</p>}
+    {mode!=="personal"&&linked&&!builtInRoute&&<p className="text-xs text-muted-foreground">{source==="commute_week"?"Se calcula con el tiempo de ida y vuelta y los días presenciales. No hace falta introducirlo por separado.":"Se toma del trayecto de la oferta. Los kilómetros calculan el combustible; el tiempo no se convierte en euros."}</p>}
     {mode!=="personal"&&!linked&&concept.unit!=="EUR_YEAR"&&concept.unit!=="EUR_MONTH"&&<Fold label="Equivalencia en euros" meta="Opcional" nested>
       <p className="mb-2 text-xs text-muted-foreground">Solo afecta al valor anual estimado, no a la puntuación.</p>
       <label className="block space-y-1">Valor económico anual por unidad (€)
@@ -164,6 +169,9 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
     </section>
     <section className={sectionStyle} aria-label="Cómo se convierte a una nota">
       <h3 className="font-bold">2. Cómo se convierte a una nota</h3>
+      {builtInRoute&&mode!=="personal"&&sourceGuide&&<p className="rounded-lg bg-primary/5 px-2.5 py-2 text-xs">
+        Esta regla usa <strong>{sourceGuide.title.toLocaleLowerCase("es")}</strong>. {sourceGuide.example}
+      </p>}
       {mode==="personal"?rubric?<Fold label="Ver opciones y notas" quiet>
         <dl className="divide-y divide-border/70">
           {rubric.map(({label,score})=><div key={score} className="flex items-center justify-between gap-2 px-1 py-1.5 text-xs">

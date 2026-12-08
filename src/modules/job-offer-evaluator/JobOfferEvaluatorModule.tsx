@@ -825,7 +825,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
       {sandbox&&<DecisionExampleBanner onExit={()=>{if(allowLeavingPreview())onExit();}}/>}
       {activeTab==="comparison"&&<OfferComparison offers={offers} results={evaluationResults}
         groups={groups} concepts={concepts} fuel={fuel} mealSaving={mealSaving} formatValue={formatValue}
-        decisionGates={gates} onEditGates={mutationsBlocked?undefined:()=>setShowDecisionGates(true)}
+        decisionGates={gates}
         aId={offerIdA} bId={offerIdB} onA={setOfferIdA} onB={setOfferIdB}
         onSwap={()=>{setOfferIdA(offerIdB);setOfferIdB(offerIdA);}}
         onAdd={mutationsBlocked?undefined:()=>handleOpenOfferModal()}/>}
@@ -1100,7 +1100,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
           const next=applyMarketCurve(concepts,points);
           if(next&&!mutationsBlocked){void saveData(offers,next,groups);setShowMarketBenchmark(false);}
         }}/>}
-      {showDecisionGates&&<DecisionGatesEditor gates={gates} concepts={concepts} onClose={()=>setShowDecisionGates(false)}
+      {activeTab==="settings"&&showDecisionGates&&<DecisionGatesEditor gates={gates} concepts={concepts} onClose={()=>setShowDecisionGates(false)}
         onSave={next=>{void saveData(offers,concepts,groups,fuel,next);setShowDecisionGates(false);}}/>}
       {showMealSettings&&<MealSettingsEditor saving={mealSaving} onClose={()=>setShowMealSettings(false)}
         onSave={next=>{void saveData(offers,concepts,groups,fuel,gates,next);setShowMealSettings(false);}}/>}

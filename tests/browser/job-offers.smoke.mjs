@@ -74,10 +74,15 @@ try{
  assert.equal(await compareWeekly.isVisible(),false);
  await compareFold.click();
  await compareWeekly.waitFor();
+ assert.equal(await compareEssentials.getByRole('button',{name:'Editar mínimos'}).count(),0);
  await compareFold.click();
  assert.equal(await compareWeekly.isVisible(),false);
+ const moneyFold=p.getByText('Bonus y otros importes',{exact:true});
+ assert.equal(await p.getByText(/^Bonus objetivo/).isVisible(),false);
+ await moneyFold.click();
  await p.getByText(/^Bonus objetivo/).waitFor();
  await p.getByText(/^Combustible si vas en coche/).waitFor();
+ await moneyFold.click();
  await p.getByText('Beneficios no salariales',{exact:true}).click();
  await p.getByText('Aportación a pensiones',{exact:true}).waitFor();
  await checkOverflow();
@@ -101,6 +106,8 @@ try{
  await nav('Configuración').click();
  await p.getByRole('button',{name:/^Imprescindibles/}).click();
  const savedRules=p.getByRole('dialog',{name:'Imprescindibles'});
+ await frame(savedRules);
+ await checkOverflow();
  await savedRules.getByRole('textbox',{name:'Tiempo máximo semanal'}).fill('3,5');
  const rulePost=post();await savedRules.getByRole('button',{name:'Guardar imprescindibles'}).click();assert.equal((await rulePost).status(),200);
  assert.deepEqual((await (await context.request.get(api)).json()).gates,{minFixedAnnual:65000,maxCommuteMinutesOneWay:45,maxCommuteHoursPerWeek:3.5,conceptRules:{c_salary_base:null,c_commute:null}});
@@ -273,7 +280,7 @@ try{
  await comparable.getByText('Beneficios no salariales',{exact:true}).click();
  await comparable.getByText(/1[.\s]?350 €.*aprovechables/).waitFor();
  await comparable.getByText(/1[.\s]?200 €.*aprovechables/).waitFor();
- await comparable.getByRole('button',{name:'Ver jornada y trayecto al detalle'}).click();
+ await comparable.getByText('Ver jornada y trayecto al detalle',{exact:true}).click();
  await comparable.getByText('Sueldo fijo por hora',{exact:false}).first().scrollIntoViewIfNeeded();
  const anchored=p.getByRole('navigation',{name:'Vistas de la comparativa'});
  const picker=desktop?p.getByRole('button',{name:'Cambiar Oferta Sur, Empresa Sur'}):anchored.getByRole('button',{name:/Elegir otro puesto en lugar de Oferta Sur/});
@@ -299,6 +306,14 @@ try{
  await roleDialog.getByRole('button',{name:'Cancelar',exact:true}).click();
  const flexibility=p.getByRole('region',{name:'Configuración de la plantilla'}).getByRole('button',{name:/^Tiempo y conciliación/});
  await flexibility.click();
+ await p.getByRole('button',{name:'Editar datos de Trayecto al trabajo',exact:true}).click();
+ const routeSettings=p.getByRole('dialog',{name:'Editar concepto'});
+ await routeSettings.getByText('¿Qué quieres valorar del trayecto?',{exact:true}).waitFor();
+ await routeSettings.getByText('Tiempo por semana',{exact:true}).click();
+ await routeSettings.getByText(/= 3 h a la semana/).waitFor();
+ await routeSettings.getByText('Tiempo por día de oficina',{exact:true}).click();
+ await routeSettings.getByText(/60 min de ida y vuelta/).waitFor();
+ await routeSettings.getByRole('button',{name:'Cancelar',exact:true}).click();
  await p.getByRole('button',{name:/^Editar datos de Teletrabajo/}).click();
  const teleworkData=p.getByRole('dialog',{name:'Editar concepto'});
  await teleworkData.getByRole('checkbox',{name:/Imprescindible para cambiar/}).check();
