@@ -6,14 +6,14 @@ import { authOptions } from "@/lib/auth";
 import { cookies } from "next/headers";
 import { loadAllToolEnvs } from "@/lib/env";
 import { isUserAllowedForTool } from "@/lib/toolAccess";
-import { DEFAULT_OFFERS, DEFAULT_CONCEPTS, DEFAULT_GROUPS, DEFAULT_FUEL_SETTINGS, isFuelSettings, normalizeOfferConcept, readFuelSettings, type FuelSettings } from "@/modules/job-offer-evaluator/initialData";
+import { DEFAULT_CONCEPTS, DEFAULT_GROUPS, DEFAULT_FUEL_SETTINGS, isFuelSettings, normalizeOfferConcept, readFuelSettings, type FuelSettings } from "@/modules/job-offer-evaluator/initialData";
 import type { Concept, ConceptGroup, JobOffer } from "@/modules/job-offer-evaluator/types";
 
 loadAllToolEnvs();
 const TOOL = "job-offer-evaluator";
 const ID = "comparison-workspace";
 type Workspace = {offers:JobOffer[]; concepts:Concept[]; groups:ConceptGroup[];fuel:FuelSettings};
-const defaults: Workspace = {offers:DEFAULT_OFFERS, concepts:DEFAULT_CONCEPTS, groups:DEFAULT_GROUPS,fuel:DEFAULT_FUEL_SETTINGS};
+const defaults: Workspace = {offers:[],concepts:DEFAULT_CONCEPTS, groups:DEFAULT_GROUPS,fuel:DEFAULT_FUEL_SETTINGS};
 type Snapshot = Workspace & {_id:string; revision:string};
 async function canAccess() {
   const session=await getServerSession(authOptions);
@@ -36,14 +36,25 @@ function validItems(value:unknown,limit:number):value is Record<string,unknown>[
     ids.add(item.id);return true;
   });
 }
-function object(v:unknown){return !!v&&typeof v==="object"&&!Array.isArray(v);}
+function object(v:unknown):v is Record<string,unknown>{return !!v&&typeof v==="object"&&!Array.isArray(v);}
+const number=(v:unknown,min=-Infinity,max=Infinity)=>typeof v==="number"&&Number.isFinite(v)&&v>=min&&v<=max;
+const optional=(v:unknown,valid:(v:unknown)=>boolean)=>v===undefined||valid(v);
+const text=(v:unknown)=>typeof v==="string";
+function records(v:unknown,valid:(v:unknown)=>boolean){
+  return object(v)&&Object.values(v).every(valid);
+}
 function validWorkspace(data:Record<string,unknown>){
   if(!validItems(data.groups,150)||!validItems(data.concepts,500)||!validItems(data.offers,500))return false;
   const groups=new Set(data.groups.map(g=>g.id));
-  return data.groups.every(g=>typeof g.name==="string"&&typeof g.color==="string")&&
-    data.concepts.every(c=>groups.has(c.groupId)&&typeof c.name==="string"&&Number.isFinite(c.weight))&&
-    data.offers.every(o=>typeof o.title==="string"&&typeof o.company==="string"&&object(o.values)&&
-      (o.commuteMinutesRoundTrip===undefined||(typeof o.commuteMinutesRoundTrip==="number"&&Number.isFinite(o.commuteMinutesRoundTrip)&&o.commuteMinutesRoundTrip>=0&&o.commuteMinutesRoundTrip<=1440)));
+  return data.groups.every(g=>text(g.name)&&text(g.color)&&optional(g.weight,v=>number(v,0)))&&
+    data.concepts.every(c=>groups.has(c.groupId)&&text(c.name)&&number(c.weight,0)&&
+      optional(c.scoreZero,number)&&optional(c.scoreTen,number)&&optional(c.bonusPoints,v=>number(v,0,20))&&
+      optional(c.personalWeight,v=>number(v,0,100))&&optional(c.monetaryEquivalencePerUnit,number))&&
+    data.offers.every(o=>text(o.title)&&text(o.company)&&records(o.values,v=>typeof v==="boolean"||number(v))&&
+      optional(o.personalScores,v=>records(v,n=>number(n,0,10)))&&optional(o.conceptNotes,v=>records(v,text))&&
+      optional(o.commuteKmOneWay,v=>number(v,0))&&optional(o.commuteMinutesRoundTrip,v=>number(v,0,1440))&&
+      optional(o.officeDaysPerWeek,v=>number(v,0,5))&&optional(o.annualWorkDays,v=>number(v,1,366))&&
+      optional(o.annualWorkHours,v=>number(v,0,8760)));
 }
 export async function GET(){
   if(!await canAccess())return reply({error:"Unauthorized"},401);
@@ -62,7 +73,7 @@ export async function GET(){
       : reply({...defaults,revision:null});
   }catch(error){
     console.error("GET job-offer workspace:",error);
-    return reply({...defaults,isFallback:true,revision:null});
+    return reply({error:"No se pudieron cargar las ofertas"},503);
   }
 }
 export async function POST(request:Request){

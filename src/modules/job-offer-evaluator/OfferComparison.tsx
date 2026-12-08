@@ -3,7 +3,7 @@ import {useState} from "react";
 import {ArrowLeftRight, BriefcaseBusiness, ChevronDown, ChevronRight, ChevronUp, Gauge, List, Wallet} from "lucide-react";
 import {Editor, compactButton, primaryButton} from "./OfferLayout";
 import {ScoreLabel, pointsText} from "./PointsBreakdown";
-import {annualFuelCost, conceptSource, objectiveValue, fuelSummary, calculateConceptMonetaryValue, type FuelSettings} from "./initialData";
+import {annualFuelCost, conceptSource, objectiveValue, fuelSummary, calculateConceptMonetaryValue, templateWeights, type FuelSettings} from "./initialData";
 import {getDecisionMetrics} from "./decisionMetrics";
 import type {Concept,ConceptGroup,ConceptGroupResult,EvaluationResult,JobOffer} from "./types";
 
@@ -43,7 +43,7 @@ function ComparisonRows({rows,names}:{rows:Row[];names:[string,string]}){
 export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA,onB,onSwap,formatValue,onAdd}:{
   offers:JobOffer[];results:EvaluationResult[];groups:ConceptGroup[];concepts:Concept[];fuel:FuelSettings;
   aId:string;bId:string;onA:(id:string)=>void;onB:(id:string)=>void;onSwap:()=>void;
-  formatValue:(c:Concept,v:number|boolean|undefined)=>string;onAdd:()=>void;
+  formatValue:(c:Concept,v:number|boolean|undefined)=>string;onAdd?:()=>void;
 }){
   const [view,setView]=useState<View>("summary");
   const [groupId,setGroupId]=useState("");
@@ -54,12 +54,13 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
   if(!a||!b)return <section className="space-y-2 rounded-xl border border-border bg-card p-4">
     <h2 className="flex items-center gap-2 font-black"><BriefcaseBusiness aria-hidden="true" size={18}/> Compara dos ofertas</h2>
     <p className="text-sm text-muted-foreground">{a?"Añade otro puesto para ver qué cambia respecto a «"+a.title+"».":"Añade tu puesto actual y otra oferta para compararlos."}</p>
-    <button type="button" className={primaryButton} onClick={onAdd}>+ Oferta</button>
+    {onAdd&&<button type="button" className={primaryButton} onClick={onAdd}>+ Oferta</button>}
   </section>;
   const sides:[Side,Side]=[{offer:a,result:results.find(r=>r.offerId===a.id)},{offer:b,result:results.find(r=>r.offerId===b.id)}];
   const [rA,rB]=sides.map(s=>s.result);
-  const [dA,dB]=[a,b].map(getDecisionMetrics);
+  const [dA,dB]=[a,b].map(o=>getDecisionMetrics(o,concepts));
   const [gasA,gasB]=[a,b].map(o=>annualFuelCost(o,fuel)??null);
+  const hasBase=templateWeights(concepts,groups).some(g=>g.baseMax>0);
   const delta=(complete(rA)&&complete(rB))?Number(((rB?.finalScore??0)-(rA?.finalScore??0)).toFixed(1)):null;
   const names:[string,string]=[a.title,b.title];
   const shortName=(i:number)=>a.company&&b.company&&a.company!==b.company?sides[i].offer.company:sides[i].offer.title;
@@ -83,7 +84,7 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
     {label:"Horas de trabajo al año",a:dA.annualHours,b:dB.annualHours,format:hoursFmt,delta:hoursFmt},
     {label:"Días trabajados al año",a:dA.annualDays,b:dB.annualDays,format:withUnit("días"),delta:withUnit("días")},
     {label:"Sueldo fijo por hora",a:dA.fixedPerHour,b:dB.fixedPerHour,format:withUnit("€/h"),delta:withUnit("€/h")},
-    {label:"Combustible",a:gasA,b:gasB,format:eurosYear,delta:eurosYear, hint:"gasto anual"},
+    {label:"Combustible",a:gasA,b:gasB,format:eurosYear,delta:eurosYear, hint:"gasto anual estimado"},
     {label:"Valor económico estimado",a:rA?.totalMonetaryValue??null,b:rB?.totalMonetaryValue??null,format:eurosYear,delta:eurosYear,hint:"con los datos disponibles"},
   ];
   const switchView=(next:View)=>{
@@ -102,7 +103,7 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
           <button type="button" aria-label={`Cambiar ${offer.title}, ${offer.company}`} aria-haspopup="dialog"
             onClick={()=>setPicker(i===0?0:1)} className="flex min-h-11 min-w-0 items-start justify-between gap-1 px-2 py-2 text-left hover:bg-muted">
             <span className="min-w-0">
-              <span className="block line-clamp-2 break-words text-sm font-black leading-tight">{offer.title}</span>
+              <span className="line-clamp-2 break-words text-sm font-black leading-tight">{offer.title}</span>
               <span className="mt-0.5 block truncate text-xs text-muted-foreground">{offer.company}</span>
             </span>
             <ChevronDown aria-hidden="true" size={14} className="mt-0.5 shrink-0 text-muted-foreground"/>
@@ -116,7 +117,7 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
       </div>
       <p className="flex items-center gap-2 rounded-lg bg-muted/50 px-2 py-1.5 text-xs" aria-live="polite">
         <Gauge aria-hidden="true" size={15} className="shrink-0 text-primary"/>
-        {delta===null?"La diferencia de nota se muestra cuando ambas estén completas.":delta===0?"Misma nota total con tus pesos.":<span className="min-w-0 break-words"><strong>{shortName(delta>0?1:0)} suma {pointsText(Math.abs(delta))} pt más</strong> con tus pesos{(rA?.extraPoints||rB?.extraPoints)?", incluidos los extras":""}.</span>}
+        {!hasBase?"No hay conceptos con peso base. Puedes ajustar la plantilla en Configuración.":delta===null?"La diferencia de nota se muestra cuando ambas estén completas.":delta===0?"Misma nota total con tus pesos.":<span className="min-w-0 break-words"><strong>{shortName(delta>0?1:0)} suma {pointsText(Math.abs(delta))} pt más</strong> con tus pesos{(rA?.extraPoints||rB?.extraPoints)?", incluidos los extras":""}.</span>}
       </p>
     </section>
 
@@ -129,7 +130,7 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
       {view==="summary"&&<>
         <ComparisonRows rows={showMore?[...overview,...more]:overview} names={names}/>
         {showMore&&(dA.commuteUsesDefaultDays||dB.commuteUsesDefaultDays)&&<p className="px-2.5 py-1 text-[11px] text-muted-foreground">* Trayecto estimado sobre 220 días laborables si falta el calendario.</p>}
-        {showMore&&<p className="px-2.5 py-1 text-[11px] text-muted-foreground">Combustible: {fuelSummary(fuel)}. El valor estimado incluye beneficios valorados y descuenta ese gasto.</p>}
+        {showMore&&<p className="px-2.5 py-1 text-[11px] text-muted-foreground">Combustible: {fuelSummary(fuel)}. El valor estimado no es el sueldo neto: incluye los beneficios valorados y solo descuenta combustible si se conoce.</p>}
         <button type="button" aria-expanded={showMore} onClick={()=>{setShowMore(!showMore);if(showMore)window.scrollTo({top:0,behavior:"instant"});}}
           className="flex min-h-11 w-full items-center justify-center gap-1 border-t border-border/70 px-2 text-xs font-bold text-primary hover:bg-muted">
           {showMore?"Ver menos datos":"Ver también jornada y costes"}
@@ -243,7 +244,7 @@ function GroupBreakdown({group,items,sides,fuel,formatValue}:{
     </div>
     <div className="divide-y divide-border/70">
       {items.map(c=><article key={c.id} className="space-y-1.5 px-2.5 py-2">
-        <h4 className="flex flex-wrap items-center gap-1.5 break-words text-sm font-bold">{c.name}{c.optional&&<span className="rounded bg-muted px-1 text-[10px] text-muted-foreground">Extra</span>}</h4>
+        <h4 className="flex flex-wrap items-center gap-1.5 text-sm font-bold"><span className="min-w-0 max-w-full [overflow-wrap:anywhere]">{c.name}</span>{c.optional&&<span className="rounded bg-muted px-1 text-[10px] text-muted-foreground">Extra</span>}</h4>
         {c.description&&<p className="break-words text-xs text-muted-foreground">{c.description}</p>}
         <div className="grid grid-cols-2 gap-2">
           {sides.map(({offer},i)=>{

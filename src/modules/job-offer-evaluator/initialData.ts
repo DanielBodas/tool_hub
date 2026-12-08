@@ -76,6 +76,7 @@ export const DEFAULT_CONCEPTS: Concept[] = [
   },
   {
     id: "c_bonus_annual",
+    optional: true,
     groupId: "g_direct",
     name: "Bonus / Variable Estimado",
     description: "Compensación variable anual esperada por objetivos",
@@ -86,6 +87,7 @@ export const DEFAULT_CONCEPTS: Concept[] = [
   },
   {
     id: "c_meal_vouchers",
+    optional: true,
     groupId: "g_direct",
     name: "Subvención Comedor / Cheque Gourmet",
     description: "Importe mensual equivalente en tickets restaurante / tarjeta comedor",
@@ -101,8 +103,7 @@ export const DEFAULT_CONCEPTS: Concept[] = [
     name: "Días de Teletrabajo / Semana",
     description: "Días semanales trabajando desde casa",
     unit: "DAYS_WEEK",
-    type: "monetary_calculated",
-    monetaryEquivalencePerUnit: 900, // ~900€ anuales ahorrados por día semanal en transporte y tiempo
+    type: "weighted_score",
     weight: 9,
     isPositive: true,
   },
@@ -130,6 +131,7 @@ export const DEFAULT_CONCEPTS: Concept[] = [
   },
   {
     id: "c_health",
+    optional: true,
     groupId: "g_benefits",
     name: "Seguro Médico Privado",
     description: "Cobertura médica privada financiada por la empresa",
@@ -141,6 +143,7 @@ export const DEFAULT_CONCEPTS: Concept[] = [
   },
   {
     id: "c_pension",
+    optional: true,
     groupId: "g_benefits",
     name: "Plan de Pensiones (Aportación Empresa)",
     description: "Aportación directa anual de la empresa al plan de empleo",
@@ -151,6 +154,7 @@ export const DEFAULT_CONCEPTS: Concept[] = [
   },
   {
     id: "c_training",
+    optional: true,
     groupId: "g_benefits",
     name: "Presupuesto de Formación",
     description: "Fondo anual disponible para cursos, conferencias y certificaciones",
@@ -181,90 +185,13 @@ export const DEFAULT_CONCEPTS: Concept[] = [
   },
 ];
 
-export const DEFAULT_OFFERS: JobOffer[] = [
-  {
-    id: "puesto_actual",
-    title: "Senior Developer",
-    company: "Empresa Actual S.L.",
-    location: "Madrid",
-    workModality: "hibrido",
-    officeDaysPerWeek: 3,
-    isCurrent: true,
-    status: "current",
-    notes: "Mi posición actual. Conozco el equipo y los procesos.",
-    commuteKmOneWay: 25,
-    values: {
-      c_salary_base: 45000,
-      c_bonus_annual: 3000,
-      c_meal_vouchers: 0,
-      c_telework: 2,
-      c_vacation: 23,
-      c_commute: 50,
-      c_health: false,
-      c_pension: 0,
-      c_training: 500,
-      c_growth: 6,
-      c_environment: 7,
-    },
-  },
-  {
-    id: "oferta_tech_corp",
-    title: "Lead Software Engineer",
-    company: "Global Tech Solutions",
-    location: "Madrid",
-    workModality: "remoto",
-    officeDaysPerWeek: 0,
-    isCurrent: false,
-    status: "received",
-    notes: "Oferta formal recibida. 100% en remoto, excelente paquete de beneficios.",
-    commuteKmOneWay: 0,
-    values: {
-      c_salary_base: 58000,
-      c_bonus_annual: 6000,
-      c_meal_vouchers: 220,
-      c_telework: 5,
-      c_vacation: 26,
-      c_commute: 0,
-      c_health: true,
-      c_pension: 1500,
-      c_training: 2000,
-      c_growth: 8,
-      c_environment: 8,
-    },
-  },
-  {
-    id: "oferta_fintech",
-    title: "Senior Systems Architect",
-    company: "Fintech Innovators",
-    location: "Madrid",
-    workModality: "hibrido",
-    officeDaysPerWeek: 3,
-    isCurrent: false,
-    status: "negotiating",
-    notes: "Segunda ronda finalizada. Salario base más alto, requiere presencia física.",
-    commuteKmOneWay: 18,
-    values: {
-      c_salary_base: 64000,
-      c_bonus_annual: 8000,
-      c_meal_vouchers: 180,
-      c_telework: 2,
-      c_vacation: 24,
-      c_commute: 35,
-      c_health: true,
-      c_pension: 2000,
-      c_training: 1000,
-      c_growth: 9,
-      c_environment: 6,
-    },
-  },
-];
-
 const oldCommuteName=/^desplazamiento diario\s*\(minutos\)$/i;
 const oldCommuteHelp=/^minutos de ida y vuelta al lugar de trabajo por d[íi]a presencial[.]?$/i;
 const matchesOldCommute=(name:unknown)=>typeof name==="string"&&oldCommuteName.test(name.trim());
 const validUnits=new Set<UnitType>(["EUR_YEAR","EUR_MONTH","DAYS_YEAR","DAYS_WEEK","SCORE_10","BOOLEAN","CUSTOM","MINUTES_DAY","KM"]);
 
 export function conceptSource(c:Concept):ObjectiveSource {
+  if(c.id==="c_telework")return "value";
   const source=c.objectiveSource;
   if(source==="fuel"||source==="commute_time"||source==="commute_distance")return source;
   return c.id==="c_commute"||matchesOldCommute(c.name)?"commute_time":"value";
@@ -276,14 +203,17 @@ export function normalizeOfferConcept(concept:Concept):Concept {
   const source=conceptSource(concept);
   const alias=source==="fuel"?"Coste de combustible":source==="commute_distance"?"Distancia de ida":"Tiempo de trayecto";
   const description=typeof concept.description==="string"?concept.description:"";
+  const telework=concept.id==="c_telework";
+  const oldTeleworkEstimate=telework&&concept.monetaryEquivalencePerUnit===900;
   return {
     ...concept,
     name:matchesOldCommute(concept.name)?alias:concept.name||"Concepto sin nombre",
     description:source!=="value"&&oldCommuteHelp.test(description.trim())?"":description,
     objectiveSource:source,
     scoreMode:concept.scoreMode==="personal"||concept.scoreMode==="both"?concept.scoreMode:"objective",
-    unit:source!=="value"?routeSourceUnit[source]:validUnits.has(concept.unit)?concept.unit:"CUSTOM",
-    type:source!=="value"?"weighted_score":concept.type,
+    unit:telework?"DAYS_WEEK":source!=="value"?routeSourceUnit[source]:validUnits.has(concept.unit)?concept.unit:"CUSTOM",
+    type:source!=="value"||oldTeleworkEstimate?"weighted_score":concept.type,
+    monetaryEquivalencePerUnit:oldTeleworkEstimate?undefined:concept.monetaryEquivalencePerUnit,
     customUnit:typeof concept.customUnit==="string"?concept.customUnit.trim()||undefined:undefined,
   };
 }
@@ -298,7 +228,9 @@ export function offerInputOwners(orderedConcepts:Concept[]){
 
 export function annualFuelCost(offer: JobOffer,fuel:FuelSettings=DEFAULT_FUEL_SETTINGS): number | undefined {
 
-  const presencialDaysPerWeek=5-(remoteDaysPerWeek(offer)??0);
+  const remote=remoteDaysPerWeek(offer);
+  if(remote===null)return undefined;
+  const presencialDaysPerWeek=5-remote;
   if (presencialDaysPerWeek <= 0) return 0;
   const kmOneWay=routeDistance(offer);
   if(kmOneWay===null)return undefined;
@@ -322,6 +254,7 @@ export function calculateConceptMonetaryValue(
   rawValue: number | boolean | undefined
 ): number {
   if (rawValue === undefined || rawValue === null) return 0;
+  if(concept.id==="c_telework"&&concept.monetaryEquivalencePerUnit===900)return 0;
 
   if (concept.type === "monetary_direct") {
     return typeof rawValue === "number" ? rawValue * (concept.unit === "EUR_MONTH" ? 12 : 1) : 0;
@@ -345,7 +278,8 @@ export function scoreScale(concept: Concept): [number, number] {
   const scale: [number, number] = source==="fuel" ? [3000,0]
     : source==="commute_time" ? [concept.id==="c_commute"?90:120,0]
     : source==="commute_distance" ? [60,0]
-    : concept.id === "c_salary_base" ? [40000, 85000]
+    : concept.id === "c_salary_base" && concept.unit==="EUR_YEAR" ? [40000, 85000]
+    : concept.id === "c_salary_base" && concept.unit==="EUR_MONTH" ? [40000/12, 85000/12]
     : concept.unit === "EUR_MONTH" ? [0, 300]
     : concept.unit === "EUR_YEAR" ? [0, 10000]
     : concept.unit === "DAYS_YEAR" ? [20, 30]
@@ -374,7 +308,7 @@ export function conceptScore(concept: Concept, offer: JobOffer,fuel:FuelSettings
   const raw = objectiveValue(concept, offer,fuel);
   const x = typeof raw === "boolean" ? Number(raw) : raw;
   const [zero, ten] = scoreScale(concept);
-  const objective = typeof x === "number" && Number.isFinite(x) && zero !== ten
+  const objective = typeof x === "number" && Number.isFinite(x) && Number.isFinite(zero) && Number.isFinite(ten) && zero !== ten
     ? Math.max(0, Math.min(10, (x-zero)/(ten-zero)*10)) : null;
   if (mode === "objective") return objective;
   const weight = Math.max(0, Math.min(100, concept.personalWeight ?? 50)) / 100;
@@ -435,11 +369,5 @@ export function evaluateJobOffers(offers: JobOffer[], concepts: Concept[], group
       totalMonetaryValue:money,compositeScore,extraPoints,finalScore:compositeScore===null?null:roundPoints(compositeScore+extraPoints),
       missingOptional,missingRequired,groupResults};
   });
-  const sorted=[...raw].sort((a,b)=>Number(a.finalScore===null||a.missingRequired>0)-Number(b.finalScore===null||b.missingRequired>0)||(b.finalScore??-1)-(a.finalScore??-1));
-  let last:number|null=null,rank=0;
-  return sorted.map((o,i)=>{
-    const eligible=o.finalScore!==null&&!o.missingRequired;
-    if(eligible&&(rank===0||o.finalScore!==last)){last=o.finalScore;rank=i+1;}
-    return {...o,rank:eligible?rank:null};
-  });
+  return [...raw].sort((a,b)=>Number(a.finalScore===null||a.missingRequired>0)-Number(b.finalScore===null||b.missingRequired>0)||(b.finalScore??-1)-(a.finalScore??-1));
 }

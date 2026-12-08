@@ -38,3 +38,15 @@ test("A longer commute cannot improve the default commute score", () => {
   assert.equal(conceptScore(commute,{...offer,commuteMinutesRoundTrip:45}), 5);
   assert.equal(conceptScore(commute,{...offer,commuteMinutesRoundTrip:120}), 0);
 });
+
+test("Only active compatible salary criteria appear in the summary, with monthly pay annualized", () => {
+  const pay = DEFAULT_CONCEPTS.find(c => c.id === "c_salary_base");
+  const monthly = {...offer, values:{...offer.values,c_salary_base:4500}};
+  const d = getDecisionMetrics(monthly,[{...pay,unit:"EUR_MONTH"}]);
+  assert.equal(d.fixed,54000);
+  assert.equal(d.fixedPerHour,30);
+  assert.equal(d.bonus,null);
+  assert.equal(getDecisionMetrics(offer,[]).fixed,null);
+  assert.equal(getDecisionMetrics(offer,[{...pay,unit:"DAYS_YEAR"}]).fixed,null);
+  assert.equal(getDecisionMetrics(offer,[{...pay,scoreMode:"personal"}]).fixed,null);
+});

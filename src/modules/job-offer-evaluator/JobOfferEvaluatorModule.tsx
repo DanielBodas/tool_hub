@@ -22,7 +22,6 @@ import {
 import {
   DEFAULT_GROUPS,
   DEFAULT_CONCEPTS,
-  DEFAULT_OFFERS,
   DEFAULT_FUEL_SETTINGS,
   readFuelSettings,
   fuelSummary,
@@ -43,7 +42,7 @@ type ActiveTab = "comparison" | "offers_crud" | "settings";
 export function JobOfferEvaluatorModule() {
   const [groups, setGroups] = useState<ConceptGroup[]>(DEFAULT_GROUPS);
   const [concepts, setConcepts] = useState<Concept[]>(DEFAULT_CONCEPTS);
-  const [offers, setOffers] = useState<JobOffer[]>(DEFAULT_OFFERS);
+  const [offers, setOffers] = useState<JobOffer[]>([]);
   const [fuel,setFuel]=useState<FuelSettings>(DEFAULT_FUEL_SETTINGS);
   const [showFuelSettings,setShowFuelSettings]=useState(false);
 
@@ -106,7 +105,12 @@ export function JobOfferEvaluatorModule() {
     window.scrollTo({top:0,behavior:"instant"});
   };
   const revision = useRef<string|null>(null);
-  const pendingWrite = useRef(Promise.resolve());
+  const writing = useRef(false);
+  const [isSaving,setIsSaving]=useState(false);
+  const [loadBlocked,setLoadBlocked]=useState(false);
+  const [loadAttempt,reloadWorkspace]=useState(0);
+  const [hasBackup,setHasBackup]=useState(false);
+  const unsynced=useRef<string|null>(null);
   const localKey = "toolhub_job_offer_draft";
   const [canRetry, setCanRetry] = useState(false);
   const [conflict, setConflict] = useState(false);
@@ -117,57 +121,89 @@ export function JobOfferEvaluatorModule() {
       try {
         const candidate=JSON.parse(localStorage.getItem(localKey)??"null");
         if(candidate&&Array.isArray(candidate.offers)&&Array.isArray(candidate.groups)&&Array.isArray(candidate.concepts)&&
+          candidate.offers.every((o:JobOffer|null)=>o&&typeof o.id==="string"&&typeof o.title==="string"&&typeof o.company==="string"&&o.values&&typeof o.values==="object")&&
+          candidate.groups.every((g:ConceptGroup|null)=>g&&typeof g.id==="string"&&typeof g.name==="string")&&
           candidate.concepts.every((c:Concept|null)=>c&&typeof c.id==="string")&&
           (candidate.revision===null||typeof candidate.revision==="string"))draft=candidate;
       } catch {}
+      const applyWorkspace=(data:NonNullable<typeof draft>)=>{
+        setOffers(data.offers);setConcepts(data.concepts.map(normalizeOfferConcept));setGroups(data.groups);setFuel(readFuelSettings(data.fuel));
+      };
       try {
-        const res=await fetch("/api/job-offer-evaluator",{cache:"no-store"});
+        const res=await fetch("/api/job-offer-evaluator",{cache:"no-store",signal:AbortSignal.timeout(12000)});
         if(!res.ok) throw Error("Workspace unavailable");
         const data=await res.json();
         if(disposed)return;
-        if(!data.isFallback)revision.current=data.revision;
-        if(draft && (data.isFallback||draft.revision===data.revision)){
-          setOffers(draft.offers);setConcepts(draft.concepts.map(normalizeOfferConcept));setGroups(draft.groups);setFuel(readFuelSettings(draft.fuel??data.fuel));revision.current=draft.revision;setCanRetry(true);setStatusMessage("Cambios pendientes de sincronizar");
+        revision.current=data.revision;
+        setLoadBlocked(false);
+        if(draft && draft.revision===data.revision){
+          applyWorkspace({...draft,fuel:draft.fuel??data.fuel});
+          setCanRetry(true);setStatusMessage("Cambios pendientes de sincronizar");
         }else{
-          setOffers(data.offers);setConcepts((data.concepts as Concept[]).map(normalizeOfferConcept));setGroups(data.groups);setFuel(readFuelSettings(data.fuel));
-          if(draft){setConflict(true);setStatusMessage("Hay un borrador local y una versión más reciente en la nube");}
-          else if(data.isFallback)setStatusMessage("Nube no disponible");
+          applyWorkspace(data);
+          if(draft){setConflict(true);setStatusMessage("La nube tiene cambios más recientes. Descarga tu borrador antes de descartarlo.");}
         }
       } catch {
         if(disposed)return;
-        if(draft){setOffers(draft.offers);setConcepts(draft.concepts.map(normalizeOfferConcept));setGroups(draft.groups);setFuel(readFuelSettings(draft.fuel));revision.current=draft.revision;setCanRetry(true);}
-        setStatusMessage("Nube no disponible");
+        setLoadBlocked(!draft);
+        if(draft){applyWorkspace(draft);revision.current=draft.revision;setCanRetry(true);}
+        setStatusMessage(draft?"Nube no disponible · mostrando el borrador local":"No se pudieron cargar tus ofertas.");
       } finally {if(!disposed)setIsLoading(false);}
     }
     void loadData();
     return ()=>{disposed=true;};
-  }, []);
+  }, [loadAttempt]);
 
-  function saveData(nextOffers:JobOffer[],nextConcepts:Concept[],nextGroups:ConceptGroup[],nextFuel:FuelSettings=fuel) {
-    if(conflict){alert("Descarga el borrador y vuelve a cargar la versión de la nube antes de editar.");return;}
+  const mutationsBlocked=loadBlocked||conflict||isSaving;
+
+  useEffect(()=>{
+    if(!canRetry&&!isSaving&&!conflict)return;
+    const warn=(event:BeforeUnloadEvent)=>{
+      if(unsynced.current&&!hasBackup)event.preventDefault();
+    };
+    window.addEventListener("beforeunload",warn);
+    return ()=>window.removeEventListener("beforeunload",warn);
+  },[canRetry,isSaving,conflict,hasBackup]);
+
+  async function saveData(nextOffers:JobOffer[],nextConcepts:Concept[],nextGroups:ConceptGroup[],nextFuel:FuelSettings=fuel) {
+    if(writing.current||conflict||loadBlocked)return;
+    writing.current=true;setIsSaving(true);
     setOffers(nextOffers);setConcepts(nextConcepts);setGroups(nextGroups);setFuel(nextFuel);
-    setStatusMessage("Guardando...");
-    const snapshot={offers:nextOffers,concepts:nextConcepts,groups:nextGroups,fuel:nextFuel};
-    const saveDraft=()=>{try{localStorage.setItem(localKey,JSON.stringify({...snapshot,revision:revision.current}));return true;}catch{return false;}};
-    saveDraft();
-    pendingWrite.current=pendingWrite.current.then(async ()=>{
-      saveDraft();
-      try{
-        const res=await fetch("/api/job-offer-evaluator",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:"full_sync",...snapshot,revision:revision.current})});
-        if(res.status===409){setConflict(true);setCanRetry(false);setStatusMessage("Conflicto de versiones · borrador guardado en este navegador");return;}
-        if(!res.ok)throw Error("Cloud save failed");
-        const data=await res.json();revision.current=data.revision;
-        setCanRetry(false);setConflict(false);setStatusMessage("Guardado");
-        try {localStorage.removeItem(localKey);} catch {}
-      }catch{setCanRetry(true);setStatusMessage(saveDraft()?"Guardado local · pendiente de sincronizar":"No se pudo guardar");}
-    });
+    const snapshot={offers:nextOffers,concepts:nextConcepts,groups:nextGroups,fuel:nextFuel,revision:revision.current};
+    unsynced.current=JSON.stringify(snapshot);
+    let backedUp=false;
+    try{localStorage.setItem(localKey,unsynced.current);backedUp=true;}catch{}
+    setHasBackup(backedUp);
+    setStatusMessage("Guardando…");
+    try{
+      const res=await fetch("/api/job-offer-evaluator",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:"full_sync",...snapshot}),signal:AbortSignal.timeout(12000)});
+      if(res.status===409){
+        setConflict(true);setCanRetry(false);
+        setStatusMessage("Otra pestaña guardó antes. Tus cambios no se han sobrescrito: descarga el borrador antes de descartarlo.");
+        return;
+      }
+      if(!res.ok)throw Error(res.status===400||res.status===413?"invalid":"offline");
+      const data=await res.json();revision.current=data.revision;
+      try {if(localStorage.getItem(localKey)===unsynced.current)localStorage.removeItem(localKey);} catch {}
+      unsynced.current=null;
+      setCanRetry(false);setStatusMessage("Guardado");
+    }catch(error){
+      setCanRetry(true);
+      setStatusMessage(error instanceof Error&&error.message==="invalid"
+        ?"La nube rechazó estos datos. Puedes corregirlos o descargar el borrador."
+        :backedUp?"Guardado en este navegador · pendiente de sincronizar":"No guardado. Descarga un borrador antes de salir.");
+    }finally{
+      writing.current=false;setIsSaving(false);
+    }
   }
 
   function downloadDraft(){
-    const raw=localStorage.getItem(localKey);
+    let raw=unsynced.current;
+    try{raw??=localStorage.getItem(localKey);}catch{}
     if(!raw)return;
     const url=URL.createObjectURL(new Blob([raw],{type:"application/json"}));
-    const a=document.createElement("a");a.href=url;a.download="borrador-ofertas.json";a.click();URL.revokeObjectURL(url);
+    const a=document.createElement("a");a.href=url;a.download="borrador-ofertas.json";a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
 
   const weights = useMemo(()=>templateWeights(concepts,groups),[concepts,groups]);
@@ -285,13 +321,13 @@ export function JobOfferEvaluatorModule() {
       else finalValues.c_commute=routeMinutesToSave;
     }
 
-    const offerId = editingOffer ? editingOffer.id : `offer_${Date.now()}`;
+    const offerId = editingOffer ? editingOffer.id : `offer_${crypto.randomUUID()}`;
     const newOffer: JobOffer = {
       ...editingOffer,
       id: offerId,
-      title: offerTitle,
-      company: offerCompany,
-      location: offerLocation,
+      title: offerTitle.trim(),
+      company: offerCompany.trim(),
+      location: offerLocation.trim(),
       workModality: offerWorkModality,
       officeDaysPerWeek:
         offerWorkModality === "remoto"
@@ -300,7 +336,7 @@ export function JobOfferEvaluatorModule() {
           ? 5
           : offerOfficeDays,
       isCurrent: offerIsCurrent,
-      status: offerIsCurrent ? "current" : offerStatus,
+      status: offerIsCurrent ? "current" : offerStatus==="current"?"received":offerStatus,
       values: finalValues,
       conceptNotes: offerConceptNotes,
       personalScores: offerPersonalScores,
@@ -410,7 +446,28 @@ export function JobOfferEvaluatorModule() {
     if (next.scoreMode !== "personal" && (!Number.isFinite(zero)||!Number.isFinite(ten)||zero===ten)) {setConceptSection("points");return setConceptError("La escala debe tener dos valores distintos.");}
     if (!Number.isFinite(next.weight)||next.weight<0||next.weight>10||(next.personalWeight!==undefined&&(next.personalWeight<0||next.personalWeight>100))||(next.bonusPoints!==undefined&&(!Number.isFinite(next.bonusPoints)||next.bonusPoints<0||next.bonusPoints>20))) {setConceptSection("points");return setConceptError("Revisa el peso o los puntos extra.");}
     next.id = editingConcept?.id ?? `c_${crypto.randomUUID()}`;
-    saveData(offers, editingConcept ? concepts.map(c=>c.id===next.id?next:c) : [...concepts,next], groups);
+    let nextOffers=offers;
+    if(editingConcept&&conceptSource(editingConcept)==="value"&&next.id!=="c_telework"&&
+      offers.some(offer=>Object.hasOwn(offer.values,next.id))){
+      const nextSource=conceptSource(next);
+      const oldUnit=editingConcept.unit;
+      if(nextSource!=="value"||oldUnit!==next.unit||
+        (oldUnit==="CUSTOM"&&editingConcept.customUnit?.trim()&&editingConcept.customUnit.trim()!==next.customUnit?.trim())){
+        const factor=nextSource!=="value"?null:oldUnit==="EUR_MONTH"&&next.unit==="EUR_YEAR"?12:
+          oldUnit==="EUR_YEAR"&&next.unit==="EUR_MONTH"?1/12:null;
+        if(factor===null){
+          setConceptSection("data");
+          setConceptError("Ya hay ofertas con este dato. Crea otro concepto para cambiar la unidad o el origen sin reinterpretar los datos guardados.");
+          return;
+        }
+        if(!confirm("¿Convertir también los importes de las ofertas a la nueva unidad? Su equivalente anual no cambiará."))return;
+        nextOffers=offers.map(offer=>{
+          const value=offer.values[next.id];
+          return typeof value==="number"?{...offer,values:{...offer.values,[next.id]:value*factor}}:offer;
+        });
+      }
+    }
+    saveData(nextOffers, editingConcept ? concepts.map(c=>c.id===next.id?next:c) : [...concepts,next], groups);
     setCollapsedSettingsGroups({[next.groupId]:false});
     setShowConceptModal(false);
   };
@@ -444,10 +501,10 @@ export function JobOfferEvaluatorModule() {
       return;
     }
 
-    const groupId = editingGroup ? editingGroup.id : `g_${Date.now()}`;
+    const groupId = editingGroup ? editingGroup.id : `g_${crypto.randomUUID()}`;
     const newGroup: ConceptGroup = {
       id: groupId,
-      name: groupName,
+      name: groupName.trim(),
       description: groupDescription,
       color: editingGroup?.color||"emerald",
       weight: editingGroup ? editingGroup.weight : 0,
@@ -570,6 +627,11 @@ export function JobOfferEvaluatorModule() {
     return undefined;
   };
 
+  if(loadBlocked&&!isLoading)return <section className="mx-auto max-w-xl space-y-3 rounded-xl border border-border bg-card p-4">
+    <h1 className="font-black">No se pudieron cargar tus ofertas</h1>
+    <p className="text-sm text-muted-foreground">No se han modificado tus datos. Comprueba la conexión e inténtalo otra vez.</p>
+    <button type="button" className={primaryButton} onClick={()=>{setStatusMessage("");setIsLoading(true);reloadWorkspace(n=>n+1);}}>Reintentar carga</button>
+  </section>;
   if (isLoading) {
     return (
       <LoadingScreen
@@ -581,22 +643,20 @@ export function JobOfferEvaluatorModule() {
   }
 
   return (
-    <div className="w-full max-w-6xl mx-auto space-y-3 pb-5 [color-scheme:light_dark]">
-      <div className={`rounded-xl border border-border bg-card p-2.5 shadow-2xs items-center justify-between gap-2 flex-wrap sm:flex ${conflict||canRetry||(statusMessage&&statusMessage!=="Guardado"&&statusMessage!=="Guardando...")?"flex":"hidden"}`}>
-        <div className="hidden sm:block">
-          <span className="text-[10px] font-black uppercase tracking-widest text-primary">Evaluador de ofertas de empleo</span>
-          <h1 className="text-lg font-black tracking-tight">Análisis y Comparativa de Empleo</h1>
-        </div>
-        <div className="flex items-center flex-wrap gap-2">
-          {canRetry&&<button type="button" className={compactButton} onClick={()=>saveData(offers,concepts,groups)}>Reintentar guardado</button>}
-          {conflict&&<>
-            <button type="button" className={compactButton} onClick={downloadDraft}>Descargar borrador</button>
-            <button type="button" className={compactButton} onClick={()=>{if(confirm("¿Abrir la versión de la nube y quitar el borrador local?")){localStorage.removeItem(localKey);window.location.reload();}}}>Recargar desde la nube</button>
-          </>}
-          {statusMessage&&<span role="status" className="text-[11px] font-bold text-muted-foreground">{statusMessage}</span>}
-          <button type="button" onClick={()=>handleOpenOfferModal()} className={primaryButton+" hidden sm:inline-flex"}><Plus size={14} className="mr-1" aria-hidden="true"/> Oferta</button>
-        </div>
-      </div>
+    <div className="w-full max-w-6xl mx-auto space-y-3 pb-5 [color-scheme:light_dark] [overflow-wrap:anywhere]">
+      {statusMessage&&<div className={statusMessage==="Guardado"?"sr-only":"rounded-xl border border-border bg-card px-3 py-2"}>
+        <p role="status" className="text-xs font-semibold text-muted-foreground">{statusMessage}</p>
+        {(canRetry||conflict)&&<div className="mt-1 flex flex-wrap gap-2">
+          {canRetry&&<button type="button" className={compactButton} disabled={isSaving} onClick={()=>saveData(offers,concepts,groups)}>Reintentar guardado</button>}
+          <button type="button" className={compactButton} onClick={downloadDraft}>Descargar borrador</button>
+          {conflict&&<button type="button" className={compactButton} onClick={()=>{
+            if(confirm("¿Abrir la versión de la nube y quitar el borrador local?")){
+              try{if(!unsynced.current||localStorage.getItem(localKey)===unsynced.current)localStorage.removeItem(localKey);}catch{}
+              unsynced.current=null;window.location.reload();
+            }
+          }}>Recargar desde la nube</button>}
+        </div>}
+      </div>}
 
       <nav aria-label="Comparador" className="sticky top-9 z-30 grid grid-cols-3 gap-1 rounded-xl border border-border bg-card p-1 shadow-2xs">
         {([{id:"offers_crud",label:"Mis ofertas",Icon:BriefcaseBusiness},{id:"comparison",label:"Comparar",Icon:ArrowLeftRight},{id:"settings",label:"Configuración",Icon:SlidersHorizontal}] as const).map(({id,label,Icon})=>(
@@ -610,16 +670,15 @@ export function JobOfferEvaluatorModule() {
         groups={groups} concepts={concepts} fuel={fuel} formatValue={formatValue}
         aId={offerIdA} bId={offerIdB} onA={setOfferIdA} onB={setOfferIdB}
         onSwap={()=>{setOfferIdA(offerIdB);setOfferIdB(offerIdA);}}
-        onAdd={()=>handleOpenOfferModal()}/>}
+        onAdd={mutationsBlocked?undefined:()=>handleOpenOfferModal()}/>}
 
-      {/* ========================================================================= */}
       {/* OFFERS: compact cards with the score and details on demand */}
       {activeTab==="offers_crud"&&<section aria-label="Mis ofertas" className="space-y-2">
         <div className="flex items-center justify-between px-1">
           <h2 className="text-sm font-black text-foreground">Mis ofertas</h2>
           <div className="flex items-center gap-2">
             <span className="text-xs text-muted-foreground">{offers.length} {offers.length===1?"puesto":"puestos"}</span>
-            <button type="button" onClick={()=>handleOpenOfferModal()} className={primaryButton+" sm:hidden"}><Plus size={14} className="mr-1" aria-hidden="true"/> Oferta</button>
+            <button type="button" onClick={()=>handleOpenOfferModal()} disabled={mutationsBlocked} className={primaryButton}><Plus size={14} className="mr-1" aria-hidden="true"/> Oferta</button>
           </div>
         </div>
         {!offers.length&&<p className="rounded-xl border border-border bg-card p-3 text-sm text-muted-foreground">Todavía no hay ofertas. Pulsa + Oferta para empezar.</p>}
@@ -631,7 +690,7 @@ export function JobOfferEvaluatorModule() {
               <div className="flex gap-2 px-3 pt-3 pb-2 items-start">
                 <div className="min-w-0 flex-1">
                   <h3 className="font-black leading-tight break-words">{offer.title}</h3>
-                  <p className="mt-0.5 text-xs text-muted-foreground break-words">{offer.company} · {formatModalityText(offer)}</p>
+                  <p className="mt-0.5 text-xs text-muted-foreground break-words">{[offer.company,formatModalityText(offer)].filter(Boolean).join(" · ")}</p>
                   {offer.isCurrent&&<span className="inline-block mt-1 rounded bg-emerald-500/10 px-1.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400">Puesto actual</span>}
                 </div>
                 <div className="shrink-0 text-right">
@@ -640,7 +699,7 @@ export function JobOfferEvaluatorModule() {
                 </div>
               </div>
               <div className="flex items-center gap-2 px-3 pb-2">
-                <button type="button" onClick={()=>handleOpenOfferModal(offer)} className={compactButton}>Editar</button>
+                <button type="button" disabled={mutationsBlocked} onClick={()=>handleOpenOfferModal(offer)} className={compactButton}>Editar</button>
                 <button type="button" onClick={()=>{if(offer.id===offerIdA)setOfferIdA(offers.find(o=>o.id===offerIdB&&o.id!==offer.id)?.id??offers.find(o=>o.id!==offer.id)?.id??offer.id);setOfferIdB(offer.id);go("comparison");}} className={compactButton}>Comparar</button>
               </div>
               <Fold name="offer-cards" label="Desglose de la nota" inset>
@@ -650,7 +709,7 @@ export function JobOfferEvaluatorModule() {
                   {result.missingOptional>0&&<p>Extras sin dato: {result.missingOptional}</p>}
                   <PointsBreakdown result={result} offer={offer} concepts={concepts} fuel={fuel} formatValue={formatValue} formatCurrency={formatCurrency}/>
                   {offer.notes&&<p className="break-words text-muted-foreground">{offer.notes}</p>}
-                  {!offer.isCurrent&&<button type="button" className="min-h-10 text-rose-600 dark:text-rose-400 font-bold" onClick={()=>handleDeleteOffer(offer.id)}>Eliminar oferta</button>}
+                  {!offer.isCurrent&&<button type="button" className="min-h-10 text-rose-600 dark:text-rose-400 font-bold" disabled={mutationsBlocked} onClick={()=>handleDeleteOffer(offer.id)}>Eliminar oferta</button>}
                 </div>
               </Fold>
             </article>;
@@ -658,18 +717,16 @@ export function JobOfferEvaluatorModule() {
         </div>
       </section>}
 
-      {/* ========================================================================= */}
-      {/* TAB 4: WEIGHTS & CONCEPT SETTINGS (GROUPED BY SECTION)                    */}
-      {/* ========================================================================= */}
+      {/* Settings */}
       {activeTab==="settings"&&<section aria-label="Configuración de la plantilla" className="space-y-2">
         <div className="flex items-center justify-between gap-2 px-1">
           <div><h2 className="text-sm font-black">Tu plantilla</h2><p className="text-xs text-muted-foreground">Abre un grupo para añadir o editar conceptos.</p></div>
-          <button type="button" onClick={()=>handleOpenGroupModal()} className={primaryButton+" shrink-0"}>+ Grupo</button>
+          <button type="button" disabled={mutationsBlocked} onClick={()=>handleOpenGroupModal()} className={primaryButton+" shrink-0"}>+ Grupo</button>
         </div>
-        <button type="button" className={compactButton+" w-full justify-between gap-2"} onClick={()=>setShowGroupWeights(true)}>
+        <button type="button" className={compactButton+" w-full justify-between gap-2"} disabled={mutationsBlocked} onClick={()=>setShowGroupWeights(true)}>
           <span className="flex items-center gap-2"><SlidersHorizontal aria-hidden="true" size={16}/> Pesos de grupos</span><span className="text-muted-foreground">Abrir mezclador ›</span>
         </button>
-        <button type="button" className={compactButton+" w-full justify-start gap-2 py-2 text-left"} onClick={()=>setShowFuelSettings(true)}>
+        <button type="button" className={compactButton+" w-full justify-start gap-2 py-2 text-left"} disabled={mutationsBlocked} onClick={()=>setShowFuelSettings(true)}>
           <Fuel aria-hidden="true" size={16} className="shrink-0"/>
           <span className="min-w-0 flex-1">Combustible del coche<span className="block font-normal text-muted-foreground">{fuelSummary(fuel)} · común a todas las ofertas</span></span>
           <span className="shrink-0 text-muted-foreground">Editar ›</span>
@@ -694,28 +751,25 @@ export function JobOfferEvaluatorModule() {
                     </div>
                     <p className="text-xs text-muted-foreground">{scoreModeNames[c.scoreMode??"objective"]} · {c.optional?"Extra":`Peso ${c.weight}/${pointsText(limit?.innerTotal??0)}`}</p>
                     <div className="mt-1.5 grid grid-cols-2 gap-1">
-                      <button type="button" aria-label={`Editar datos de ${c.name}`} onClick={()=>handleOpenConceptModal(c)} className={compactButton+" gap-1 px-1"}>
+                      <button type="button" aria-label={`Editar datos de ${c.name}`} disabled={mutationsBlocked} onClick={()=>handleOpenConceptModal(c)} className={compactButton+" gap-1 px-1"}>
                         <Pencil size={13} aria-hidden="true"/> Concepto
                       </button>
-                      <button type="button" aria-label={`Editar puntuación de ${c.name}`} onClick={()=>handleOpenConceptModal(c,undefined,"points")} className={compactButton+" gap-1 px-1"}>
+                      <button type="button" aria-label={`Editar puntuación de ${c.name}`} disabled={mutationsBlocked} onClick={()=>handleOpenConceptModal(c,undefined,"points")} className={compactButton+" gap-1 px-1"}>
                         <Gauge size={14} aria-hidden="true"/> Puntuación
                       </button>
                     </div>
                   </li>)}
                 </ul>:<p className="text-xs text-muted-foreground">Este grupo aún no tiene conceptos.</p>}
                 <div className="flex flex-wrap gap-2">
-                  <button type="button" className={compactButton+" text-primary"} onClick={()=>handleOpenConceptModal(undefined,group.id)}>+ Concepto</button>
-                  <button type="button" className={compactButton} onClick={()=>handleOpenGroupModal(group)}>Editar grupo</button>
+                  <button type="button" className={compactButton+" text-primary"} disabled={mutationsBlocked} onClick={()=>handleOpenConceptModal(undefined,group.id)}>+ Concepto</button>
+                  <button type="button" className={compactButton} disabled={mutationsBlocked} onClick={()=>handleOpenGroupModal(group)}>Editar grupo</button>
                 </div>
               </div>
           </Fold>;
         })}
       </section>}
 
-      {/* ========================================================================= */}
-      {/* ========================================================================= */}
       {/* MODAL: EDIT / ADD OFFER WITH CAR COMMUTE CALCULATOR                       */}
-      {/* ========================================================================= */}
       {showOfferModal&&<Editor title={editingOffer?"Editar oferta":"Nueva oferta"} onClose={()=>setShowOfferModal(false)} footer={<><button type="button" onClick={()=>setShowOfferModal(false)} className={compactButton+" flex-1 sm:flex-none"}>Cancelar</button>
           <button type="button" onClick={handleSaveOffer} className={primaryButton+" flex-1 sm:flex-none"}>Guardar oferta</button></>}>
             {offerError&&<p role="alert" className={errorNotice}>{offerError}</p>}
@@ -800,9 +854,7 @@ export function JobOfferEvaluatorModule() {
               </Fold>
       </Editor>}
 
-      {/* ========================================================================= */}
       {/* MODAL: ADD / EDIT GROUP                                                  */}
-      {/* ========================================================================= */}
       {showFuelSettings&&<FuelSettingsEditor fuel={fuel} onClose={()=>setShowFuelSettings(false)}
         onSave={next=>{saveData(offers,concepts,groups,next);setShowFuelSettings(false);}}/>}
       {showGroupWeights&&<GroupWeightsMixer groups={groups} concepts={concepts}
@@ -825,9 +877,7 @@ export function JobOfferEvaluatorModule() {
             </Fold>}
       </Editor>}
 
-      {/* ========================================================================= */}
       {/* MODAL: ADD / EDIT CONCEPT                                                */}
-      {/* ========================================================================= */}
       {showConceptModal&&<Editor key={conceptSection} aligned
         title={editingConcept?(conceptSection==="data"?"Editar concepto":"Editar puntuación"):(conceptSection==="data"?"Nuevo concepto":"Puntuación del nuevo concepto")}
         onClose={()=>setShowConceptModal(false)}

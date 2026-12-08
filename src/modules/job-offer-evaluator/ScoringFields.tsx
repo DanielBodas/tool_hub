@@ -52,6 +52,7 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
   const unit=conceptUnitText(concept)??"unidades";
   const example=source==="fuel"?"400 €/año":source==="commute_time"?"120 min/día":source==="commute_distance"?"12 km de ida":concept.unit==="CUSTOM"?`10 ${unit}`:(examples[concept.unit]??`10 ${unit}`);
   const binary=!linked&&concept.unit==="BOOLEAN";
+  const canonicalTelework=concept.id==="c_telework";
   const builtInTime=concept.id==="c_commute"&&source==="commute_time";
   const personalShare=percentages(concept.personalWeight??50);
 
@@ -75,7 +76,7 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
       </div>
     </div>
     {mode!=="personal"&&<div className="grid gap-2 sm:grid-cols-2">
-      <label className="block min-w-0 space-y-1"><span>Cómo se obtiene</span>
+      {canonicalTelework?<p className="text-xs text-muted-foreground">Se toma de los días de teletrabajo indicados en la modalidad de cada oferta.</p>:<label className="block min-w-0 space-y-1"><span>Cómo se obtiene</span>
         <select className={inputStyle} value={source} onChange={e=>{
           const next=e.target.value as ObjectiveSource;
           update({objectiveSource:next,unit:next==="value"?concept.unit:routeSourceUnit[next],scoreZero:undefined,scoreTen:undefined});
@@ -85,9 +86,13 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
           <option value="commute_distance">Distancia de ida (km)</option>
           <option value="fuel">Combustible calculado (€/año)</option>
         </select>
-      </label>
-      {!linked&&<label className="block min-w-0 space-y-1"><span>Unidad</span>
-        <select className={inputStyle} value={concept.unit} onChange={e=>update({unit:e.target.value as Concept["unit"],scoreZero:undefined,scoreTen:undefined})}>
+      </label>}
+      {!canonicalTelework&&!linked&&<label className="block min-w-0 space-y-1"><span>Unidad</span>
+        <select className={inputStyle} value={concept.unit} onChange={e=>{
+          const unit=e.target.value as Concept["unit"];
+          const factor=concept.unit==="EUR_MONTH"&&unit==="EUR_YEAR"?12:concept.unit==="EUR_YEAR"&&unit==="EUR_MONTH"?1/12:null;
+          update({unit,scoreZero:factor===null?undefined:zero*factor,scoreTen:factor===null?undefined:ten*factor});
+        }}>
           {Object.entries(unitNames).map(([v,n])=><option key={v} value={v}>{n}</option>)}
         </select>
       </label>}

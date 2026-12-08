@@ -2,8 +2,8 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { ChevronDown, X } from "lucide-react";
 
-export const compactButton = "inline-flex min-h-11 items-center justify-center rounded-xl border border-border bg-muted/50 px-3 text-xs font-bold text-foreground hover:bg-muted";
-export const primaryButton = "inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-3 text-xs font-black text-primary-foreground hover:bg-primary/90 dark:bg-blue-600 dark:hover:bg-blue-700";
+export const compactButton = "inline-flex min-h-11 items-center justify-center rounded-xl border border-border bg-muted/50 px-3 text-xs font-bold text-foreground hover:bg-muted disabled:opacity-50";
+export const primaryButton = "inline-flex min-h-11 items-center justify-center rounded-xl bg-primary px-3 text-xs font-black text-primary-foreground hover:bg-primary/90 dark:bg-blue-600 dark:hover:bg-blue-700 disabled:opacity-50";
 
 type FoldProps = {
   label:string; meta?:ReactNode; children:ReactNode; nested?:boolean; inset?:boolean;

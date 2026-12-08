@@ -1,4 +1,4 @@
-import type { JobOffer } from "./types";
+import type { Concept, JobOffer } from "./types";
 
 export function readAmount(value: unknown, max = Infinity): number | null {
   return typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= max
@@ -26,13 +26,20 @@ export function routeDistance(offer:JobOffer):number|null {
   return remoteDaysPerWeek(offer)===5?0:readAmount(offer.commuteKmOneWay);
 }
 
-export function getDecisionMetrics(offer: JobOffer) {
+export function getDecisionMetrics(offer: JobOffer,concepts?:Concept[]) {
   const values = offer.values ?? {};
-  const fixed = readAmount(values.c_salary_base);
-  const bonus = readAmount(values.c_bonus_annual);
+  const manualValue=(id:string,unit:Concept["unit"],max=Infinity)=>{
+    const concept=concepts?.find(c=>c.id===id);
+    if(concepts&&(!concept||concept.scoreMode==="personal"||(concept.objectiveSource&&concept.objectiveSource!=="value")))return null;
+    const value=readAmount(values[id],max);
+    if(!concept||concept.unit===unit)return value;
+    return unit==="EUR_YEAR"&&concept.unit==="EUR_MONTH"&&value!==null?value*12:null;
+  };
+  const fixed = manualValue("c_salary_base","EUR_YEAR");
+  const bonus = manualValue("c_bonus_annual","EUR_YEAR");
   const annualHours = readAmount(offer.annualWorkHours, 8760) || null;
   const annualDays = readAmount(offer.annualWorkDays, 366) || null;
-  const vacation = readAmount(values.c_vacation, 366);
+  const vacation = manualValue("c_vacation","DAYS_YEAR",366);
   const remote=remoteDaysPerWeek(offer);
   const officeDays=remote===null?null:5-remote;
   const commuteMinutes=routeMinutes(offer);

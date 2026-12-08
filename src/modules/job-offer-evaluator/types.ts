@@ -103,5 +103,4 @@ export interface EvaluationResult {
   missingOptional: number;
   missingRequired: number;
   groupResults: ConceptGroupResult[];
-  rank: number | null;
 }

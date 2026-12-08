@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_OFFERS, DEFAULT_FUEL_SETTINGS, annualFuelCost, offerInputOwners, normalizeOfferConcept, isFuelSettings, readFuelSettings, conceptScore, evaluateJobOffers, objectiveValue } from '../src/modules/job-offer-evaluator/initialData.ts';
+import { DEFAULT_FUEL_SETTINGS, annualFuelCost, offerInputOwners, normalizeOfferConcept, isFuelSettings, readFuelSettings, conceptScore, evaluateJobOffers, objectiveValue } from '../src/modules/job-offer-evaluator/initialData.ts';
 const group = {id:'wellbeing',name:'Bienestar',description:'',color:'emerald'};
 const c={id:'vac',name:'Vacaciones',groupId:group.id,description:'',type:'weighted_score',unit:'DAYS_YEAR',weight:5,isPositive:true};
-const offer={...DEFAULT_OFFERS[0],values:{vac:25},personalScores:{vac:9}};
+const offer={id:"fixture",title:"Puesto de prueba",company:"Empresa",workModality:"hibrido",officeDaysPerWeek:3,values:{vac:25},personalScores:{vac:9}};
 test('fixed anchors and the same measured value allow a distinct personal assessment',()=>{
  const mixed={...c,scoreMode:'both',personalWeight:50,scoreZero:20,scoreTen:30};
  assert.equal(conceptScore(mixed,offer),7);
@@ -14,9 +14,9 @@ test('extras never alter base weights and absent extra gives no bonus',()=>{
  const bonus={...c,id:'bonus',scoreMode:'personal',optional:true,bonusPoints:4};
  const base=evaluateJobOffers([offer],[c],[group])[0];
  let [r]=evaluateJobOffers([offer],[c,bonus],[group]);
- assert.equal(r.missingOptional,1);assert.equal(r.missingRequired,0);assert.equal(r.compositeScore,50);assert.equal(r.finalScore,50);assert.equal(r.rank,1);
+ assert.equal(r.missingOptional,1);assert.equal(r.missingRequired,0);assert.equal(r.compositeScore,50);assert.equal(r.finalScore,50);
  [r]=evaluateJobOffers([offer],[c,{...bonus,optional:false}],[group]);
- assert.equal(r.missingRequired,1);assert.equal(r.rank,null);
+ assert.equal(r.missingRequired,1);
  [r]=evaluateJobOffers([{...offer,personalScores:{bonus:0}}],[c,bonus],[group]);
  assert.equal(r.missingOptional,0);assert.equal(r.compositeScore,base.compositeScore);assert.equal(r.extraPoints,0);
  [r]=evaluateJobOffers([{...offer,personalScores:{bonus:7.5}}],[c,bonus],[group]);
@@ -44,7 +44,7 @@ test('a group with only extras has no base share; missing base keeps points prov
  const required={...c,id:'required',scoreMode:'personal',weight:5};
  const [r]=evaluateJobOffers([{...offer,personalScores:{bonus:10}}],[c,required,bonus],[group,only]);
  assert.equal(r.groupResults[1].baseMax,0);
- assert.equal(r.extraPoints,3);assert.equal(r.compositeScore,25);assert.equal(r.rank,null);
+ assert.equal(r.extraPoints,3);assert.equal(r.compositeScore,25);
 });
 
 test('a perfect base can exceed 100 with an extra, with rank by total',()=>{
@@ -144,4 +144,25 @@ test('the legacy commute criterion survives without its duplicate field or missi
  assert.equal(objectiveValue(normalized,{...offer,workModality:'presencial',values:{c_commute:65}}),65);
  const ordinary=normalizeOfferConcept({...c,unit:'CUSTOM'});
  assert.equal(ordinary.objectiveSource,'value');assert.equal(ordinary.customUnit,undefined);
+});
+
+test("the old automatic telework estimate does not double-count savings or remove custom amounts",()=>{
+ const legacy={...c,id:"c_telework",unit:"DAYS_WEEK",type:"monetary_calculated",monetaryEquivalencePerUnit:900};
+ const input={...offer,officeDaysPerWeek:1,commuteKmOneWay:10,annualWorkDays:200};
+ const settings={consumptionL100:5,priceEurL:2};
+ const [result]=evaluateJobOffers([input],[normalizeOfferConcept(legacy)],[group],settings);
+ assert.equal(result.totalMonetaryValue,-80);
+ assert.equal(result.compositeScore,80);
+ const [custom]=evaluateJobOffers([input],[normalizeOfferConcept({...legacy,monetaryEquivalencePerUnit:100})],[group],settings);
+ assert.equal(custom.totalMonetaryValue,320);
+});
+
+test("distance without a work pattern does not imply five office days",()=>{
+ assert.equal(annualFuelCost({...offer,officeDaysPerWeek:undefined,workModality:undefined,commuteKmOneWay:20}),undefined);
+});
+
+test("standard monthly and annual salary give the same base score",()=>{
+ const pay={...c,id:"c_salary_base",unit:"EUR_YEAR"};
+ assert.equal(conceptScore(pay,{...offer,values:{c_salary_base:54000}}),
+   conceptScore({...pay,unit:"EUR_MONTH"},{...offer,values:{c_salary_base:4500}}));
 });
