@@ -10,7 +10,7 @@ export function OfferDetailSummary({offer,result,modality,gates}:{offer:JobOffer
   const total=result.finalScore;
   const missing=result.missingRequired;
   const {baseMax,extraMax,totalMax}=scoreScale(result);
-  return <section aria-label="Resumen de la oferta" className="space-y-2 rounded-xl border border-primary/15 bg-gradient-to-b from-primary/8 to-card px-2.5 py-2.5 text-center">
+  return <section aria-label="Resumen de la oferta" className="space-y-1.5 rounded-xl border border-primary/15 bg-gradient-to-b from-primary/8 to-card px-2.5 py-2 text-center">
     <div>
       <h3 className="break-words text-sm font-black leading-tight">{offer.company}</h3>
       <p className="text-xs leading-tight text-muted-foreground [overflow-wrap:anywhere]">{modality}</p>
@@ -37,7 +37,7 @@ export function OfferDetailSummary({offer,result,modality,gates}:{offer:JobOffer
       {missing>0&&<span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-1.5 py-0.5 font-semibold text-amber-800 dark:text-amber-400">
         <Clock3 size={12} aria-hidden="true" className="shrink-0"/>{total!==null?"Provisional · ":""}{missing===1?"1 dato pendiente":`${missing} datos pendientes`}
       </span>}
-      <GatePill state={gates.state}/>
+      <GatePill state={gates.state} compact/>
     </div>
   </section>;
 }

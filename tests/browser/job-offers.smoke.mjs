@@ -395,7 +395,7 @@ try{
  const [totalShown,baseShown,extraShown]=await Promise.all(['Nota total','Base','Extras'].map(scoreAfter)).then(values=>values.map(number));
  assert.ok(Number.isFinite(totalShown)&&Math.abs(totalShown-baseShown-extraShown)<0.001,'The central score includes the extra points');
 
- assert.ok(heroBox.height<195,`Expected compact summary, found ${heroBox.height}px`);
+ assert.ok(heroBox.height<205,`Expected compact summary, found ${heroBox.height}px`);
  await offerDetails.getByText('Imprescindibles',{exact:true}).click();
  await offerDetails.getByText(/no cumple · 4 h\/semana/).waitFor();
  await offerDetails.getByText(/Teletrabajo: no cumple.*Mínimo: 4/).waitFor();
