@@ -38,9 +38,13 @@ export function Fold({label,meta,name,children,defaultOpen,nested,inset,quiet,ba
   </details>;
 }
 
-export function Editor({title, onClose, footer, children, aligned=false}:{title:string;onClose:()=>void;footer:ReactNode;children:ReactNode;aligned?:boolean}){
+export function Editor({title, onClose, footer, children, scrollKey}:{title:string;onClose:()=>void;footer:ReactNode;children:ReactNode;scrollKey?:string}){
   const ref = useRef<HTMLDialogElement>(null);
+  const bodyRef=useRef<HTMLDivElement>(null);
   const headingId=useId();
+  useEffect(()=>{
+    if(bodyRef.current)bodyRef.current.scrollTop=0;
+  },[scrollKey]);
   const gutter="[padding-left:max(0.75rem,env(safe-area-inset-left))] [padding-right:max(0.75rem,env(safe-area-inset-right))] sm:px-5";
   useEffect(()=>{
     const dialog=ref.current;
@@ -70,16 +74,16 @@ export function Editor({title, onClose, footer, children, aligned=false}:{title:
     };
   },[]);
   return <dialog ref={ref} aria-labelledby={headingId} onCancel={event=>{event.preventDefault();onClose();}}
-    className="fixed m-0 inset-auto inset-x-0 bottom-[var(--offer-keyboard,0px)] w-full max-w-none max-h-none overflow-hidden rounded-t-2xl border border-border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/60 sm:left-0 sm:right-0 sm:top-0 sm:m-auto sm:max-w-2xl sm:rounded-2xl">
-    <div className={`flex min-w-0 flex-col ${aligned?"h-[min(42rem,calc(var(--offer-height,100dvh)_-_18px))] sm:h-[min(42rem,90dvh,calc(var(--offer-height,100dvh)_-_2px))]":"max-h-[calc(var(--offer-height,100dvh)_-_2px)] sm:max-h-[min(90dvh,calc(var(--offer-height,100dvh)_-_2px))]"}`}>
+    className="fixed m-0 inset-auto inset-x-0 bottom-[var(--offer-keyboard,0px)] w-full max-w-none max-h-none overflow-hidden rounded-t-2xl border border-border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/60 sm:left-0 sm:right-0 sm:top-0 sm:m-auto sm:w-[calc(100%-2rem)] sm:max-w-2xl sm:rounded-2xl">
+    <div className="flex h-[min(42rem,86dvh,calc(var(--offer-height,100dvh)_-_16px))] min-w-0 flex-col">
       <header className={`flex shrink-0 items-center gap-2 border-b border-border bg-card py-1.5 ${gutter}`}>
-        <h2 id={headingId} className="min-w-0 flex-1 break-words text-base font-black leading-snug">{title}</h2>
+        <h2 id={headingId} className="min-w-0 flex-1 line-clamp-2 break-words text-base font-black leading-5">{title}</h2>
         <button type="button" aria-label="Cerrar editor" onClick={onClose} className={compactButton+" w-11 shrink-0 px-0"}><X aria-hidden="true" size={17}/></button>
       </header>
-      <div data-editor-body className={`min-h-0 overflow-y-auto overscroll-contain space-y-3 py-2.5 text-sm ${gutter} [&_input:not([type=checkbox]):not([type=range]):not([type=radio])]:min-h-11 [&_input:not([type=checkbox]):not([type=range]):not([type=radio])]:text-base [&_select]:min-h-11 [&_select]:text-base [&_textarea]:text-base max-sm:[&_input[type=number]::-webkit-inner-spin-button]:appearance-none max-sm:[&_input[type=number]::-webkit-outer-spin-button]:appearance-none ${aligned?"flex-1":""}`}>
+      <div ref={bodyRef} data-editor-body className={`min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] space-y-3 py-2.5 text-sm ${gutter} [&_input:not([type=checkbox]):not([type=range]):not([type=radio])]:min-h-11 [&_input:not([type=checkbox]):not([type=range]):not([type=radio])]:text-base [&_select]:min-h-11 [&_select]:text-base [&_textarea]:text-base max-sm:[&_input[type=number]::-webkit-inner-spin-button]:appearance-none max-sm:[&_input[type=number]::-webkit-outer-spin-button]:appearance-none`}>
         {children}
       </div>
-      <footer className={`shrink-0 gap-2 border-t border-border bg-card pt-2 pb-[max(0.65rem,env(safe-area-inset-bottom))] ${gutter} ${aligned?"grid grid-cols-2 sm:grid-cols-[repeat(2,10rem)] sm:justify-end":"flex sm:justify-end"}`}>
+      <footer className={`flex shrink-0 justify-end gap-2 border-t border-border bg-card pt-2 pb-[max(0.65rem,env(safe-area-inset-bottom))] ${gutter}`}>
         {footer}
       </footer>
     </div>

@@ -173,8 +173,8 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
       {view==="score"&&<ScoreGroups groups={listedGroups.map(({group})=>group)} sides={sides} onOpen={setGroupId}/>}
     </section>
 
-    {view==="score"&&selected&&<Editor title={selected.group.name} aligned onClose={closeGroup}
-      footer={<button type="button" className={primaryButton+" col-span-2 sm:col-span-1 sm:col-start-2"} onClick={closeGroup}>Volver a puntuación</button>}>
+    {view==="score"&&selected&&<Editor title={selected.group.name} onClose={closeGroup}
+      footer={<button type="button" className={primaryButton+" w-full sm:w-auto"} onClick={closeGroup}>Volver a puntuación</button>}>
       <GroupBreakdown group={selected.group} items={selected.items} sides={sides} fuel={fuel} formatValue={formatValue}/>
     </Editor>}
     {picker!==null&&<Editor title="Cambiar puesto" onClose={()=>setPicker(null)} footer={<button type="button" className={compactButton+" w-full sm:w-auto"} onClick={()=>setPicker(null)}>Cancelar</button>}>

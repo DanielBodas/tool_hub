@@ -915,7 +915,7 @@ export function JobOfferEvaluatorModule() {
       </Editor>}
 
       {/* MODAL: ADD / EDIT CONCEPT                                                */}
-      {showConceptModal&&<Editor key={conceptSection} aligned
+      {showConceptModal&&<Editor scrollKey={conceptSection}
         title={editingConcept?(conceptSection==="data"?"Editar concepto":"Editar puntuación"):(conceptSection==="data"?"Nuevo concepto":"Puntuación del nuevo concepto")}
         onClose={()=>setShowConceptModal(false)}
         footer={<>
