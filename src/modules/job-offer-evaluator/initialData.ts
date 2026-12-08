@@ -1,3 +1,4 @@
+import {isMealBenefit,mealBenefit,mealKind} from "./offerBenefits.ts";
 import {percentBonusForConcept, isMonetaryBonus} from "./bonusAmount.ts";
 import {remoteDaysPerWeek,routeDistance,routeHoursPerWeek,routeMinutes} from "./decisionMetrics.ts";
 import {isScoreFunction, scoreAt, validScorePoints} from "./scoreCurves.ts";
@@ -306,6 +307,10 @@ export function objectiveValue(concept: Concept, offer: JobOffer,fuel:FuelSettin
   if(source==="commute_distance")return routeDistance(offer)??undefined;
   if(concept.id==="c_telework")return remoteDaysPerWeek(offer)??undefined;
   if(isMonetaryBonus(concept)&&offer.annualBonusPercent!==undefined)return percentBonusForConcept(offer,concept,concepts);
+  if(isMealBenefit(concept)&&mealKind(offer.values)!==null){
+    const annual=mealBenefit(offer.values,concept).annual;
+    return annual===null?undefined:concept.unit==="EUR_MONTH"?annual/12:annual;
+  }
   return offer.values[concept.id];
 }
 

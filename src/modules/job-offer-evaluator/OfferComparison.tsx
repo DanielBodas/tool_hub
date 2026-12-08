@@ -9,6 +9,7 @@ import {baseScoreInterval,comparisonFuel,comparisonOneOffs,preventsConclusion} f
 import {evaluateDecisionGates,type DecisionGates} from "./decisionGates";
 import {ScoreLabel, pointsText} from "./PointsBreakdown";
 import {conceptSource, objectiveValue,personalOpinion, fuelSummary, calculateConceptMonetaryValue, templateWeights, type FuelSettings} from "./initialData";
+import {isMealBenefit,mealBenefit,mealTypes} from "./offerBenefits";
 import {getDecisionMetrics} from "./decisionMetrics";
 import type {Concept,ConceptGroup,ConceptGroupResult,EvaluationResult,JobOffer} from "./types";
 
@@ -182,7 +183,7 @@ export function OfferComparison({offers,results,groups,concepts,fuel,aId,bId,onA
           <h2 className="border-b border-border/70 bg-muted/40 px-3 py-2 text-sm font-black">Dinero y beneficios</h2>
           <ComparisonRows rows={pay} names={names}/>
           <p className="px-3 pb-2 text-[11px] text-muted-foreground">Importes brutos anuales, no sueldo neto. «—» significa que falta el dato. El coste no se resta del sueldo.</p>
-          <DecisionBenefits offers={[a,b]} concepts={concepts} money={eurosYear}/>
+          <DecisionBenefits offers={[a,b]} concepts={concepts} money={eurosYear} oneTimeMoney={money}/>
           {contextRows.length>0&&<Fold inset label="Pagos puntuales y presupuesto" meta="No son fijo"><ComparisonRows rows={contextRows} names={names}/></Fold>}
           <h2 className="border-y border-border/70 bg-muted/40 px-3 py-2 text-sm font-black">Tiempo y conciliación</h2>
           <ComparisonRows rows={showMore?[...daily,...dailyMore]:daily} names={names}/>
@@ -314,6 +315,7 @@ function GroupBreakdown({group,items,concepts,sides,fuel,formatValue}:{
         <div className="grid grid-cols-2 gap-2">
           {sides.map(({offer},i)=>{
             const value=objectiveValue(c,offer,fuel,concepts);
+            const meal=isMealBenefit(c)?mealBenefit(offer.values,c):null;
             const score=scores[i]?.criteria.find(x=>x.conceptId===c.id);
             const personal=personalOpinion(c,offer),note=offer.conceptNotes?.[c.id];
             const amount=conceptSource(c)!=="value"||c.scoreMode==="personal"?0:calculateConceptMonetaryValue(c,value);
@@ -321,7 +323,7 @@ function GroupBreakdown({group,items,concepts,sides,fuel,formatValue}:{
               <span className="sr-only">{offer.title}: </span>
               <strong className="break-words tabular-nums text-primary">{score?.maxPoints===0?"Sin peso":score?.isExtra?`+${pointsText(score.points)} / ${pointsText(score.maxPoints)} pt`:score?.points===null?"Pendiente":`${pointsText(score?.points??null)} / ${pointsText(score?.maxPoints??null)} pt`}</strong>
               {score&&score.maxPoints>0&&<div className="pb-0.5 pt-1"><Meter value={score.points} max={score.maxPoints} tone={i?"bg-primary":"bg-muted-foreground/65"} height="h-1"/></div>}
-              {c.scoreMode!=="personal"&&<p className="break-words"><span className="text-muted-foreground">Dato: </span><strong>{c.objectiveSource==="fuel"&&typeof value==="number"?withUnit("€/año")(value):formatValue(c,value)}</strong></p>}
+              {c.scoreMode!=="personal"&&<p className="break-words"><span className="text-muted-foreground">Dato: </span><strong>{meal&&meal.kind!==null?`${mealTypes[meal.kind]}${meal.kind!==0?(meal.annual===null?" · valor por estimar":` · ${withUnit("€/año")(meal.annual)}`):""}`:c.objectiveSource==="fuel"&&typeof value==="number"?withUnit("€/año")(value):formatValue(c,value)}</strong></p>}
               {isMonetaryBonus(c)&&typeof offer.annualBonusPercent==="number"&&<p className="break-words text-muted-foreground">{pointsText(offer.annualBonusPercent)} % del bruto fijo</p>}
               {(c.scoreMode==="personal"||c.scoreMode==="both")&&<p className="break-words">Valoración: {pointsText(personal??null)}/10</p>}
               {amount!==0&&c.unit!=="EUR_YEAR"&&<p className="break-words text-muted-foreground">Valor: {withUnit("€/año")(amount)}</p>}

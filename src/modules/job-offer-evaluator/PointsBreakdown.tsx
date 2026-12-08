@@ -3,6 +3,7 @@ import type { Concept, EvaluationResult, JobOffer } from "./types";
 import { objectiveValue,personalOpinion,type FuelSettings } from "./initialData";
 import { routeDistance,routeMinutes } from "./decisionMetrics";
 import { isMonetaryBonus } from "./bonusAmount";
+import {isMealBenefit,mealBenefit,mealTypes} from "./offerBenefits";
 import { Fold } from "./OfferLayout";
 
 export const pointsText=(n:number|null)=>n===null?"—":new Intl.NumberFormat("es-ES",{maximumFractionDigits:2}).format(n);
@@ -26,6 +27,7 @@ export function PointsBreakdown({result,offer,concepts,fuel,formatValue,formatCu
           const c=concepts.find(x=>x.id===item.conceptId);if(!c)return null;
           const v=objectiveValue(c,offer,fuel,concepts);
           const personal=personalOpinion(c,offer);
+          const meal=isMealBenefit(c)?mealBenefit(offer.values,c):null;
           const km=c.id==="c_commute"?routeDistance(offer):null;
           const time=c.id==="c_commute"?routeMinutes(offer):null;
           return <li key={c.id} className="py-2 space-y-1">
@@ -41,7 +43,7 @@ export function PointsBreakdown({result,offer,concepts,fuel,formatValue,formatCu
             <p className="text-muted-foreground">
               {c.scoreMode!=="personal"&&(c.objectiveSource==="fuel"
                 ?`${offer.workModality==="remoto"||offer.officeDaysPerWeek===0?"Sin desplazamiento":offer.commuteKmOneWay===undefined?"Sin distancia":offer.commuteKmOneWay+" km de ida"} · ${typeof v==="number"?formatCurrency(v)+"/año":"coste pendiente"}`
-                :formatValue(c,v))}
+                :meal&&meal.kind!==null?`${mealTypes[meal.kind]}${meal.kind!==0?(meal.annual===null?" · valor por estimar":` · ${formatCurrency(meal.annual)}/año`):""}`:formatValue(c,v))}
               {c.scoreMode==="both"?" · ":""}
               {c.scoreMode && c.scoreMode!=="objective"?`Opinión: ${pointsText(personal??null)}/10`:""}
             </p>

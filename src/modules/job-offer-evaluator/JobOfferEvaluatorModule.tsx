@@ -19,6 +19,8 @@ import { RatingScale } from "./RatingScale";
 import { WorkCalendarFields, WorkPatternFields } from "./WorkPatternFields";
 import { BriefcaseBusiness, SlidersHorizontal, ArrowLeftRight, Plus, Pencil, Gauge, Fuel, ChevronRight, Layers, MessageSquare, CalendarDays, ClipboardCheck, ChartNoAxesCombined } from "lucide-react";
 import { FuelSettingsEditor } from "./FuelSettingsEditor";
+import { EquityFields, MealFields } from "./BenefitFields";
+import {benefitNumbers,equityBenefit,equityFields,isMealBenefit,mealBenefit,mealFields,mealLabel,mealTypes,validateBenefitValues} from "./offerBenefits";
 import { BonusFields } from "./BonusFields";
 import { annualBonusAmount, BONUS_ID, isMonetaryBonus } from "./bonusAmount";
 import { GroupWeightsMixer } from "./GroupWeightsMixer";
@@ -352,10 +354,32 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
   },[invalidOfferField,showOfferModal,offerSection]);
 
   const offerValidationError=(message:string,field:string)=>{
-    const evaluationField=field.startsWith("Bonus (")||field==="Distancia de ida (km)"||field==="Tiempo de ida (min)";
+    const evaluationField=Object.values(benefitNumbers).some(entry=>entry.label===field)||field.startsWith("Bonus (")||field==="Distancia de ida (km)"||field==="Tiempo de ida (min)";
     setOfferSection(evaluationField?"evaluation":"position");
     setOfferError(message);setInvalidOfferField(field);
   };
+
+  const setBenefitValue=(key:string,value:number|undefined)=>{
+    setOfferError("");setInvalidOfferField("");
+    setOfferValues(previous=>{
+      const next={...previous};
+      if(value===undefined)delete next[key];else next[key]=value;
+      if(key===mealFields.kind&&value!==previous[key]) {
+        for(const field of [mealFields.days,mealFields.saving,mealFields.face,mealFields.used])delete next[field];
+      }
+      if(key===equityFields.kind&&value!==previous[key]) {
+        delete next[equityFields.investment];delete next[equityFields.value];
+      }
+      return next;
+    });
+  };
+  const equityGroup=groups.find(g=>g.id===(concepts.find(c=>c.id==="c_salary_base")?.groupId??"g_direct"))?.id;
+  const equityEditor=<Fold label="Acciones para empleados" quiet nested meta={equityBenefit(offerValues).kind==="available"?"Disponible":undefined}>
+    <EquityFields values={offerValues} onChange={setBenefitValue}/>
+  </Fold>;
+  const fallbackMeal=!concepts.some(isMealBenefit)&&<Fold label="Comida" quiet nested>
+    <MealFields values={offerValues} onChange={setBenefitValue}/>
+  </Fold>;
 
   const handleSaveOffer = () => {
     if(!offerTitle.trim()||!offerCompany.trim()){
@@ -386,6 +410,13 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
     const percent=offerBonusPercent===""?null:readAmount(Number(offerBonusPercent));
     if(bonusConcept&&offerBonusMode==="percent"&&offerBonusPercent!==""&&percent===null){
       offerValidationError("Introduce un porcentaje válido o deja el campo en blanco.","Bonus (% del bruto fijo)");return;
+    }
+    if(!validateBenefitValues(offerValues)){
+      const invalid=Object.entries(benefitNumbers).find(([key,{max}])=>offerValues[key]!==undefined&&
+        (readAmount(offerValues[key],max)===null||(key===mealFields.days&&!Number.isInteger(offerValues[key]))));
+      offerValidationError(invalid?"Revisa el importe o número de comidas.":"El valor que aprovechas no puede superar el importe del cheque.",
+        invalid?.[1].label??benefitNumbers[mealFields.used].label);
+      return;
     }
     let updatedOffers = [...offers];
 
@@ -946,7 +977,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
             <h3 className="sr-only">Datos y valoraciones</h3>
               {groups.map((group) => {
                 const criteria=concepts.filter(c=>c.groupId===group.id);
-                if(!criteria.length)return null;
+                if(!criteria.length&&group.id!==equityGroup)return null;
                 const pointLimits=weights.find(w=>w.group.id===group.id)?.criteria;
                 const eligible=pointLimits?.filter(entry=>entry.maxPoints>0&&!entry.concept.optional).length??0;
                 const pending=criteria.filter(c=>{
@@ -956,7 +987,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
                   const needsOpinion=mode==="personal"||(mode==="both"&&(c.personalWeight??50)>0);
                   const missingDatum=conceptSource(c)!=="value"?routeValue(c)===undefined
                     :isMonetaryBonus(c)&&offerBonusMode==="percent"?draftBonusAmount===null
-                    :c.id==="c_telework"?draftRemote<0:offerValues[c.id]===undefined;
+                    :c.id==="c_telework"?draftRemote<0:isMealBenefit(c)?mealBenefit(offerValues,c).annual===null:offerValues[c.id]===undefined;
                   return !c.optional&&((needsDatum&&missingDatum)||(needsOpinion&&!(c.id==="c_commute"&&draftRemote===5)&&offerPersonalScores[c.id]===undefined));
                 }).length;
                 return <Fold key={group.id} label={group.name} name="offer-editor" meta={eligible>0?<span className="block min-w-10 space-y-0.5">
@@ -968,7 +999,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
                     const drivesWork=c.id===intakeOwners.work,drivesCar=c.id===intakeOwners.car;
                     const measured=offerValues[c.id],source=conceptSource(c);
                     const routeTitle=drivesCar&&(c.id==="c_commute"||c.name==="Trayecto al trabajo");
-                    const title=c.name;
+                    const title=mealLabel(c);
                     const roleLevels=careerLevels(c);
                     const careerEvidenceKey=`career_evidence_${c.id}`;
                     const careerEvidenceKnown=typeof offerValues[careerEvidenceKey]==="number"&&offerValues[careerEvidenceKey]===offerPersonalScores[c.id];
@@ -978,7 +1009,11 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
 
                     {drivesWork&&workPatternFields}
                     {c.id==="c_team_direct"&&!roleLevels&&teamConfirmation}
-                    {c.scoreMode!=="personal"&&(source!=="value"?
+                    {isMealBenefit(c)?<Fold label="Editar ayuda de comida" quiet bare meta={(()=>{
+                      const kind=mealBenefit(offerValues,c).kind;return kind===null?undefined:mealTypes[kind];
+                    })()}>
+                      <MealFields values={offerValues} onChange={setBenefitValue} concept={c}/>
+                    </Fold>:c.scoreMode!=="personal"&&(source!=="value"?
                       (!drivesCar&&<p className="rounded-lg bg-muted p-2 text-xs">Dato de la ruta: <strong>{formatValue(c,routeValue(c))}</strong></p>):
                       c.id==="c_telework"?null:
                       isMonetaryBonus(c)?<BonusFields mode={offerBonusMode} unit={c.unit==="EUR_MONTH"?"EUR_MONTH":"EUR_YEAR"}
@@ -1026,8 +1061,10 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
                       </label>
                     </Fold>
                   </section>;})}</div>
+                  {group.id===equityGroup&&<div className="space-y-2">{fallbackMeal}{equityEditor}</div>}
                 </Fold>;
               })}
+            {!equityGroup&&<Fold label="Beneficios" name="offer-editor"><div className="space-y-2">{fallbackMeal}{equityEditor}</div></Fold>}
             {(!intakeOwners.work||!intakeOwners.car)&&<Fold label={!intakeOwners.work?"Modalidad y trayecto":"Trayecto al trabajo"} name="offer-editor" meta="Datos de la oferta">
               <div className="space-y-2">{!intakeOwners.work&&workPatternFields}{!intakeOwners.car&&renderRouteFields(!intakeOwners.work)}</div>
             </Fold>}

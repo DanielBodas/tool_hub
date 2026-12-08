@@ -109,23 +109,23 @@ try{
  assert.equal(await benchmark.getByRole('spinbutton',{name:'Dato del punto 3',exact:true}).isVisible(),false);
  await benchmark.getByText('Editar puntos',{exact:true}).click();
  assert.deepEqual(await frame(benchmark),benchFrame);
- await benchmark.getByRole('spinbutton',{name:'Dato del punto 3',exact:true}).fill('70000');
+ await benchmark.getByRole('spinbutton',{name:'Dato del punto 3',exact:true}).fill('52000');
  await benchmark.getByRole('button',{name:'Aplicar curva'}).click();
  await benchmark.getByRole('alert').getByText(/importes distintos/).waitFor();
  await benchmark.getByRole('button',{name:'Cargar propuesta'}).click();
- await benchmark.getByText('Fuentes del baremo').click();
+ assert.equal(await benchmark.getByText('Fuentes del baremo').count(),0);
  assert.equal(await benchmark.getByText('Rutas de carrera y salario objetivo').count(),0);
- await benchmark.getByRole('link',{name:/Luzia/}).waitFor();
+
  await checkOverflow();
  const benchPost=post();await benchmark.getByRole('button',{name:'Aplicar curva'}).click();assert.equal((await benchPost).status(),200);
  const afterBenchmark=await (await context.request.get(api)).json();
- assert.deepEqual(afterBenchmark.concepts.find(c=>c.id==='c_salary_base').scorePoints.map(p=>p.value),[55000,70000,85000,95000,110000]);
+ assert.deepEqual(afterBenchmark.concepts.find(c=>c.id==='c_salary_base').scorePoints.map(p=>p.value),[48000,52000,58000,65000,72000]);
  assert.deepEqual(afterBenchmark.offers,beforeBenchmark.offers);assert.deepEqual(afterBenchmark.gates,beforeBenchmark.gates);
  await p.reload();await nav('Configuración').click();
  await p.getByText('Otros ajustes',{exact:true}).click();
  await p.getByRole('button',{name:'Baremo salarial',exact:true}).click();
  await benchmark.getByText('Editar puntos',{exact:true}).click();
- assert.equal(await benchmark.getByRole('spinbutton',{name:'Dato del punto 5'}).inputValue(),'110000');
+ assert.equal(await benchmark.getByRole('spinbutton',{name:'Dato del punto 5'}).inputValue(),'72000');
  await benchmark.getByRole('button',{name:'Cerrar',exact:true}).last().click();
  const title='Especialista ' +('X'.repeat(65));
  const create=async (name,company)=>{
@@ -139,7 +139,7 @@ try{
    await form.getByRole('textbox',{name:'Empresa'}).fill(company);
    await form.getByRole('button',{name:'Evaluación',exact:true}).click();
    await form.getByRole('heading',{name:'Datos y valoraciones'}).waitFor();
-   await form.locator('summary').filter({hasText:'Retribución fija'}).click();
+   await form.locator('summary').filter({hasText:'Retribución y beneficios'}).click();
    await form.getByRole('spinbutton',{name:'Salario bruto fijo anual',exact:true}).fill('60000');
    if(company==='Empresa Sur'){
      await form.locator('label').filter({has:p.getByRole('radio',{name:'Porcentaje del bruto'})}).click();
@@ -150,6 +150,25 @@ try{
    }else{
      await form.getByRole('spinbutton',{name:'Bonus (€/año)',exact:true}).fill('4000');
    }
+
+   await form.getByText('Editar ayuda de comida',{exact:true}).click();
+   await form.getByRole('combobox',{name:'Tipo de ayuda de comida'}).selectOption(company==='Empresa Sur'?'2':'1');
+   if(company==='Empresa Sur'){
+     await form.getByRole('spinbutton',{name:'Importe del cheque (€/año)'}).fill('1200');
+     await form.getByRole('button',{name:'Aprovecharía todo'}).click();
+     await form.getByRole('spinbutton',{name:'Importe que aprovecharías (€/año)'}).fill('1400');
+     await form.getByRole('button',{name:'Guardar oferta'}).click();
+     await form.getByRole('alert').getByText(/no puede superar/).waitFor();
+     await form.getByRole('button',{name:'Aprovecharía todo'}).click();
+   }else{
+     await form.getByRole('spinbutton',{name:'Comidas cubiertas al año'}).fill('150');
+     await form.getByRole('spinbutton',{name:'Gasto que evitas por comida (€)'}).fill('9');
+     await form.getByText('Acciones para empleados',{exact:true}).click();
+     await form.getByRole('combobox',{name:'Plan de compra de acciones'}).selectOption('1');
+     await form.getByRole('spinbutton',{name:'Dinero que aportas tú (€)'}).fill('2100');
+     await form.getByRole('spinbutton',{name:'Ventaja que aporta la empresa (€/año)'}).fill('400');
+   }
+   assert.deepEqual(await frame(form),initialFrame);await checkOverflow();
 
    if(company==='Empresa Sur'){
      await form.locator('summary').filter({hasText:'Tiempo y conciliación'}).click();
@@ -166,7 +185,7 @@ try{
      await days.fill('24');
      await form.getByRole('button',{name:'Aumentar Vacaciones laborables',exact:true}).click();
      assert.equal(await days.inputValue(),'25');
-     await form.locator('summary').filter({hasText:'Retribución fija'}).click();
+     await form.locator('summary').filter({hasText:'Retribución y beneficios'}).click();
      assert.deepEqual(await frame(form),initialFrame);
      const benefit=form.getByRole('group',{name:'Seguro médico que usaría'});
      const no=benefit.getByRole('button',{name:'No',exact:true});
@@ -203,6 +222,13 @@ try{
  assert.doesNotMatch(await p.locator('meta[name=viewport]').getAttribute('content'), /user-scalable=no|maximum-scale=1/);
  await p.getByText('No cumple mínimos',{exact:true}).waitFor();
  const comparable=p.getByRole('region',{name:'Resumen de la comparativa'});
+ await comparable.getByText('Beneficios no salariales',{exact:true}).click();
+ for(const pattern of ['Comedor pagado','Cheque restaurante','150 comidas al año',/1[.\s]?350 €/ , /1[.\s]?200 €.*ofrecidos/,/400 €.*ventaja estimada/,/2[.\s]?100\s*€ de aportación propia/]){
+   await comparable.getByText(pattern,{exact:true}).first().waitFor();
+ }
+ assert.equal(north.values.meal_days,150);assert.equal(north.values.equity_employer_value,400);
+ assert.equal(savedValues.meal_face,1200);assert.equal(savedValues.meal_used,1200);
+ await checkOverflow();
  await comparable.getByRole('button',{name:'Ver jornada y trayecto al detalle'}).click();
  await comparable.getByText('Sueldo fijo por hora',{exact:false}).first().scrollIntoViewIfNeeded();
  const anchored=p.getByRole('navigation',{name:'Vistas de la comparativa'});
@@ -279,7 +305,7 @@ try{
      await form.getByRole('button',{name:'Evaluación',exact:true}).click();
      await form.locator('summary').filter({hasText:'Tiempo y conciliación'}).click();
      assert.equal(await form.getByRole('spinbutton',{name:'Tiempo de ida (min)'}).inputValue(),'60');
-     await form.locator('summary').filter({hasText:'Retribución fija'}).click();
+     await form.locator('summary').filter({hasText:'Retribución y beneficios'}).click();
      assert.equal(await form.getByRole('spinbutton',{name:'Bonus (% del bruto fijo)'}).inputValue(),'10');
      await form.getByRole('button',{name:'Puesto',exact:true}).click();
    }

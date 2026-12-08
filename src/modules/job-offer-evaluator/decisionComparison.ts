@@ -1,3 +1,4 @@
+import {mealBenefit,MEAL_ID} from "./offerBenefits.ts";
 import type {Concept, EvaluationResult, JobOffer} from "./types";
 import {confirmedOfficeDaysPerWeek, readAmount, routeDistance} from "./decisionMetrics.ts";
 import type {FuelSettings} from "./initialData";
@@ -34,7 +35,7 @@ export function comparisonBenefits(offer:JobOffer,concepts:Concept[]) {
   return {
     health:medical?(raw===true||raw===1?true:raw===false||raw===0?false:null):null,
     pension:annualMoney(find("c_pension"),values.c_pension),
-    meal:annualMoney(find("c_meal_vouchers"),values.c_meal_vouchers),
+    meal:mealBenefit(values,find(MEAL_ID)).annual,
     transport:annualMoney(find("c_transport"),values.c_transport),
 
   };

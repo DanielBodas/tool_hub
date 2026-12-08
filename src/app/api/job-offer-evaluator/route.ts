@@ -9,8 +9,9 @@ import { isUserAllowedForTool } from "@/lib/toolAccess";
 import { DEFAULT_CONCEPTS, isFuelSettings, normalizeOfferConcept, readFuelSettings, type FuelSettings } from "@/modules/job-offer-evaluator/initialData";
 import { isScoreFunction, validScorePoints } from "@/modules/job-offer-evaluator/scoreCurves";
 import { createDecisionPreset, copyOffersForDecisionPreset } from "@/modules/job-offer-evaluator/decisionPreset";
-import { applyMarketCurve, MARKET_ANCHORS } from "@/modules/job-offer-evaluator/marketBenchmark";
+import { applyMarketCurve, MARKET_ANCHORS, refreshMarketDefault } from "@/modules/job-offer-evaluator/marketBenchmark";
 import { EMPTY_DECISION_GATES, isDecisionGates, readDecisionGates, type DecisionGates } from "@/modules/job-offer-evaluator/decisionGates";
+import {compensationLabel,mealLabel,validateBenefitValues} from "@/modules/job-offer-evaluator/offerBenefits";
 import type { Concept, ConceptGroup, JobOffer } from "@/modules/job-offer-evaluator/types";
 
 loadAllToolEnvs();
@@ -59,7 +60,7 @@ function validWorkspace(data:Record<string,unknown>){
         : optional(c.scorePoints,validScorePoints))&&
       optional(c.scoreZero,number)&&optional(c.scoreTen,number)&&optional(c.bonusPoints,v=>number(v,0,20))&&
       optional(c.personalWeight,v=>number(v,0,100))&&optional(c.monetaryEquivalencePerUnit,number))&&
-    data.offers.every(o=>text(o.title)&&text(o.company)&&records(o.values,v=>typeof v==="boolean"||number(v))&&
+    data.offers.every(o=>text(o.title)&&text(o.company)&&records(o.values,v=>typeof v==="boolean"||number(v))&&validateBenefitValues(o.values as JobOffer["values"])&&
       optional(o.annualBonusPercent,v=>v===null||number(v,0))&&
       optional(o.personalScores,v=>records(v,n=>number(n,0,10)))&&optional(o.conceptNotes,v=>records(v,text))&&
       optional(o.commuteKmOneWay,v=>number(v,0))&&optional(o.commuteMinutesRoundTrip,v=>number(v,0,1440))&&
@@ -71,7 +72,7 @@ export async function GET(){
   try{
     const db=await database();
     const saved:Snapshot|null=await collection(db).findOne({_id:ID});
-    if(saved) return reply({offers:saved.offers,concepts:saved.concepts.map(normalizeOfferConcept),groups:saved.groups,fuel:readFuelSettings(saved.fuel),gates:readDecisionGates(saved.gates),revision:saved.revision});
+    if(saved) return reply({offers:saved.offers,concepts:refreshMarketDefault(saved.concepts.map(normalizeOfferConcept)).map(c=>({...c,name:mealLabel(c)})),groups:saved.groups.map(g=>({...g,name:compensationLabel(g)})),fuel:readFuelSettings(saved.fuel),gates:readDecisionGates(saved.gates),revision:saved.revision});
     // Reading the initial workspace never writes anything. The first explicit save creates the new record.
     const previous:Snapshot|null=await collection(db).findOne({_id:LEGACY_ID});
     let sourceOffers:JobOffer[],sourceConcepts:Concept[];

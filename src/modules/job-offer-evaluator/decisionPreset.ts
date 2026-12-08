@@ -1,9 +1,10 @@
+import {mealFields,equityFields,validateBenefitValues} from "./offerBenefits.ts";
 import {confirmedOfficeDaysPerWeek,readAmount} from "./decisionMetrics.ts";
 import type {Concept,ConceptGroup,JobOffer} from "./types";
 
 const DIRECT="g_direct", TIME="g_flexibility", ROLE="g_role", ENVIRONMENT="g_environment";
 const GROUPS:readonly ConceptGroup[]=[
-  {id:DIRECT,name:"Retribución fija",description:"Bruto fijo anual. Lo variable y los beneficios se ven aparte.",color:"emerald",weight:30},
+  {id:DIRECT,name:"Retribución y beneficios",description:"Fijo bruto, objetivos y beneficios, por separado.",color:"emerald",weight:30},
   {id:TIME,name:"Tiempo y conciliación",description:"Cuánto tiempo me cuesta el puesto y cuánto control tengo sobre mi jornada.",color:"indigo",weight:30},
   {id:ROLE,name:"Puesto y futuro",description:"Qué podré decidir, a quién dirigiré y hacia dónde me lleva este puesto.",color:"blue",weight:25},
   {id:ENVIRONMENT,name:"Entorno y estabilidad",description:"Cómo se trabaja, con quién y con qué estabilidad.",color:"amber",weight:15},
@@ -30,7 +31,7 @@ export function createDecisionPreset(referenceFixed?:number):{groups:ConceptGrou
     extra("c_bonus_annual",DIRECT,"Bonus objetivo","Importe bruto anual o porcentaje del fijo al alcanzar objetivos. No es dinero garantizado.", "EUR_YEAR","monetary_direct",2,10000),
     extra("c_pension",DIRECT,"Aportación empresarial a pensiones","Aportación anual de la empresa; es ahorro diferido, no sueldo disponible.","EUR_YEAR","monetary_direct",1,3000),
     extra("c_health",DIRECT,"Seguro médico que usaría","Marca Sí solo si lo ofrece la empresa y lo aprovecharías. No se convierte a salario.","BOOLEAN","weighted_score",1,1),
-    extra("c_meal_vouchers",DIRECT,"Comedor o transporte","Importe mensual aprovechable de comedor o transporte, sin contar dos veces el mismo beneficio.","EUR_MONTH","monetary_direct",1,150),
+    extra("c_meal_vouchers",DIRECT,"Comida","Solo el valor que realmente aprovechas. No es sueldo.","EUR_MONTH","monetary_direct",1,150),
     {id:"c_sign_on",groupId:DIRECT,name:"Pago de incorporación",description:"Importe de una sola vez. No forma parte del salario recurrente.",unit:"CUSTOM",customUnit:"€ (pago único)",type:"weighted_score",weight:0,isPositive:true,scoreMode:"objective"},
     {
       id:"c_commute",groupId:TIME,name:"Trayecto al trabajo",
@@ -123,6 +124,11 @@ export function copyOffersForDecisionPreset(offers:readonly JobOffer[],previousC
       if(sameRubric&&rating!==null)personalScores[to.id]=rating;
       const note=offer.conceptNotes?.[to.id];
       if(note&&(sameRubric||Object.hasOwn(values,to.id)||to.id==="c_commute"))conceptNotes[to.id]=note;
+    }
+    if(validateBenefitValues(offer.values??{})){
+      for(const key of [...Object.values(mealFields),...Object.values(equityFields)]){
+        const value=offer.values?.[key];if(typeof value==="number")values[key]=value;
+      }
     }
     const percent=bonusCanConvert?(offer.annualBonusPercent===null?null:readAmount(offer.annualBonusPercent)??undefined):undefined;
     if(percent!==undefined)delete values.c_bonus_annual;

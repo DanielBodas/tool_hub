@@ -2,6 +2,7 @@
 import {CircleCheck, CircleHelp, CircleX, Gift, ShieldCheck} from "lucide-react";
 import {Fold, compactButton} from "./OfferLayout";
 import type {evaluateDecisionGates} from "./decisionGates";
+import {equityBenefit,mealBenefit,MEAL_ID,mealTypes} from "./offerBenefits";
 import {comparisonBenefits} from "./decisionComparison";
 import type {Concept,JobOffer} from "./types";
 
@@ -46,28 +47,61 @@ export function DecisionGateDetails({results,names,onEdit}:{results:readonly [Ga
   </Fold>;
 }
 
-export function DecisionBenefits({offers,concepts,money}:{offers:[JobOffer,JobOffer];concepts:Concept[];money:(value:number)=>string}){
+export function DecisionBenefits({offers,concepts,money,oneTimeMoney}:{offers:[JobOffer,JobOffer];concepts:Concept[];money:(value:number)=>string;oneTimeMoney:(value:number)=>string}){
   const left=comparisonBenefits(offers[0],concepts);
   const right=comparisonBenefits(offers[1],concepts);
-  const names:{key:keyof typeof left;id:string;label:string}[]=[
+  const meals=offers.map(o=>mealBenefit(o.values,concepts.find(c=>c.id===MEAL_ID)));
+  const equities=offers.map(o=>equityBenefit(o.values));
+  const names:{key:"health"|"pension"|"transport";id:string;label:string}[]=[
     {key:"health",id:"c_health",label:"Seguro médico"},
     {key:"pension",id:"c_pension",label:"Aportación a pensiones"},
-    {key:"meal",id:"c_meal_vouchers",label:"Comedor"},
     {key:"transport",id:"c_transport",label:"Transporte"},
   ];
-  const entries=names.filter(row=>concepts.some(c=>c.id===row.id));
+  const entries=names.filter(row=>concepts.some(c=>c.id===row.id)&&(left[row.key]!==null||right[row.key]!==null));
   const value=(n:number|boolean|null)=>n===null?"Sin dato":typeof n==="boolean"?n?"Sí":"No":money(n);
+  const delta=meals[0].annual!==null&&meals[1].annual!==null?meals[1].annual-meals[0].annual:null;
+  const hasFood=meals.some(m=>m.kind!==null||m.annual!==null);
+  const hasEquity=equities.some(e=>e.kind!==null);
+  const cell=(i:number)=>`min-w-0 break-words ${i?"border-l border-border/70 pl-3":""}`;
   return <Fold inset label="Beneficios no salariales" icon={Gift} meta="No sumados al sueldo">
-    {entries.length?<dl className="divide-y divide-border/60 px-1.5">
+    {hasFood||hasEquity||entries.length?<dl className="divide-y divide-border/60 px-1.5">
+      {hasFood&&<div className="py-2">
+        <dt className="flex flex-wrap items-center justify-between gap-1 text-xs font-semibold">Comida
+          {delta!==null&&delta!==0&&<span className="rounded bg-primary/10 px-1.5 py-0.5 text-primary">{delta>0?"+":"−"}{money(Math.abs(delta))}<span className="sr-only"> de valor de {offers[1].title} frente a {offers[0].title}</span></span>}
+        </dt>
+        <dd className="mt-1 grid grid-cols-2 gap-3 text-xs">
+          {meals.map((m,i)=><div key={i} className={cell(i)}>
+            <span className="sr-only">{offers[i].title}: </span>
+            <strong className="block text-sm">{m.kind===null?m.annual===null?"Sin dato":"Tipo no indicado":mealTypes[m.kind]}</strong>
+            {m.kind===1&&m.days!==null&&<span className="block text-muted-foreground">{m.days} comidas al año</span>}
+            {m.kind===2&&m.face!==null&&<span className="block text-muted-foreground">{money(m.face)} ofrecidos</span>}
+            {m.kind!==0&&(m.kind!==null||m.annual!==null)&&
+              <span className="block">{m.annual===null?"Valor por estimar":`${money(m.annual)} aprovechables`}</span>}
+          </div>)}
+        </dd>
+      </div>}
+      {hasEquity&&<div className="py-2">
+        <dt className="text-xs font-semibold">Acciones para empleados</dt>
+        <dd className="mt-1 grid grid-cols-2 gap-3 text-xs">
+          {equities.map((e,i)=><div key={i} className={cell(i)}>
+            <span className="sr-only">{offers[i].title}: </span>
+            <strong className="block text-sm">{e.kind==="available"?"Plan disponible":e.kind==="none"?"Sin plan":"Sin dato"}</strong>
+            {e.kind==="available"&&<>
+              <span className="block">{e.annual===null?"Ventaja por estimar":`${money(e.annual)} de ventaja estimada`}</span>
+              {e.investment!==null&&<span className="block text-muted-foreground">{oneTimeMoney(e.investment)} de aportación propia</span>}
+            </>}
+          </div>)}
+        </dd>
+        <p className="mt-1 text-[11px] text-muted-foreground">No es sueldo ni puntúa. La ventaja depende de las condiciones del plan.</p>
+      </div>}
       {entries.map(({key,label})=><div key={key} className="py-2">
         <dt className="text-xs font-semibold">{label}</dt>
         <dd className="mt-1 grid grid-cols-2 gap-3 text-sm font-bold tabular-nums">
-          {[left[key],right[key]].map((n,i)=><div key={i} className={`min-w-0 break-words ${i?"border-l border-border/70 pl-3":""} ${n===null?"font-normal text-muted-foreground":""}`}>
+          {[left[key],right[key]].map((n,i)=><div key={i} className={cell(i)}>
             <span className="sr-only">{offers[i].title}: </span>{value(n)}
           </div>)}
         </dd>
       </div>)}
-    </dl>:<p className="px-1.5 text-xs text-muted-foreground">No hay beneficios comparables configurados.</p>}
-    <p className="px-1.5 pt-1.5 text-[11px] text-muted-foreground">Los importes son anuales. La aportación a pensiones es ahorro diferido.</p>
+    </dl>:<p className="px-1.5 text-xs text-muted-foreground">No hay beneficios informados.</p>}
   </Fold>;
 }
