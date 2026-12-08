@@ -37,7 +37,7 @@ export function OfferDetailSummary({offer,result,modality,gates}:{offer:JobOffer
       {missing>0&&<span className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-1.5 py-0.5 font-semibold text-amber-800 dark:text-amber-400">
         <Clock3 size={12} aria-hidden="true" className="shrink-0"/>{total!==null?"Provisional · ":""}{missing===1?"1 dato pendiente":`${missing} datos pendientes`}
       </span>}
-      <GatePill state={gates.state} compact/>
+      {gates.checks.length===0&&<GatePill state={gates.state} compact/>}
     </div>
   </section>;
 }

@@ -67,6 +67,7 @@ try{
  const demo=p.getByRole('region',{name:'Ejemplo ficticio'});
  await demo.getByText('Ejemplo ficticio').waitFor();
  await p.getByText('No cumple mínimos',{exact:true}).waitFor();
+ await p.getByRole('region',{name:'Imprescindibles por revisar'}).getByText('Trayecto semanal',{exact:true}).waitFor();
  await p.getByText(/^Bonus objetivo/).waitFor();
  await p.getByText(/^Combustible si vas en coche/).waitFor();
  await p.getByText('Beneficios no salariales',{exact:true}).click();
@@ -242,6 +243,7 @@ try{
  await nav('Comparar').click();await p.getByRole('region',{name:'Puestos comparados'}).getByRole('button',{name:'Cambiar Oferta Sur, Empresa Sur'}).waitFor();await checkOverflow();
  assert.doesNotMatch(await p.locator('meta[name=viewport]').getAttribute('content'), /user-scalable=no|maximum-scale=1/);
  await p.getByText('No cumple mínimos',{exact:true}).waitFor();
+ await p.getByRole('region',{name:'Imprescindibles por revisar'}).getByText('Trayecto semanal',{exact:true}).waitFor();
  const comparable=p.getByRole('region',{name:'Resumen de la comparativa'});
  await comparable.getByText('Beneficios no salariales',{exact:true}).click();
  for(const pattern of ['Comedor pagado','Cheque restaurante','150 comidas al año',/1[.\s]?200 €.*aprovechables/, /1[.\s]?200 €.*ofrecidos/,/400 €.*ventaja estimada/,/2[.\s]?100\s*€ de aportación propia/]){
@@ -396,9 +398,12 @@ try{
  assert.ok(Number.isFinite(totalShown)&&Math.abs(totalShown-baseShown-extraShown)<0.001,'The central score includes the extra points');
 
  assert.ok(heroBox.height<205,`Expected compact summary, found ${heroBox.height}px`);
- await offerDetails.getByText('Imprescindibles',{exact:true}).click();
- await offerDetails.getByText(/no cumple · 4 h\/semana/).waitFor();
- await offerDetails.getByText(/Teletrabajo: no cumple.*Mínimo: 4/).waitFor();
+ const essentials=offerDetails.getByRole('region',{name:'Imprescindibles',exact:true});
+ for(const [name,detail] of [['Trayecto semanal',/4 h\/semana.*Máximo/],['Teletrabajo',/Mínimo: 4/]]){
+   const failed=essentials.getByRole('listitem').filter({has:essentials.getByText(name,{exact:true})});
+   await failed.getByText('No cumple',{exact:true}).waitFor();
+   await failed.getByText(detail).waitFor();
+ }
  await offerDetails.getByText('Tiempo y conciliación',{exact:true}).click();
  await offerDetails.getByRole('listitem').filter({hasText:'Teletrabajo'}).getByText(/Nota del concepto: 10\/10/).waitFor();
  await offerDetails.getByText('12 km · 60 min de ida',{exact:true}).waitFor();

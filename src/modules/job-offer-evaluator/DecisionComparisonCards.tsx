@@ -22,29 +22,69 @@ export function GatePill({state,compact=false}:{state:GateResult["state"];compac
   </span>;
 }
 
+const flaggedChecks=(result:GateResult)=>result.checks.filter(check=>check.state!=="passes")
+  .sort((a,b)=>Number(a.state==="pending")-Number(b.state==="pending"));
+
+function GateCheckList({checks}:{checks:GateResult["checks"]}){
+  return <ul className="space-y-1">
+    {checks.map(({id,label,state,detail})=>{
+      const {Icon,color}=gateStyle[state];
+      const status=state==="passes"?"Cumple":state==="fails"?"No cumple":"Pendiente";
+      return <li key={id} className={`rounded-lg border px-2.5 py-1.5 text-xs ${state==="fails"?"border-rose-500/25 bg-rose-500/5":state==="pending"?"border-amber-500/25 bg-amber-500/5":"border-border bg-card"}`}>
+        <div className="flex items-start justify-between gap-2">
+          <strong className="min-w-0 pt-0.5 [overflow-wrap:anywhere]">{label}</strong>
+          <span className={`inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-bold ${color}`}>
+            <Icon size={12} aria-hidden="true"/>{status}
+          </span>
+        </div>
+        <p className="mt-0.5 text-muted-foreground [overflow-wrap:anywhere]">{detail}</p>
+      </li>;
+    })}
+  </ul>;
+}
+
+export function OfferDecisionGates({result}:{result:GateResult}){
+  if(!result.checks.length)return null;
+  const flagged=flaggedChecks(result),passed=result.checks.filter(check=>check.state==="passes");
+  return <section aria-label="Imprescindibles" className="space-y-1.5">
+    <h3 className="text-sm font-bold">Imprescindibles</h3>
+    {flagged.length>0&&<GateCheckList checks={flagged}/>}
+    {passed.length>0&&<Fold quiet label={flagged.length?"Requisitos que sí cumple":"Cumple todos los mínimos"} meta={flagged.length?passed.length:undefined}>
+      <GateCheckList checks={passed}/>
+    </Fold>}
+  </section>;
+}
+
 export function DecisionGateDetails({results,names,onEdit}:{results:readonly [GateResult,GateResult];names:[string,string];onEdit?:()=>void}){
   const active=results.some(r=>r.checks.length>0);
-  return <Fold quiet label="Mínimos para cambiar" icon={ShieldCheck} meta={active?undefined:"Sin configurar"}>
-    <div className="space-y-2">
-      {active?<div className="grid grid-cols-2 gap-2">
-        {results.map(({state,checks},i)=><div key={i} className="min-w-0 space-y-1 rounded-md bg-card px-1.5 py-1.5">
-          <p className="line-clamp-2 [overflow-wrap:anywhere] text-xs font-bold">{names[i]}</p>
-          {state==="reference"?<p className="text-xs text-muted-foreground">Es tu referencia: no se le aplican los mínimos.</p>:
-            <ul className="space-y-1">
-              {checks.map(({id,label,state,detail})=>{
-                const {Icon,color}=gateStyle[state];
-                const status=state==="passes"?"Cumple":state==="fails"?"No cumple":"Pendiente";
-                return <li key={id} className="text-xs">
-                  <div className="flex items-start gap-1"><Icon size={12} aria-hidden="true" className={`mt-0.5 shrink-0 rounded-full ${color}`}/><strong className="break-words">{label}</strong></div>
-                  <span className="text-muted-foreground">{status}: {detail}</span>
-                </li>;
-              })}
-            </ul>}
+  const review=results.flatMap((result,i)=>{
+    const checks=flaggedChecks(result);
+    return checks.length?[{name:names[i],checks,index:i}]:[];
+  });
+  return <div className="space-y-1.5">
+    {review.length>0&&<section aria-label="Imprescindibles por revisar" className="space-y-1.5">
+      <h3 className="text-sm font-bold">Imprescindibles por revisar</h3>
+      <div className={`grid gap-2 ${review.length>1?"sm:grid-cols-2":""}`}>
+        {review.map(({name,checks,index})=><div key={index} className="min-w-0 space-y-1">
+          <h4 className="text-xs font-semibold text-muted-foreground [overflow-wrap:anywhere]">{name}</h4>
+          <GateCheckList checks={checks}/>
         </div>)}
-      </div>:<p className="text-xs text-muted-foreground">Son condiciones aparte de la nota. Si una no se cumple, una nota alta no la compensa.</p>}
-      {onEdit&&<button type="button" className={compactButton} onClick={onEdit}>Editar mínimos</button>}
-    </div>
-  </Fold>;
+      </div>
+    </section>}
+    <Fold quiet label={review.length?"Otros requisitos y ajustes":"Mínimos para cambiar"} icon={ShieldCheck} meta={active?undefined:"Sin configurar"}>
+      <div className="space-y-2">
+        {active?<div className="grid gap-2 sm:grid-cols-2">
+          {results.map(({state,checks},i)=><div key={i} className="min-w-0 space-y-1 rounded-md bg-card px-1.5 py-1.5">
+            <p className="text-xs font-bold [overflow-wrap:anywhere]">{names[i]}</p>
+            {state==="reference"?<p className="text-xs text-muted-foreground">Es tu referencia: no se le aplican los mínimos.</p>:
+              checks.some(check=>check.state==="passes")?<GateCheckList checks={checks.filter(check=>check.state==="passes")}/>:
+                <p className="text-xs text-muted-foreground">No hay otros requisitos confirmados.</p>}
+          </div>)}
+        </div>:<p className="text-xs text-muted-foreground">Son condiciones aparte de la nota. Si una no se cumple, una nota alta no la compensa.</p>}
+        {onEdit&&<button type="button" className={compactButton} onClick={onEdit}>Editar mínimos</button>}
+      </div>
+    </Fold>
+  </div>;
 }
 
 export function DecisionBenefits({offers,concepts,money,oneTimeMoney,mealSaving}:{offers:[JobOffer,JobOffer];concepts:Concept[];money:(value:number)=>string;oneTimeMoney:(value:number)=>string;mealSaving:number}){

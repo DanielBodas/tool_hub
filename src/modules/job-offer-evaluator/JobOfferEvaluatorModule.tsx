@@ -4,7 +4,7 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { Meter, NumberStepper, SegmentStrip, YesNo, groupTone } from "./VisualControls";
 import { OfferDetailSummary } from "./OfferDetailSummary";
-import { GatePill } from "./DecisionComparisonCards";
+import { OfferDecisionGates } from "./DecisionComparisonCards";
 import { OfferComparison } from "./OfferComparison";
 import { DecisionExampleBanner, DecisionProfileControls } from "./DecisionPreviewControls";
 import { createDecisionPreset, createDecisionDemoOffers } from "./decisionPreset";
@@ -872,11 +872,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
       {selectedDetail&&selectedResult&&detailGateResult&&<Editor title={selectedDetail.title} onClose={()=>setOfferDetailId("")}
         footer={<button className={primaryButton+" w-full sm:w-auto"} type="button" onClick={()=>compareFrom(selectedDetail)}><ArrowLeftRight size={15} aria-hidden="true" className="mr-2"/> Comparar este puesto</button>}>
         <OfferDetailSummary offer={selectedDetail} result={selectedResult} modality={formatModalityText(selectedDetail,true)} gates={detailGateResult}/>
-        {detailGateResult.checks.length>0&&<Fold quiet label="Imprescindibles" meta={<GatePill state={detailGateResult.state} compact/>}>
-          <ul className="divide-y divide-border/60 px-1 text-xs">{detailGateResult.checks.map(check=><li key={check.id} className="py-1.5">
-            <strong>{check.label}:</strong> {check.state==="passes"?"cumple":check.state==="fails"?"no cumple":"pendiente"} · {check.detail}
-          </li>)}</ul>
-        </Fold>}
+        <OfferDecisionGates result={detailGateResult}/>
         <h3 className="font-bold">Puntos por grupo</h3>
         <PointsBreakdown result={selectedResult} offer={selectedDetail} concepts={concepts} fuel={fuel} mealSaving={mealSaving} formatValue={formatValue} formatCurrency={formatCurrency}/>
         <Fold quiet label="Más información">
