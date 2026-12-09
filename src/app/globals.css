@@ -70,9 +70,3 @@ body {
 }
 html { scroll-padding-top: var(--app-header-height); }
 
-/* Last-resort escape if a client bundle fails to hydrate. */
-@keyframes startup-failsafe {
-  0%, 99% { visibility: visible; }
-  100% { visibility: hidden; pointer-events: none; }
-}
-.app-startup-splash { animation: startup-failsafe 8s linear forwards; }
