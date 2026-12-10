@@ -1,9 +1,10 @@
-import { chromium, expect } from "@playwright/test";
+import { chromium, webkit, expect } from "@playwright/test";
 import assert from "node:assert/strict";
 const origin = process.env.TEST_ORIGIN ?? "http://127.0.0.1:4300";
-const browser = await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, headless: true, args:["--no-sandbox"] });
+const browser = process.env.BABY_WEBKIT ? await webkit.launch() :
+  await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, headless: true, args:["--no-sandbox"] });
 try {
-  const page = await browser.newPage({ viewport: { width: Number(process.env.BABY_VIEWPORT_WIDTH ?? 320), height: 680 }, isMobile: true, hasTouch: true });
+  const page = await browser.newPage({ viewport: { width: Number(process.env.BABY_VIEWPORT_WIDTH ?? 320), height: 680 }, isMobile: true, hasTouch: true, locale: "es-ES" });
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   const path = origin + "/tools/baby-inventory";
@@ -46,10 +47,8 @@ try {
   if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-calculator.png",fullPage:true});
   await calculator.getByRole("button", { name: "Anotar oferta" }).click();
   await expect(page.getByText(/Primero crea el producto/)).toBeVisible();
-  await page.getByLabel("Marca y modelo").fill("Pañales prueba");
-  await page.getByLabel("Talla").fill("3");
-  await page.getByLabel("Unidades en casa").fill("10");
-  await page.getByLabel("Avisar al quedar (ud.)").fill("5");
+  await expect(page.locator("form").locator("input, select")).toHaveCount(1);
+  await page.getByLabel("Nombre del producto").fill("Pañales");
   await page.getByRole("button", { name: "Guardar producto" }).click();
   await expect(page.getByText("Producto guardado.")).toBeVisible();
   await expect(page.getByLabel("Fecha", {exact:true})).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
@@ -57,6 +56,9 @@ try {
   assert.equal((await (await page.request.get(api)).json()).offers.length, 0);
   await page.getByRole("button", { name: "Volver sin guardar" }).click();
   await page.getByRole("button", { name: "Inventario", exact:true }).click();
+  await page.getByRole("button", {name:/Cambiar cantidad/}).click();
+  await page.getByLabel("Cantidad actual").fill("10");
+  await page.getByRole("button", {name:"Guardar cantidad"}).click();
   await page.getByRole("button", { name: "Restar una unidad", exact:false }).click();
   await expect(page.locator("article").getByText("9", {exact:true})).toBeVisible();
   await expect(page.getByText("Reponer", {exact:true})).toHaveCount(0);
@@ -76,6 +78,17 @@ try {
   await page.getByRole("button", {name:"Nueva oferta",exact:true}).click();
   await expect(page.locator("form").locator("input:not([type=hidden]), select")).toHaveCount(5);
   assert.equal(await page.locator("form").locator("input:not([type=hidden])").first().getAttribute("name"), "date");
+  const date = page.getByLabel("Fecha",{exact:true});
+  assert.ok(await date.evaluate(input => {
+    const rect = input.getBoundingClientRect();
+    const parent = input.parentElement.getBoundingClientRect();
+    const style = getComputedStyle(input);
+    return rect.left >= parent.left && rect.right <= parent.right && rect.right <= innerWidth &&
+      style.paddingInlineStart === "0px" && style.paddingInlineEnd === "0px" &&
+      document.documentElement.scrollWidth <= innerWidth;
+  }));
+  const firstDate = new Date(Date.parse(await date.inputValue()) - 86400000).toISOString().slice(0,10);
+  await date.fill(firstDate);
   await page.getByLabel("Tienda o web").fill("Tienda A");
   await page.getByLabel("Unidades totales").fill("40");
   await page.getByLabel("Precio total (€)").fill("10,00");
@@ -122,6 +135,24 @@ try {
   await expect(page.getByText("Oferta guardada.")).toBeVisible();
   const savedLegacy = (await (await page.request.get(api)).json()).offers.find(o => o.id === legacy.id);
   for (const key of ["price","shipping","unitsPerPack","freeUnits","terms"]) assert.equal(savedLegacy[key],legacy[key]);
+  await page.locator("article").filter({hasText:"Tienda B"}).getByRole("button", {name:"Deshacer compra"}).click();
+  await expect(page.getByText("80 unidades",{exact:true})).toBeVisible();
+  await page.getByRole("button", {name:"Confirmar"}).click();
+  await expect(page.getByText("Compra deshecha. La oferta sigue guardada.")).toBeVisible();
+  await expect(page.locator("article").filter({hasText:"Tienda B"}).getByRole("button", {name:"Registrar compra"})).toBeVisible();
+  const afterUndo = await (await page.request.get(api)).json();
+  assert.equal(afterUndo.products[0].stock,9);
+  assert.equal(afterUndo.offers.length,2);
+  assert.equal(afterUndo.offers.find(o => o.shop === "Tienda A").date, firstDate);
+  assert.equal(afterUndo.offers.find(o => o.shop === "Tienda B").bought,false);
+  await page.getByRole("button", {name:"Inventario",exact:true}).click();
+  for (const name of ["Toallitas","Empapadores"]) {
+    await page.getByRole("button", {name:"Añadir producto"}).click();
+    await expect(page.locator("form").locator("input, select")).toHaveCount(1);
+    await page.getByLabel("Nombre del producto").fill(name);
+    await page.getByRole("button", {name:"Guardar producto"}).click();
+    await expect(page.getByRole("heading", {name,exact:true})).toBeVisible();
+  }
   assert.equal((await page.request.put(api, { data: {...data,revision:null} })).status(), 409);
   assert.deepEqual(errors, []);
   console.log("Mobile smoke: private access, dashboard, stock, price comparison, purchase and reload.");

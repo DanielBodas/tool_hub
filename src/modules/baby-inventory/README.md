@@ -2,7 +2,7 @@
 
 La tarjeta se descubre desde `metadata.ts`. La página usa `ToolBaseLayout` y la pantalla común `ToolSecurityGate`. Página y API aplican la misma autorización; el desbloqueo por PIN usa el endpoint común y una cookie firmada que se invalida al cerrar sesión.
 
-Inventario muestra solo unidades en casa y aviso de reposición por producto; el mínimo se aplica de forma inclusiva y cero siempre se muestra como sin stock. Las ofertas se guardan por fecha, producto, tienda, importe total y unidades totales. Registrar una compra en Ofertas conserva las unidades realmente recibidas y suma ese número al stock una sola vez. Las compras antiguas sin cantidad no se estiman. Se conserva el precio unitario de las ofertas anteriores con gastos o unidades adicionales.
+Un producto nuevo solo pide nombre. Se crea con stock y mínimo a cero; toca el contador o el aviso para cambiarlos. Los productos antiguos mantienen sus datos y vínculos a ofertas. Las ofertas se guardan por fecha, producto, tienda, importe total y unidades totales. Registrar la compra suma las unidades recibidas al stock una sola vez. Deshacerla conserva la oferta y retira la cantidad confirmada, sin dejar el stock negativo. Una compra antigua sin cantidad requiere indicar el ajuste o introducir cero para solo desmarcarla. Se conserva el precio unitario de las ofertas anteriores con gastos o unidades adicionales.
 
 En el proyecto existente de Vercel:
 

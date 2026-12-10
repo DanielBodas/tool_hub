@@ -13,6 +13,18 @@ export function stockStatus({ stock, minimum }: Pick<Product, "stock" | "minimum
   return stock === 0 ? "Sin stock" : stock <= minimum ? "Reponer" : null;
 }
 
+export function undoPurchase(inventory: Inventory, offerId: string, withdraw: number): Inventory | null {
+  const offer = inventory.offers.find(o => o.id === offerId);
+  const product = inventory.products.find(p => p.id === offer?.productId);
+  if (!offer?.bought || !product || !Number.isInteger(withdraw) || withdraw < 0 ||
+      withdraw > Math.min(offer.boughtUnits ?? product.stock, product.stock)) return null;
+  return {
+    ...inventory,
+    products: inventory.products.map(p => p.id === product.id ? { ...p, stock: p.stock - withdraw } : p),
+    offers: inventory.offers.map(o => o.id === offer.id ? { ...o, bought: false, boughtUnits: undefined } : o),
+  };
+}
+
 export const total = (offer: Pick<Offer, "price" | "shipping">) => offer.price + offer.shipping;
 export const unitCost = (offer: OfferAmounts) => total(offer) / units(offer);
 export const euros = (cents: number, precision = 2) =>

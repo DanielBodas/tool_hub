@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { activity, estimate, quickUnitPrice, stockStatus, unitCost, units, validInventory } from "../src/modules/baby-inventory/model.ts";
+import { activity, estimate, quickUnitPrice, stockStatus, undoPurchase, unitCost, units, validInventory } from "../src/modules/baby-inventory/model.ts";
 
 const a = { id:"offer", productId:"item", shop:"Tienda", url:"", date:"2026-12-08", until:"2026-12-15", packs:2, unitsPerPack:45, freeUnits:10, price:1800, shipping:200, gift:"Toallitas", terms:"", regular:false, bought:false };
 const normal = { ...a, id:"normal", regular:true, date:"2026-12-01", packs:1, unitsPerPack:40, freeUnits:0, price:1000, shipping:0 };
@@ -57,4 +57,20 @@ test("purchase count must be positive, actual and compatible with existing bough
     [{bought:false,boughtUnits:80}, false],
   ]) assert.equal(validInventory({...workspace, offers:[{...a,...changes}]}),valid);
   assert.equal(unitCost({...a,bought:true,boughtUnits:80}),20);
+});
+
+
+test("undo reverses the recorded stock exactly once and keeps the offer", () => {
+  const withPurchase = {...workspace, products:[{...products[0],stock:100}], offers:[{...a,bought:true,boughtUnits:80}, normal]};
+  const result = undoPurchase(withPurchase, a.id, 80);
+  assert.equal(result.products[0].stock,20);
+  assert.equal(result.offers[0].bought,false);
+  assert.equal(result.offers[0].boughtUnits,undefined);
+  assert.equal(result.offers[0].price,a.price);
+  assert.equal(undoPurchase(result,a.id,80),null);
+  assert.equal(undoPurchase(withPurchase,a.id,81),null);
+  const low = {...withPurchase,products:[{...products[0],stock:5}]};
+  assert.equal(undoPurchase(low,a.id,80),null);
+  assert.equal(undoPurchase(low,a.id,5).products[0].stock,0);
+  assert.equal(undoPurchase({...low,offers:[{...a,bought:true}]},a.id,0).products[0].stock,5);
 });
