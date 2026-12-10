@@ -1,4 +1,4 @@
-export type Product = { id: string; category: string; name: string; size: string; stock: number; minimum: number };
+export type Product = { id: string; category: string; name: string; size: string; stock: number; minimum: number; archived?: boolean };
 export type Offer = {
   id: string; productId: string; shop: string; url: string; date: string; until: string;
   packs: number; unitsPerPack: number; freeUnits: number; price: number; shipping: number;
@@ -11,6 +11,16 @@ export const productName = (p: Product) => [p.name, p.size && (p.category === "P
 export const units = (offer: Pick<Offer, "packs" | "unitsPerPack" | "freeUnits">) => offer.packs * offer.unitsPerPack + offer.freeUnits;
 export function stockStatus({ stock, minimum }: Pick<Product, "stock" | "minimum">) {
   return stock === 0 ? "Sin stock" : stock <= minimum ? "Reponer" : null;
+}
+
+export function removeProduct(inventory: Inventory, productId: string): Inventory | null {
+  const product = inventory.products.find(p => p.id === productId);
+  if (!product || product.archived) return null;
+  const keepHistory = inventory.offers.some(o => o.productId === productId);
+  const products = keepHistory
+    ? inventory.products.map(p => p.id === productId ? { ...p, stock: 0, archived: true } : p)
+    : inventory.products.filter(p => p.id !== productId);
+  return { ...inventory, products };
 }
 
 export function undoPurchase(inventory: Inventory, offerId: string, withdraw: number): Inventory | null {
@@ -80,7 +90,8 @@ export function validInventory(v: unknown): v is Inventory {
   const products = new Set<string>();
   for (const p of v.products) {
     if (!object(p) || !id(p.id) || products.has(p.id) || !str(p.category, 40, true) || !str(p.name, 90, true) ||
-        !str(p.size, 35, p.category === "Pañales") || !int(p.stock, 0, 1000000) || !int(p.minimum, 0, 1000000)) return false;
+        !str(p.size, 35, p.category === "Pañales") || !int(p.stock, 0, 1000000) || !int(p.minimum, 0, 1000000) ||
+        (p.archived !== undefined && typeof p.archived !== "boolean")) return false;
     products.add(p.id);
   }
   const offerIds = new Set<string>();

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { activity, estimate, quickUnitPrice, stockStatus, undoPurchase, unitCost, units, validInventory } from "../src/modules/baby-inventory/model.ts";
+import { activity, estimate, quickUnitPrice, removeProduct, stockStatus, undoPurchase, unitCost, units, validInventory } from "../src/modules/baby-inventory/model.ts";
 
 const a = { id:"offer", productId:"item", shop:"Tienda", url:"", date:"2026-12-08", until:"2026-12-15", packs:2, unitsPerPack:45, freeUnits:10, price:1800, shipping:200, gift:"Toallitas", terms:"", regular:false, bought:false };
 const normal = { ...a, id:"normal", regular:true, date:"2026-12-01", packs:1, unitsPerPack:40, freeUnits:0, price:1000, shipping:0 };
@@ -73,4 +73,17 @@ test("undo reverses the recorded stock exactly once and keeps the offer", () => 
   assert.equal(undoPurchase(low,a.id,80),null);
   assert.equal(undoPurchase(low,a.id,5).products[0].stock,0);
   assert.equal(undoPurchase({...low,offers:[{...a,bought:true}]},a.id,0).products[0].stock,5);
+});
+
+
+test("remove hides a product with history and actually removes an unused product", () => {
+  const hidden = removeProduct(workspace, "item");
+  assert.equal(hidden.products[0].archived, true);
+  assert.equal(hidden.products[0].stock, 0);
+  assert.deepEqual(hidden.offers, workspace.offers);
+  assert.equal(validInventory(hidden), true);
+  assert.equal(removeProduct(hidden, "item"), null);
+  const empty = removeProduct({...workspace, offers:[]}, "item");
+  assert.deepEqual(empty.products, []);
+  assert.equal(validInventory(empty), true);
 });

@@ -153,6 +153,24 @@ try {
     await page.getByRole("button", {name:"Guardar producto"}).click();
     await expect(page.getByRole("heading", {name,exact:true})).toBeVisible();
   }
+  await page.getByRole("button", {name:"Editar producto: Empapadores"}).click();
+  await page.getByRole("button", {name:"Eliminar",exact:true}).click();
+  await page.getByRole("button", {name:"Volver sin guardar"}).click();
+  await expect(page.getByRole("heading", {name:"Empapadores",exact:true})).toBeVisible();
+  for (const name of ["Empapadores","Pañales"]) {
+    await page.getByRole("button", {name:`Editar producto: ${name}`}).click();
+    await page.getByRole("button", {name:"Eliminar",exact:true}).click();
+    await page.getByRole("button", {name:"Eliminar producto",exact:true}).click();
+    await expect(page.getByRole("heading", {name,exact:true})).toHaveCount(0);
+  }
+  await page.reload();
+  await expect(page.getByRole("heading",{name:"Toallitas",exact:true})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"Pañales",exact:true})).toHaveCount(0);
+  await page.getByRole("button", {name:"Ofertas",exact:true}).click();
+  await expect(page.locator("article").filter({hasText:"Pañales"})).toHaveCount(2);
+  await expect(page.getByRole("button",{name:"Registrar compra"})).toHaveCount(0);
+  await page.getByRole("button", {name:"Nueva oferta",exact:true}).click();
+  await expect(page.getByLabel("Producto",{exact:true})).toHaveText("Toallitas");
   assert.equal((await page.request.put(api, { data: {...data,revision:null} })).status(), 409);
   assert.deepEqual(errors, []);
   console.log("Mobile smoke: private access, dashboard, stock, price comparison, purchase and reload.");

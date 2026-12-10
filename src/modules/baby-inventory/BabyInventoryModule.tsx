@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, Bell, Calculator, CalendarDays, Check,  Minus, Package, Pencil, Plus, Tag } from "lucide-react";
-import { dateLabel, emptyInventory, estimate, euros, productName, stockStatus, today, total, undoPurchase, unitCost, units, type Inventory, type Offer, type OfferAmounts, type Product } from "./model";
+import { ArrowLeft, Bell, Calculator, CalendarDays, Check,  Minus, Package, Pencil, Plus, Tag, Trash2 } from "lucide-react";
+import { dateLabel, emptyInventory, estimate, euros, productName, removeProduct, stockStatus, today, total, undoPurchase, unitCost, units, type Inventory, type Offer, type OfferAmounts, type Product } from "./model";
 
 import { PriceCalculator } from "./PriceCalculator";
 import { InventoryEmpty } from "./InventoryVisuals";
@@ -11,10 +11,11 @@ const endpoint = "/api/baby-inventory";
 const field = "min-h-11 w-full min-w-0 rounded-xl border border-border bg-background px-3 py-2 text-base text-foreground";
 const primary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-3 text-sm font-bold text-primary-foreground hover:opacity-90 disabled:opacity-50";
 const secondary = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3 text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-50";
+const compactForm = "space-y-2 p-3";
 const surface = "rounded-2xl border border-border bg-card";
 const label = "flex min-w-0 flex-col justify-end gap-1 text-sm font-semibold";
 
-type Editor = { kind: "product"; item?: Product; nextOffer?: OfferAmounts; continueToOffer?: boolean } | { kind: "offer"; item?: Offer; productId?: string; amounts?: OfferAmounts } | { kind: "purchase"; item: Offer } | { kind: "minimum" | "quantity"; item: Product } | { kind: "undo"; item: Offer };
+type Editor = { kind: "product"; item?: Product; nextOffer?: OfferAmounts; continueToOffer?: boolean } | { kind: "offer"; item?: Offer; productId?: string; amounts?: OfferAmounts } | { kind: "purchase"; item: Offer } | { kind: "minimum" | "quantity" | "remove"; item: Product } | { kind: "undo"; item: Offer };
 function Field({ title, children }: { title: string; children: ReactNode }) { return <label className={label}><span>{title}</span>{children}</label>; }
 const asText = (data: FormData, key: string) => String(data.get(key) ?? "").trim();
 const asNumber = (data: FormData, key: string) => Number(asText(data, key).replace(",", "."));
@@ -76,6 +77,7 @@ export function BabyInventoryModule() {
     void save({ ...inventory, products: inventory.products.map(p => p.id === product.id ? { ...p, stock: next } : p) }, "");
   }
 
+  const activeProducts = inventory.products.filter(p => !p.archived);
   const productById = new Map(inventory.products.map(p => [p.id, p]));
   const offers = inventory.offers.slice().reverse().sort((a, b) => b.date.localeCompare(a.date));
   const closeCalculator = () => {
@@ -83,7 +85,7 @@ export function BabyInventoryModule() {
     requestAnimationFrame(() => calculatorButton.current?.focus({ preventScroll: true }));
   };
 
-  return <section className="mx-auto w-full min-w-0 max-w-3xl space-y-3 pb-8 sm:space-y-4" aria-busy={saving || loading}>
+  return <section className="mx-auto w-full min-w-0 max-w-2xl space-y-2 pb-6 sm:space-y-3" aria-busy={saving || loading}>
     {!editor && <>
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 pt-2">
         <nav className="grid grid-cols-2 gap-0.5 rounded-xl border border-border bg-muted/50 p-0.5" aria-label="Compras de bebé">
@@ -99,24 +101,24 @@ export function BabyInventoryModule() {
       </div>
       {calculatorOpen && <PriceCalculator canRecord={!loading && !loadFailed && !saving} onClose={closeCalculator} onRecord={amounts => {
         setCalculatorOpen(false);
-        if (inventory.products.length) open({ kind: "offer", amounts });
+        if (activeProducts.length) open({ kind: "offer", amounts });
         else open({ kind: "product", nextOffer: amounts });
       }} />}
     </>}
     {error && <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{error}</p>}
     {notice && <p role="status" className="flex items-center gap-2 rounded-xl bg-primary/5 px-3 py-2 text-sm"><Check size={16} aria-hidden="true" />{notice}</p>}
-    {loading ? <p role="status" className="p-3 text-sm text-muted-foreground">Cargando tus datos…</p> : loadFailed ? <div className={`${surface} space-y-3 p-4`}>
+    {loading ? <p role="status" className="p-3 text-sm text-muted-foreground">Cargando tus datos…</p> : loadFailed ? <div className={`${surface} ${compactForm}`}>
       <p role="alert">No se pudo cargar el inventario.</p><button className={secondary} onClick={() => { setLoading(true); setLoadFailed(false); setLoadVersion(v => v + 1); }}>Reintentar</button>
     </div> : editor ? <>
       <div className="flex items-center gap-2">
         <button type="button" className={secondary} aria-label="Volver sin guardar" disabled={saving} onClick={() => { setEditor(null); setError(""); }}><ArrowLeft size={17} aria-hidden="true" />Volver</button>
         <h1 ref={heading} tabIndex={-1} className="text-xl font-bold">
-          {editor.kind === "product" ? editor.item ? "Editar producto" : "Nuevo producto" : editor.kind === "purchase" ? "Registrar compra" : editor.kind === "minimum" ? "Aviso de stock" : editor.kind === "quantity" ? "Unidades en casa" : editor.kind === "undo" ? "Deshacer compra" : editor.kind === "offer" && editor.item ? "Editar oferta" : "Nueva oferta"}
+          {editor.kind === "product" ? editor.item ? "Editar producto" : "Nuevo producto" : editor.kind === "purchase" ? "Registrar compra" : editor.kind === "minimum" ? "Aviso de stock" : editor.kind === "quantity" ? "Unidades en casa" : editor.kind === "remove" ? "Eliminar producto" : editor.kind === "undo" ? "Deshacer compra" : editor.kind === "offer" && editor.item ? "Editar oferta" : "Nueva oferta"}
         </h1>
       </div>
       {editor.kind === "product" && (editor.nextOffer || editor.continueToOffer) && <p className="text-sm text-muted-foreground">{editor.nextOffer ? "Primero crea el producto. Mantendré el precio y las unidades." : "Crea el primer producto para guardar su oferta."}</p>}
-      {editor.kind === "product" && <ProductForm item={editor.item} saving={saving} onSave={product => {
-        if (inventory.products.some(p => p.id !== product.id && productName(p).toLocaleLowerCase("es") === productName(product).toLocaleLowerCase("es"))) {
+      {editor.kind === "product" && <ProductForm item={editor.item} saving={saving} onRemove={editor.item ? () => open({ kind: "remove", item: editor.item! }) : undefined} onSave={product => {
+        if (activeProducts.some(p => p.id !== product.id && productName(p).toLocaleLowerCase("es") === productName(product).toLocaleLowerCase("es"))) {
           setError("Ya tienes un producto con ese nombre."); return;
         }
         const products = editor.item ? inventory.products.map(p => p.id === product.id ? product : p) : [...inventory.products, product];
@@ -124,11 +126,20 @@ export function BabyInventoryModule() {
         void save({ ...inventory, products }, "Producto guardado.", nextOffer ? "offers" : "stock",
           nextOffer ? { kind: "offer", productId: product.id, amounts: editor.nextOffer } : undefined);
       }} />}
-      {editor.kind === "offer" && <OfferForm item={editor.item} amounts={editor.amounts} productId={editor.productId} products={inventory.products} saving={saving} onSave={offer => {
+      {editor.kind === "offer" && <OfferForm item={editor.item} amounts={editor.amounts} productId={editor.productId} products={inventory.products.filter(p => !p.archived || p.id === editor.item?.productId)} saving={saving} onSave={offer => {
         const offers = editor.item ? inventory.offers.map(o => o.id === offer.id ? offer : o) : [...inventory.offers, offer];
         void save({ ...inventory, offers }, "Oferta guardada.", "offers");
       }} />}
-      {editor.kind === "quantity" && <form className={`${surface} space-y-3 p-4`} onSubmit={event => {
+      {editor.kind === "remove" && <div className={`${surface} ${compactForm}`}>
+        <p className="font-bold">{productName(editor.item)}</p>
+        <p className="text-sm text-muted-foreground">Se quitará del inventario. Sus ofertas guardadas seguirán en el historial.</p>
+        <button type="button" className={`${secondary} border-destructive/30 text-destructive`} disabled={saving} onClick={() => {
+          const next = removeProduct(inventory, editor.item.id);
+          if (!next) { setError("Ese producto ya no está en el inventario."); return; }
+          void save(next, "Producto eliminado del inventario.", "stock");
+        }}><Trash2 size={16} aria-hidden="true" />Eliminar producto</button>
+      </div>}
+      {editor.kind === "quantity" && <form className={`${surface} ${compactForm}`} onSubmit={event => {
         event.preventDefault();
         const stock = asNumber(new FormData(event.currentTarget), "stock");
         if (!Number.isInteger(stock) || stock < 0 || stock > 1000000) { setError("Revisa las unidades."); return; }
@@ -138,7 +149,7 @@ export function BabyInventoryModule() {
         <Field title="Cantidad actual">{number("stock", editor.item.stock, 0, 1000000, true)}</Field>
         <button className={primary} disabled={saving}>Guardar cantidad</button>
       </form>}
-      {editor.kind === "minimum" && <form className={`${surface} space-y-3 p-4`} onSubmit={event => {
+      {editor.kind === "minimum" && <form className={`${surface} ${compactForm}`} onSubmit={event => {
         event.preventDefault();
         const minimum = asNumber(new FormData(event.currentTarget), "minimum");
         if (!Number.isInteger(minimum) || minimum < 0 || minimum > 1000000) { setError("Revisa el mínimo de unidades."); return; }
@@ -146,30 +157,26 @@ export function BabyInventoryModule() {
       }}>
         <p className="font-bold">{productName(editor.item)}</p>
         <Field title="Avisar al quedar (ud.)">{number("minimum", editor.item.minimum, 0, 1000000, true)}</Field>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <button type="button" className={secondary} disabled={saving} onClick={() => open({ kind: "product", item: editor.item })}>Editar producto</button>
-          <button className={primary} disabled={saving}>Guardar aviso</button>
-        </div>
+        <button className={primary} disabled={saving}>Guardar aviso</button>
       </form>}
       {editor.kind === "undo" && <UndoPurchaseForm product={productById.get(editor.item.productId)!} offer={editor.item} saving={saving} onConfirm={count => {
         const next = undoPurchase(inventory, editor.item.id, count);
         if (!next) { setError("Revisa cuántas unidades debes quitar del inventario."); return; }
         void save(next, "Compra deshecha. La oferta sigue guardada.", "offers");
       }} />}
-      {editor.kind === "purchase" && <form className={`${surface} space-y-3 p-4`} onSubmit={event => {
+      {editor.kind === "purchase" && <form className={`${surface} ${compactForm}`} onSubmit={event => {
         event.preventDefault();
         const count = asNumber(new FormData(event.currentTarget), "purchased");
         const item = editor.item;
         const product = productById.get(item.productId);
-        if (!product || item.bought || !Number.isInteger(count) || count < 1 || count + product.stock > 1000000) {
+        if (!product || product.archived || item.bought || !Number.isInteger(count) || count < 1 || count + product.stock > 1000000) {
           setError("Comprueba las unidades recibidas."); return;
         }
         void save({ ...inventory, products: inventory.products.map(p => p.id === product.id ? { ...p, stock: p.stock + count } : p),
           offers: inventory.offers.map(o => o.id === item.id ? { ...o, bought: true, boughtUnits: count } : o) }, "Compra sumada al inventario.", "offers");
       }}>
-        <div className="rounded-xl bg-primary/5 p-3"><p className="font-bold">{productName(productById.get(editor.item.productId)!)}</p><p className="text-sm text-muted-foreground">{editor.item.shop} · {units(editor.item)} ud. en la oferta</p></div>
+        <div className="rounded-lg bg-primary/5 px-2.5 py-1.5"><p className="font-bold">{productName(productById.get(editor.item.productId)!)}</p><p className="text-sm text-muted-foreground">{editor.item.shop} · {units(editor.item)} ud. en la oferta</p></div>
         <Field title="Unidades recibidas">{number("purchased", units(editor.item), 1, 1000000, true)}</Field>
-        <p className="text-sm text-muted-foreground">Se sumarán a lo que tienes en casa.</p>
         <button className={`${primary} w-full sm:w-auto`} disabled={saving}>{saving ? "Guardando…" : "Registrar y sumar"}</button>
       </form>}
     </> : tab === "stock" ? <>
@@ -177,29 +184,32 @@ export function BabyInventoryModule() {
         <h2 className="text-base font-bold">Lo que tienes</h2>
         <button className={primary} onClick={() => open({ kind: "product" })}><Plus size={16} aria-hidden="true" />Añadir producto</button>
       </div>
-      {!inventory.products.length && <InventoryEmpty>Añade Pañales, Toallitas o cualquier otro producto.</InventoryEmpty>}
-      {inventory.products.length > 0 && <div className={`${surface} divide-y divide-border`}>
-            {inventory.products.map(p => {
+      {!activeProducts.length && <InventoryEmpty>Añade Pañales, Toallitas o cualquier otro producto.</InventoryEmpty>}
+      {activeProducts.length > 0 && <div className={`${surface} divide-y divide-border`}>
+            {activeProducts.map(p => {
               const status = stockStatus(p);
-              return <article key={p.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 p-3">
-                <h4 className="min-w-0 break-words font-bold leading-tight">{productName(p)}</h4>
+              return <article key={p.id} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-2.5 pt-1.5">
+                <h4 className="min-w-0 break-words text-sm font-bold leading-tight">{productName(p)}</h4>
                 <div className="row-span-2 inline-flex items-center overflow-hidden rounded-xl border border-border bg-background" role="group" aria-label={`Unidades en casa: ${productName(p)}`}>
                   <button type="button" className="grid size-11 place-items-center disabled:opacity-40" disabled={saving || !p.stock} onClick={() => changeStock(p, -1)} aria-label={`Restar una unidad: ${productName(p)}`}><Minus size={17} aria-hidden="true" /></button>
-                  <button type="button" className="grid min-h-11 min-w-10 place-content-center border-x border-border bg-primary/5 px-1.5 py-0.5 text-primary disabled:opacity-40" disabled={saving} onClick={() => open({ kind: "quantity", item: p })} aria-label={`Cambiar cantidad: ${productName(p)}`}>
-                    <strong className="text-lg font-black leading-5 tabular-nums">{p.stock}</strong><span className="text-[10px] font-semibold">ud.</span>
+                  <button type="button" className="grid min-h-11 min-w-11 place-content-center border-x border-border bg-primary/5 px-1.5 text-primary disabled:opacity-40" disabled={saving} onClick={() => open({ kind: "quantity", item: p })} aria-label={`Cambiar cantidad: ${productName(p)}`}>
+                    <strong className="text-base font-black leading-4 tabular-nums">{p.stock}</strong><span className="mt-0.5 flex items-center justify-center gap-0.5 text-[10px] font-semibold"><Pencil size={9} aria-hidden="true" /> ud.</span>
                   </button>
                   <button type="button" className="grid size-11 place-items-center text-primary disabled:opacity-40" disabled={saving || p.stock >= 1000000} onClick={() => changeStock(p, 1)} aria-label={`Sumar una unidad: ${productName(p)}`}><Plus size={17} aria-hidden="true" /></button>
                 </div>
-                <button type="button" className={`flex min-h-11 w-fit max-w-full items-center gap-1 self-start rounded-md text-left text-xs font-semibold ${status ? "text-amber-800 dark:text-amber-300" : "text-muted-foreground"}`} onClick={() => open({ kind: "minimum", item: p })} aria-label={`Editar aviso de stock: ${productName(p)}`}>
-                  <Bell size={13} className="shrink-0" aria-hidden="true" /><span>{status ? <><strong>{status}</strong> · </> : null}Aviso: {p.minimum} ud.</span>
-                </button>
+                <div className="flex min-w-0 items-center gap-1">
+                  <button type="button" className={`flex min-h-11 min-w-11 items-center gap-1 rounded-md text-left text-xs font-semibold ${status ? "text-amber-800 dark:text-amber-300" : "text-muted-foreground"}`} onClick={() => open({ kind: "minimum", item: p })} aria-label={`Editar aviso de stock: ${productName(p)}`}>
+                    <Bell size={13} className="shrink-0" aria-hidden="true" /><span>{status ? <strong>{status}</strong> : "Aviso"}</span>
+                  </button>
+                  <button type="button" className="grid size-11 shrink-0 place-items-center rounded-lg text-muted-foreground" aria-label={`Editar producto: ${productName(p)}`} onClick={() => open({ kind: "product", item: p })}><Pencil size={14} aria-hidden="true" /></button>
+                </div>
               </article>;
             })}
       </div>}
     </> : <>
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-base font-bold">Guardadas</h2>
-        <button className={primary} onClick={() => open(inventory.products.length ? { kind: "offer" } : { kind: "product", continueToOffer: true })}><Plus size={16} aria-hidden="true" />Nueva oferta</button>
+        <button className={primary} onClick={() => open(activeProducts.length ? { kind: "offer" } : { kind: "product", continueToOffer: true })}><Plus size={16} aria-hidden="true" />Nueva oferta</button>
       </div>
       {!offers.length && <InventoryEmpty offer>Guarda el precio que ves y úsalo para comparar la próxima vez.</InventoryEmpty>}
       {offers.map(offer => <OfferCard key={offer.id} offer={offer} product={productById.get(offer.productId)!} offers={inventory.offers}
@@ -211,7 +221,7 @@ export function BabyInventoryModule() {
 function UndoPurchaseForm({ product, offer, saving, onConfirm }: { product: Product; offer: Offer; saving: boolean; onConfirm: (count: number) => void }) {
   const recorded = offer.boughtUnits;
   const fullUndo = recorded !== undefined && recorded <= product.stock;
-  return <form className={`${surface} space-y-3 p-4`} onSubmit={event => {
+  return <form className={`${surface} ${compactForm}`} onSubmit={event => {
     event.preventDefault();
     const raw = asText(new FormData(event.currentTarget), "withdraw");
     onConfirm(fullUndo ? recorded : raw ? Number(raw) : NaN);
@@ -225,14 +235,17 @@ function UndoPurchaseForm({ product, offer, saving, onConfirm }: { product: Prod
   </form>;
 }
 
-function ProductForm({ item, saving, onSave }: { item?: Product; saving: boolean; onSave: (p: Product) => void }) {
-  return <form className={`${surface} space-y-3 p-4`} onSubmit={event => {
+function ProductForm({ item, saving, onSave, onRemove }: { item?: Product; saving: boolean; onSave: (p: Product) => void; onRemove?: () => void }) {
+  return <form className={`${surface} ${compactForm}`} onSubmit={event => {
     event.preventDefault();
     const name = asText(new FormData(event.currentTarget), "name");
     if (name) onSave(item ? { ...item, name } : { id: crypto.randomUUID(), name, category: "Productos", size: "", stock: 0, minimum: 0 });
   }}>
     <Field title="Nombre del producto"><input className={field} name="name" required maxLength={90} defaultValue={item?.name} placeholder="Ej. Pañales, toallitas…" /></Field>
-    <button className={`${primary} w-full sm:w-auto`} disabled={saving}>{saving ? "Guardando…" : "Guardar producto"}</button>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <button className={primary} disabled={saving}>{saving ? "Guardando…" : "Guardar producto"}</button>
+      {onRemove && <button type="button" className={`${secondary} text-destructive`} disabled={saving} onClick={onRemove}><Trash2 size={15} aria-hidden="true" />Eliminar</button>}
+    </div>
   </form>;
 }
 
@@ -266,7 +279,7 @@ function OfferForm({ item, amounts, productId, products, saving, onSave }: { ite
   const invalidQuantity = !!shown && shown.unitsPerPack > 10000;
   const invalidPrice = !!shown && Number.isFinite(shown.price) && shown.price > 10000000;
 
-  return <form className="space-y-3" onChange={event => {
+  return <form className="space-y-2" onChange={event => {
     setDraft(read(new FormData(event.currentTarget)));
   }} onSubmit={event => {
     event.preventDefault();
@@ -274,10 +287,11 @@ function OfferForm({ item, amounts, productId, products, saving, onSave }: { ite
     if (o.unitsPerPack > 10000 || o.price > 10000000) return;
     onSave({ ...o, id: item?.id || crypto.randomUUID() });
   }}>
-    <div className={`${surface} space-y-3 p-3 sm:p-4`}>
+    <div className={`${surface} ${compactForm}`}>
+      <div className="grid grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] gap-2">
       <Field title="Fecha">
-        <span className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-xl border border-border bg-background px-3 focus-within:ring-2 focus-within:ring-ring">
-          <CalendarDays size={17} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+        <span className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-xl border border-border bg-background px-2 focus-within:ring-2 focus-within:ring-ring">
+          <CalendarDays size={17} className="hidden shrink-0 text-muted-foreground min-[375px]:block" aria-hidden="true" />
           <input className="block h-11 w-0 min-w-0 max-w-full flex-1 appearance-none rounded-md border-0 bg-transparent p-0 text-left text-base text-foreground outline-none [&::-webkit-date-and-time-value]:text-left"
             name="date" type="date" required defaultValue={item?.date || today()} />
         </span>
@@ -286,6 +300,7 @@ function OfferForm({ item, amounts, productId, products, saving, onSave }: { ite
         {!selected && <option value="" disabled>Elige un producto</option>}
         {products.map(p => <option key={p.id} value={p.id}>{productName(p)}</option>)}
       </select></Field>
+      </div>
       {item?.bought && <input type="hidden" name="productId" value={selected} />}
       <div className="grid grid-cols-2 gap-2">
         <Field title="Precio total (€)">{money("price", initialTotal, true)}</Field>
@@ -294,7 +309,7 @@ function OfferForm({ item, amounts, productId, products, saving, onSave }: { ite
       <Field title="Tienda o web"><input className={field} name="shop" required maxLength={90} placeholder="Ej. supermercado" defaultValue={item?.shop} /></Field>
       {invalidQuantity && <p role="alert" className="text-sm text-destructive">Usa hasta 10.000 unidades o conserva la cantidad anterior.</p>}
       {invalidPrice && <p role="alert" className="text-sm text-destructive">El precio no puede superar 100.000 €.</p>}
-      <output className="flex min-h-12 flex-wrap items-center justify-between gap-2 rounded-xl bg-primary/10 px-3 py-2" aria-live="polite">
+      <output className="flex min-h-10 flex-wrap items-center justify-between gap-2 rounded-xl bg-primary/10 px-2.5 py-1" aria-live="polite">
         <span className="text-sm font-semibold">Precio por unidad</span>
         <strong className="text-xl font-black tabular-nums text-primary">{hasPrice ? `${euros(unitCost(shown), 4)} / ud.` : "—"}</strong>
       </output>
@@ -313,7 +328,7 @@ function comparisonText(ref: NonNullable<ReturnType<typeof estimate>>) {
 
 function OfferCard({ offer, product, offers, onEdit, onPurchase }: { offer: Offer; product: Product; offers: Offer[]; onEdit: () => void; onPurchase: () => void }) {
   const ref = estimate(offer, offers);
-  return <article className={`${surface} min-w-0 space-y-2 p-3 sm:p-4`}>
+  return <article className={`${surface} min-w-0 space-y-1 px-2.5 py-2 sm:px-3`}>
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div className="min-w-0">
         <h3 className="break-words font-bold leading-tight">{productName(product)}</h3>
@@ -329,7 +344,7 @@ function OfferCard({ offer, product, offers, onEdit, onPurchase }: { offer: Offe
       {offer.bought ? <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-bold text-primary">
         <Check size={14} aria-hidden="true" /> {offer.boughtUnits === undefined ? "Compra registrada" : `Compradas: ${offer.boughtUnits} ud.`}
       </span> : null}
-      <button className={secondary} onClick={onPurchase}>{offer.bought ? "Deshacer compra" : "Registrar compra"}</button>
+      {(offer.bought || !product.archived) && <button className={secondary} onClick={onPurchase}>{offer.bought ? "Deshacer compra" : "Registrar compra"}</button>}
       <button className="flex min-h-11 items-center gap-1.5 px-2 text-sm font-semibold text-primary" onClick={onEdit} aria-label={`Editar oferta: ${offer.shop}`}><Pencil size={14} aria-hidden="true" />Editar</button>
     </div>
   </article>;
