@@ -51,7 +51,7 @@ export function PriceCalculator({ onClose, onRecord, canRecord }: { onClose: () 
       <header className="flex flex-none items-center justify-between gap-2 border-b border-border p-3 sm:p-4">
         <div className="flex min-w-0 items-center gap-2.5">
           <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary"><Calculator size={19} aria-hidden="true" /></span>
-          <div><h2 id="quick-calculator-title" ref={title} tabIndex={-1} className="font-bold outline-none">Calculadora rápida</h2><p className="text-xs text-muted-foreground">Compara por unidad, no por caja.</p></div>
+          <div><h2 id="quick-calculator-title" ref={title} tabIndex={-1} className="font-bold outline-none">Calculadora rápida</h2><p className="text-xs text-muted-foreground">Introduce el precio y las unidades.</p></div>
         </div>
         <button type="button" className="grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-background" onClick={onClose} aria-label="Cerrar calculadora"><X size={18} aria-hidden="true" /></button>
       </header>
