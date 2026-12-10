@@ -45,14 +45,14 @@ export function OfferCharts({ offers, products }: { offers: Offer[]; products: P
       <svg viewBox="0 0 320 112" role="img" aria-label="Evolución del precio por unidad" className="mx-auto block w-full max-w-[460px] overflow-hidden">
         {guides.map(price => <g key={price}>
           <line x1="52" x2="312" y1={y(price)} y2={y(price)} stroke="currentColor" opacity=".17" />
-          <text x="50" y={y(price) + 3} textAnchor="end" className="fill-muted-foreground text-[9px]">{euros(price, 4)}</text>
+          <text x="50" y={y(price) + 3} textAnchor="end" className="fill-muted-foreground text-[11px]">{euros(price, 4)}</text>
         </g>)}
         <polyline points={points.map(p => `${p.x},${p.y}`).join(" ")} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" className="text-primary" />
         {points.map((p, index) => <circle key={p.id} cx={p.x} cy={p.y} r={index === points.length - 1 ? 4 : 2.7} className="fill-primary">
           <title>{dateLabel(p.date)} · {p.shop}: {euros(p.cents, 4)} / ud.</title>
         </circle>)}
-        <text x="56" y="106" className="fill-muted-foreground text-[10px]">{dateLabel(entries[0].date)}</text>
-        {dateEnd !== dateStart && <text x="304" y="106" textAnchor="end" className="fill-muted-foreground text-[10px]">{dateLabel(latest.date)}</text>}
+        <text x="56" y="106" className="fill-muted-foreground text-[11px]">{dateLabel(entries[0].date)}</text>
+        {dateEnd !== dateStart && <text x="304" y="106" textAnchor="end" className="fill-muted-foreground text-[11px]">{dateLabel(latest.date)}</text>}
       </svg>
       <ul className="sr-only" aria-label="Precios de la gráfica">{entries.map(p => <li key={p.id}>{dateLabel(p.date)}, {p.shop}, {euros(p.cents, 4)} por unidad</li>)}</ul>
       {count > entries.length && <p className="text-center text-xs text-muted-foreground">Últimos {entries.length} de {count} precios guardados.</p>}

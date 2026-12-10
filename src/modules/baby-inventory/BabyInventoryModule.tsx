@@ -92,12 +92,12 @@ export function BabyInventoryModule() {
         <nav className="grid grid-cols-3 gap-0.5 rounded-xl border border-border bg-muted/50 p-0.5" aria-label="Compras de bebé">
           {([["stock", Package, "Inventario"], ["offers", Tag, "Ofertas"], ["charts", BarChart3, "Gráficas"]] as const).map(([id, Icon, text]) =>
             <button key={id} type="button" aria-pressed={tab === id} onClick={() => { setTab(id); setError(""); setNotice(""); }}
-              className={`flex min-h-11 items-center justify-center gap-1 rounded-lg px-0.5 text-xs font-bold sm:gap-2 sm:text-sm ${tab === id ? "bg-card text-primary shadow-sm" : "text-muted-foreground"}`}>
+              className={`flex min-h-11 items-center justify-center gap-1 rounded-lg px-1 text-xs font-bold sm:gap-2 sm:text-sm ${tab === id ? "bg-card text-primary shadow-sm" : "text-muted-foreground"}`}>
               <Icon size={16} className="hidden shrink-0 sm:block" aria-hidden="true" />{text}
             </button>)}
         </nav>
-        <button ref={calculatorButton} className={`${secondary} border-primary/25 bg-primary/5 px-2 text-primary`} type="button" onClick={() => setCalculatorOpen(true)} aria-haspopup="dialog" aria-label="Calculadora de precio unitario">
-          <Calculator size={17} aria-hidden="true" />Calcular
+        <button ref={calculatorButton} className={`${secondary} w-11 border-primary/25 bg-primary/5 px-2 text-primary min-[360px]:w-auto`} type="button" onClick={() => setCalculatorOpen(true)} aria-haspopup="dialog" aria-label="Calculadora de precio unitario">
+          <Calculator size={18} aria-hidden="true" /><span className="hidden min-[360px]:inline">Calcular</span>
         </button>
       </div>
       {calculatorOpen && <PriceCalculator canRecord={!loading && !loadFailed && !saving} onClose={closeCalculator} onRecord={amounts => {
