@@ -4,7 +4,7 @@ const origin = process.env.TEST_ORIGIN ?? "http://127.0.0.1:4300";
 const browser = process.env.BABY_WEBKIT ? await webkit.launch() :
   await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, headless: true, args:["--no-sandbox"] });
 try {
-  const page = await browser.newPage({ viewport: { width: Number(process.env.BABY_VIEWPORT_WIDTH ?? 320), height: 680 }, isMobile: true, hasTouch: true, locale: "es-ES" });
+  const page = await browser.newPage({ viewport: { width: Number(process.env.BABY_VIEWPORT_WIDTH ?? 320), height: 680 }, isMobile: !process.env.BABY_DESKTOP, hasTouch: !process.env.BABY_DESKTOP, locale: "es-ES" });
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   const path = origin + "/tools/baby-inventory";
@@ -21,6 +21,11 @@ try {
   await page.goto(origin + "/dashboard");
   await expect(page.getByRole("heading", { name:"Inventario y ofertas de bebé", exact:true })).toBeVisible();
   await page.goto(path);
+  await expect(page.getByRole("button",{name:"Añadir producto"})).toHaveCount(1);
+  await page.getByRole("button",{name:"Gráficas"}).click();
+  await expect(page.getByText("Aún no hay precios para mostrar")).toBeVisible();
+  await expect(page.getByRole("button",{name:"Nueva oferta"})).toHaveCount(1);
+  await page.getByRole("button",{name:"Inventario"}).click();
   const launch = page.getByRole("button", { name: "Calculadora de precio unitario" });
   await launch.click();
   const calculator = page.getByRole("dialog", { name: "Calculadora rápida" });
@@ -56,9 +61,13 @@ try {
   assert.equal((await (await page.request.get(api)).json()).offers.length, 0);
   await page.getByRole("button", { name: "Volver sin guardar" }).click();
   await page.getByRole("button", { name: "Inventario", exact:true }).click();
-  await page.getByRole("button", {name:/Cambiar cantidad/}).click();
+  const quantityButton = page.getByRole("button", {name:/Cambiar cantidad/});
+  await quantityButton.click();
+  await expect(page.getByRole("button", {name:"Añadir producto"})).toBeVisible();
+  await expect(page.getByLabel("Cantidad actual")).toBeFocused();
   await page.getByLabel("Cantidad actual").fill("10");
   await page.getByRole("button", {name:"Guardar cantidad"}).click();
+  await expect(quantityButton).toBeFocused();
   await page.getByRole("button", { name: "Restar una unidad", exact:false }).click();
   await expect(page.locator("article").getByText("9", {exact:true})).toBeVisible();
   await expect(page.getByText("Reponer", {exact:true})).toHaveCount(0);
@@ -178,12 +187,13 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-chart.png",fullPage:true});
   await page.getByRole("button", {name:"Ofertas",exact:true}).click();
-  await page.getByRole("button",{name:"Editar oferta: Tienda A"}).click();
-  await page.getByRole("button",{name:"Eliminar",exact:true}).click();
+  const removeOffer = page.getByRole("button",{name:"Eliminar oferta: Tienda A"});
+  await removeOffer.click();
+  await expect(page.getByRole("heading",{name:"Eliminar oferta"})).toBeVisible();
   await page.getByRole("button",{name:"Volver sin guardar"}).click();
   await expect(page.locator("article").filter({hasText:"Tienda A"})).toBeVisible();
-  await page.getByRole("button",{name:"Editar oferta: Tienda A"}).click();
-  await page.getByRole("button",{name:"Eliminar",exact:true}).click();
+  await expect(removeOffer).toBeFocused();
+  await removeOffer.click();
   await page.getByRole("button",{name:"Eliminar oferta",exact:true}).click();
   await expect(page.getByText("Oferta eliminada.",{exact:true})).toBeVisible();
   await expect(page.locator("article").filter({hasText:"Tienda A"})).toHaveCount(0);

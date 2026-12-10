@@ -1,10 +1,11 @@
 "use client";
 
 import { useId, useState } from "react";
-import { BarChart3 } from "lucide-react";
+import { Plus } from "lucide-react";
+import { InventoryEmpty } from "./InventoryVisuals";
 import { dateLabel, euros, priceHistory, productName, type Offer, type Product } from "./model";
 
-export function OfferCharts({ offers, products }: { offers: Offer[]; products: Product[] }) {
+export function OfferCharts({ offers, products, onNewOffer }: { offers: Offer[]; products: Product[]; onNewOffer: () => void }) {
   const [picked, setPicked] = useState("");
   const id = useId();
   const recorded = new Set(offers.map(o => o.productId));
@@ -12,11 +13,9 @@ export function OfferCharts({ offers, products }: { offers: Offer[]; products: P
   const current = options.find(p => p.id === picked) ?? options[0];
   const { entries, count, best } = priceHistory(offers, current?.id ?? "");
   const latest = entries.at(-1);
-  if (!current || !latest || best === null) return <div className="rounded-2xl border border-dashed border-border p-4 text-center">
-    <BarChart3 size={22} className="mx-auto mb-2 text-primary" aria-hidden="true" />
-    <p className="text-sm font-semibold">Aún no hay precios para mostrar.</p>
-    <p className="mt-1 text-xs text-muted-foreground">Guarda una oferta para empezar.</p>
-  </div>;
+  if (!current || !latest || best === null) return <InventoryEmpty mode="charts" action={
+    <button type="button" onClick={onNewOffer} data-return-focus="new-offer" className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-primary px-3 text-sm font-bold text-primary-foreground"><Plus size={16} aria-hidden="true" />Nueva oferta</button>
+  } />;
 
   const high = Math.max(...entries.map(p => p.cents));
   const low = Math.min(...entries.map(p => p.cents));
@@ -38,8 +37,8 @@ export function OfferCharts({ offers, products }: { offers: Offer[]; products: P
       </select>
     </label>
     <dl className="grid grid-cols-2 divide-x divide-border rounded-xl bg-muted/50 py-1.5 text-center">
-      <div><dt className="text-xs text-muted-foreground">Último precio</dt><dd className="font-black tabular-nums text-primary">{euros(latest.cents, 4)}</dd></div>
-      <div><dt className="text-xs text-muted-foreground">Más bajo guardado</dt><dd className="font-black tabular-nums">{euros(best, 4)}</dd></div>
+      <div><dt className="text-xs text-muted-foreground">Último guardado</dt><dd className="font-black tabular-nums text-primary">{euros(latest.cents, 4)}</dd></div>
+      <div><dt className="text-xs text-muted-foreground">Mejor guardado</dt><dd className="font-black tabular-nums">{euros(best, 4)}</dd></div>
     </dl>
     {entries.length === 1 ? <p className="text-center text-xs text-muted-foreground">Solo hay un precio guardado para este producto.</p> : <>
       <svg viewBox="0 0 320 112" role="img" aria-label="Evolución del precio por unidad" className="mx-auto block w-full max-w-[460px] overflow-hidden">
