@@ -153,7 +153,7 @@ export function BabyInventoryModule() {
         <div className="rounded-xl bg-primary/5 p-3"><p className="font-bold">{productName(productById.get(editor.item.productId)!)}</p><p className="text-sm text-muted-foreground">{editor.item.shop} · {units(editor.item)} ud. en la oferta</p></div>
         <Field title="Unidades recibidas">{number("purchased", units(editor.item), 1, 1000000, true)}</Field>
         <p className="text-sm text-muted-foreground">Se sumarán a lo que tienes en casa.</p>
-        <button className={`${primary} w-full sm:w-auto`} disabled={saving}>{saving ? "Guardando…" : "Sumar al inventario"}</button>
+        <button className={`${primary} w-full sm:w-auto`} disabled={saving}>{saving ? "Guardando…" : "Registrar y sumar"}</button>
       </form>}
     </> : tab === "stock" ? <>
       <div className="flex items-center justify-between gap-2">
