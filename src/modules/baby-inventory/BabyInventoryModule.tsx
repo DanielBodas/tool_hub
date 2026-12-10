@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, Bell, Calculator, CalendarDays, Check,  Minus, Package, Pencil, Plus, Tag, Trash2 } from "lucide-react";
+import { ArrowLeft, Bell, Calculator, Check,  Minus, Package, Pencil, Plus, Tag, Trash2 } from "lucide-react";
 import { dateLabel, emptyInventory, estimate, euros, productName, removeProduct, stockStatus, today, total, undoPurchase, unitCost, units, type Inventory, type Offer, type OfferAmounts, type Product } from "./model";
 
 import { PriceCalculator } from "./PriceCalculator";
@@ -288,10 +288,9 @@ function OfferForm({ item, amounts, productId, products, saving, onSave }: { ite
     onSave({ ...o, id: item?.id || crypto.randomUUID() });
   }}>
     <div className={`${surface} ${compactForm}`}>
-      <div className="grid grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)] gap-2">
+      <div className="grid grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] gap-2">
       <Field title="Fecha">
         <span className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-xl border border-border bg-background px-2 focus-within:ring-2 focus-within:ring-ring">
-          <CalendarDays size={17} className="hidden shrink-0 text-muted-foreground min-[375px]:block" aria-hidden="true" />
           <input className="block h-11 w-0 min-w-0 max-w-full flex-1 appearance-none rounded-md border-0 bg-transparent p-0 text-left text-base text-foreground outline-none [&::-webkit-date-and-time-value]:text-left"
             name="date" type="date" required defaultValue={item?.date || today()} />
         </span>

@@ -170,7 +170,7 @@ try {
   await expect(page.locator("article").filter({hasText:"Pañales"})).toHaveCount(2);
   await expect(page.getByRole("button",{name:"Registrar compra"})).toHaveCount(0);
   await page.getByRole("button", {name:"Nueva oferta",exact:true}).click();
-  await expect(page.getByLabel("Producto",{exact:true})).toHaveText("Toallitas");
+  await expect(page.getByRole("combobox",{name:"Producto",exact:true})).toHaveText("Toallitas");
   assert.equal((await page.request.put(api, { data: {...data,revision:null} })).status(), 409);
   assert.deepEqual(errors, []);
   console.log("Mobile smoke: private access, dashboard, stock, price comparison, purchase and reload.");
