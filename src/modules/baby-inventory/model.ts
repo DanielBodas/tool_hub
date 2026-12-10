@@ -2,13 +2,17 @@ export type Product = { id: string; category: string; name: string; size: string
 export type Offer = {
   id: string; productId: string; shop: string; url: string; date: string; until: string;
   packs: number; unitsPerPack: number; freeUnits: number; price: number; shipping: number;
-  gift: string; terms: string; regular: boolean; bought: boolean;
+  gift: string; terms: string; regular: boolean; bought: boolean; boughtUnits?: number;
 };
 export type Inventory = { products: Product[]; offers: Offer[]; revision: string | null };
 export const TOOL_ID = "baby-inventory";
 export const emptyInventory: Inventory = { products: [], offers: [], revision: null };
 export const productName = (p: Product) => [p.name, p.size && (p.category === "Pañales" ? "Talla " + p.size : p.size)].filter(Boolean).join(" · ");
 export const units = (offer: Pick<Offer, "packs" | "unitsPerPack" | "freeUnits">) => offer.packs * offer.unitsPerPack + offer.freeUnits;
+export function stockStatus({ stock, minimum }: Pick<Product, "stock" | "minimum">) {
+  return stock === 0 ? "Sin stock" : stock <= minimum ? "Reponer" : null;
+}
+
 export const total = (offer: Pick<Offer, "price" | "shipping">) => offer.price + offer.shipping;
 export const unitCost = (offer: OfferAmounts) => total(offer) / units(offer);
 export const euros = (cents: number, precision = 2) =>
@@ -73,7 +77,8 @@ export function validInventory(v: unknown): v is Inventory {
         !str(o.shop, 90, true) || !url(o.url) || !date(o.date) || (o.until !== "" && (!date(o.until) || o.until < o.date)) ||
         !int(o.packs, 1, 1000) || !int(o.unitsPerPack, 1, 10000) || !int(o.freeUnits, 0, 10000) ||
         !int(o.price, 0, 10000000) || !int(o.shipping, 0, 10000000) || !str(o.gift, 180) ||
-        !str(o.terms, 260) || typeof o.regular !== "boolean" || typeof o.bought !== "boolean") return false;
+        !str(o.terms, 260) || typeof o.regular !== "boolean" || typeof o.bought !== "boolean" ||
+        (o.boughtUnits !== undefined && (!o.bought || !int(o.boughtUnits, 1, 1000000)))) return false;
     offerIds.add(o.id);
   }
   return true;
@@ -81,20 +86,12 @@ export function validInventory(v: unknown): v is Inventory {
 
 export type OfferAmounts = Pick<Offer, "packs" | "unitsPerPack" | "freeUnits" | "price" | "shipping">;
 
-export function quickUnitPrice(price: string, quantity: string, shipping = "", freeUnits = "") {
-  const money = (input: string) => {
-    const s = input.trim();
-    return /^\d{1,6}([.,]\d{1,2})?$/.test(s) ? Math.round(Number(s.replace(",", ".")) * 100) : NaN;
-  };
-  const count = (input: string) => {
-    const s = input.trim();
-    return /^\d{1,5}$/.test(s) ? Number(s) : NaN;
-  };
-  const paid = count(quantity);
-  const extra = freeUnits.trim() ? count(freeUnits) : 0;
-  const priceCents = money(price);
-  const shipment = shipping.trim() ? money(shipping) : 0;
-  if (!int(paid, 1, 10000) || !int(extra, 0, 10000) || !int(priceCents, 0, 10000000) || !int(shipment, 0, 10000000)) return null;
-  const amounts: OfferAmounts = { packs: 1, unitsPerPack: paid, freeUnits: extra, price: priceCents, shipping: shipment };
+export function quickUnitPrice(price: string, quantity: string) {
+  const format = price.trim();
+  const count = quantity.trim();
+  const priceCents = /^\d{1,6}([.,]\d{1,2})?$/.test(format) ? Math.round(Number(format.replace(",", ".")) * 100) : NaN;
+  const quantityTotal = /^\d{1,5}$/.test(count) ? Number(count) : NaN;
+  if (!int(quantityTotal, 1, 10000) || !int(priceCents, 0, 10000000)) return null;
+  const amounts: OfferAmounts = { packs: 1, unitsPerPack: quantityTotal, freeUnits: 0, price: priceCents, shipping: 0 };
   return { amounts, totalUnits: units(amounts), totalCents: total(amounts), centsPerUnit: unitCost(amounts) };
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowRight, Calculator, ChevronDown, X } from "lucide-react";
+import { ArrowRight, Calculator, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { euros, quickUnitPrice, type OfferAmounts } from "./model";
 
@@ -12,9 +12,7 @@ export function PriceCalculator({ onClose, onRecord, canRecord }: { onClose: () 
   const title = useRef<HTMLHeadingElement>(null);
   const [price, setPrice] = useState("");
   const [units, setUnits] = useState("");
-  const [shipping, setShipping] = useState("");
-  const [extra, setExtra] = useState("");
-  const result = quickUnitPrice(price, units, shipping, extra);
+  const result = quickUnitPrice(price, units);
 
   useEffect(() => {
     const node = dialog.current;
@@ -67,13 +65,6 @@ export function PriceCalculator({ onClose, onRecord, canRecord }: { onClose: () 
           <label className={label}>Precio total (€)<input className={input} inputMode="decimal" maxLength={10} value={price} onChange={event => setPrice(event.target.value)} placeholder="Ej. 20,00" /></label>
           <label className={label}>Unidades totales<input className={input} inputMode="numeric" maxLength={5} value={units} onChange={event => setUnits(event.target.value)} placeholder="Ej. 100" /></label>
         </div>
-        <details className="rounded-xl border border-border bg-muted/35">
-          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 text-sm font-semibold">Añadir envío o unidades gratis <ChevronDown size={16} className="shrink-0" aria-hidden="true" /></summary>
-          <div className="grid grid-cols-2 gap-2.5 border-t border-border p-3">
-            <label className={label}>Envío (€)<input className={input} inputMode="decimal" maxLength={10} value={shipping} onChange={event => setShipping(event.target.value)} placeholder="0,00" /></label>
-            <label className={label}>Unidades gratis<input className={input} inputMode="numeric" maxLength={5} value={extra} onChange={event => setExtra(event.target.value)} placeholder="0" /></label>
-          </div>
-        </details>
         {!result && price && units && <p className="text-xs text-muted-foreground">Revisa el importe y las unidades. Usa números enteros para las cantidades.</p>}
       </div>
       <footer className="grid flex-none grid-cols-[auto_1fr] gap-2 border-t border-border bg-card p-3 sm:p-4">

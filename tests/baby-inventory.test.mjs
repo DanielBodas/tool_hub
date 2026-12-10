@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { activity, estimate, quickUnitPrice, unitCost, units, validInventory } from "../src/modules/baby-inventory/model.ts";
+import { activity, estimate, quickUnitPrice, stockStatus, unitCost, units, validInventory } from "../src/modules/baby-inventory/model.ts";
 
 const a = { id:"offer", productId:"item", shop:"Tienda", url:"", date:"2026-12-08", until:"2026-12-15", packs:2, unitsPerPack:45, freeUnits:10, price:1800, shipping:200, gift:"Toallitas", terms:"", regular:false, bought:false };
 const normal = { ...a, id:"normal", regular:true, date:"2026-12-01", packs:1, unitsPerPack:40, freeUnits:0, price:1000, shipping:0 };
@@ -35,11 +35,26 @@ test("validate dates, numbers, links and product references before persisting", 
   assert.equal(validInventory({...workspace,products:[{...products[0],stock:-1}]}),false);
 });
 
-test("quick price accepts decimal commas and uses total including shipment and same-product freebies", () => {
-  assert.deepEqual(quickUnitPrice("18,00", "90", "2", "10"), {amounts:{packs:1,unitsPerPack:90,freeUnits:10,price:1800,shipping:200},totalCents:2000,totalUnits:100,centsPerUnit:20});
+test("quick price accepts decimal commas and divides the total by all units", () => {
+  assert.deepEqual(quickUnitPrice("20,00", "100"), {amounts:{packs:1,unitsPerPack:100,freeUnits:0,price:2000,shipping:0},totalCents:2000,totalUnits:100,centsPerUnit:20});
   assert.equal(quickUnitPrice("0", "100").centsPerUnit,0);
   for (const [price, quantity] of [["", "2"], ["10", "0"], ["1,234", "10"], ["-5", "10"], ["6", "3,4"], ["1e9", "2"]]) {
     assert.equal(quickUnitPrice(price, quantity),null);
   }
-  assert.equal(quickUnitPrice("20", "90", "", "-10"),null);
+});
+
+
+test("stock warning includes threshold and always reports zero", () => {
+  assert.equal(stockStatus({stock: 6, minimum: 5}), null);
+  assert.equal(stockStatus({stock: 5, minimum: 5}), "Reponer");
+  assert.equal(stockStatus({stock: 0, minimum: 0}), "Sin stock");
+});
+
+test("purchase count must be positive, actual and compatible with existing bought offers", () => {
+  for (const [changes, valid] of [
+    [{bought:true}, true], [{bought:true,boughtUnits:80}, true],
+    [{bought:true,boughtUnits:0}, false], [{bought:true,boughtUnits:1.5}, false],
+    [{bought:false,boughtUnits:80}, false],
+  ]) assert.equal(validInventory({...workspace, offers:[{...a,...changes}]}),valid);
+  assert.equal(unitCost({...a,bought:true,boughtUnits:80}),20);
 });
