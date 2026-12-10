@@ -23,6 +23,25 @@ export function removeProduct(inventory: Inventory, productId: string): Inventor
   return { ...inventory, products };
 }
 
+export function removeOffer(inventory: Inventory, offerId: string): Inventory | null {
+  const offer = inventory.offers.find(o => o.id === offerId);
+  if (!offer) return null;
+  const offers = inventory.offers.filter(o => o.id !== offerId);
+  const products = offers.some(o => o.productId === offer.productId)
+    ? inventory.products
+    : inventory.products.filter(p => p.id !== offer.productId || !p.archived);
+  return { ...inventory, offers, products };
+}
+
+export function priceHistory(offers: Offer[], productId: string) {
+  const ordered = offers.filter(o => o.productId === productId).sort((a, b) => a.date.localeCompare(b.date));
+  return {
+    entries: ordered.slice(-12).map(offer => ({ id: offer.id, date: offer.date, shop: offer.shop, cents: unitCost(offer) })),
+    count: ordered.length,
+    best: ordered.length ? Math.min(...ordered.map(unitCost)) : null,
+  };
+}
+
 export function undoPurchase(inventory: Inventory, offerId: string, withdraw: number): Inventory | null {
   const offer = inventory.offers.find(o => o.id === offerId);
   const product = inventory.products.find(p => p.id === offer?.productId);

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { activity, estimate, quickUnitPrice, removeProduct, stockStatus, undoPurchase, unitCost, units, validInventory } from "../src/modules/baby-inventory/model.ts";
+import { activity, estimate, priceHistory, quickUnitPrice, removeOffer, removeProduct, stockStatus, undoPurchase, unitCost, units, validInventory } from "../src/modules/baby-inventory/model.ts";
 
 const a = { id:"offer", productId:"item", shop:"Tienda", url:"", date:"2026-12-08", until:"2026-12-15", packs:2, unitsPerPack:45, freeUnits:10, price:1800, shipping:200, gift:"Toallitas", terms:"", regular:false, bought:false };
 const normal = { ...a, id:"normal", regular:true, date:"2026-12-01", packs:1, unitsPerPack:40, freeUnits:0, price:1000, shipping:0 };
@@ -86,4 +86,29 @@ test("remove hides a product with history and actually removes an unused product
   const empty = removeProduct({...workspace, offers:[]}, "item");
   assert.deepEqual(empty.products, []);
   assert.equal(validInventory(empty), true);
+});
+
+
+test("deleting an offer preserves counted purchases and cleans up an unused archived product", () => {
+  const purchased = {...workspace, offers:[{...a,bought:true,boughtUnits:15}, normal]};
+  const result = removeOffer(purchased,a.id);
+  assert.equal(result.products[0].stock,20);
+  assert.deepEqual(result.offers,[normal]);
+  assert.equal(removeOffer(result,a.id),null);
+  const hidden = removeProduct({...purchased,offers:[purchased.offers[0]]},"item");
+  const empty = removeOffer(hidden,a.id);
+  assert.deepEqual(empty.products,[]);
+  assert.deepEqual(empty.offers,[]);
+  assert.equal(validInventory(empty),true);
+});
+
+test("chart uses individual product's chronological unit prices and a 12-point display", () => {
+  const recent = Array.from({length:13},(_,i) => ({...a,id:"p"+i,date:"2026-12-"+String(i+1).padStart(2,"0"),price:i===0?800:1800}));
+  const history=priceHistory([...recent.reverse(),{...a,productId:"other",price:0}],"item");
+  assert.equal(history.count,13);
+  assert.equal(history.best,10);
+  assert.equal(history.entries.length,12);
+  assert.equal(history.entries[0].date,"2026-12-02");
+  assert.equal(history.entries.at(-1).cents,20);
+  assert.equal(priceHistory([],"item").best,null);
 });

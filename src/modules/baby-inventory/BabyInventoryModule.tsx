@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, Bell, Calculator, Check,  Minus, Package, Pencil, Plus, Tag, Trash2 } from "lucide-react";
-import { dateLabel, emptyInventory, estimate, euros, productName, removeProduct, stockStatus, today, total, undoPurchase, unitCost, units, type Inventory, type Offer, type OfferAmounts, type Product } from "./model";
+import { ArrowLeft, BarChart3, Bell, Calculator, Check,  Minus, Package, Pencil, Plus, Tag, Trash2 } from "lucide-react";
+import { dateLabel, emptyInventory, estimate, euros, productName, removeOffer, removeProduct, stockStatus, today, total, undoPurchase, unitCost, units, type Inventory, type Offer, type OfferAmounts, type Product } from "./model";
 
 import { PriceCalculator } from "./PriceCalculator";
+import { OfferCharts } from "./OfferCharts";
 import { InventoryEmpty } from "./InventoryVisuals";
 
 const endpoint = "/api/baby-inventory";
@@ -15,7 +16,7 @@ const compactForm = "space-y-2 p-3";
 const surface = "rounded-2xl border border-border bg-card";
 const label = "flex min-w-0 flex-col justify-end gap-1 text-sm font-semibold";
 
-type Editor = { kind: "product"; item?: Product; nextOffer?: OfferAmounts; continueToOffer?: boolean } | { kind: "offer"; item?: Offer; productId?: string; amounts?: OfferAmounts } | { kind: "purchase"; item: Offer } | { kind: "minimum" | "quantity" | "remove"; item: Product } | { kind: "undo"; item: Offer };
+type Editor = { kind: "product"; item?: Product; nextOffer?: OfferAmounts; continueToOffer?: boolean } | { kind: "offer"; item?: Offer; productId?: string; amounts?: OfferAmounts } | { kind: "purchase"; item: Offer } | { kind: "minimum" | "quantity" | "remove"; item: Product } | { kind: "undo" | "removeOffer"; item: Offer };
 function Field({ title, children }: { title: string; children: ReactNode }) { return <label className={label}><span>{title}</span>{children}</label>; }
 const asText = (data: FormData, key: string) => String(data.get(key) ?? "").trim();
 const asNumber = (data: FormData, key: string) => Number(asText(data, key).replace(",", "."));
@@ -30,7 +31,7 @@ export function BabyInventoryModule() {
   const [loading, setLoading] = useState(true);
   const [loadVersion, setLoadVersion] = useState(0);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [tab, setTab] = useState<"stock" | "offers">("stock");
+  const [tab, setTab] = useState<"stock" | "offers" | "charts">("stock");
   const [calculatorOpen, setCalculatorOpen] = useState(false);
   const calculatorButton = useRef<HTMLButtonElement>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -88,14 +89,14 @@ export function BabyInventoryModule() {
   return <section className="mx-auto w-full min-w-0 max-w-2xl space-y-2 pb-6 sm:space-y-3" aria-busy={saving || loading}>
     {!editor && <>
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 pt-2">
-        <nav className="grid grid-cols-2 gap-0.5 rounded-xl border border-border bg-muted/50 p-0.5" aria-label="Compras de bebé">
-          {([["stock", Package, "Inventario"], ["offers", Tag, "Ofertas"]] as const).map(([id, Icon, text]) =>
+        <nav className="grid grid-cols-3 gap-0.5 rounded-xl border border-border bg-muted/50 p-0.5" aria-label="Compras de bebé">
+          {([["stock", Package, "Inventario"], ["offers", Tag, "Ofertas"], ["charts", BarChart3, "Gráficas"]] as const).map(([id, Icon, text]) =>
             <button key={id} type="button" aria-pressed={tab === id} onClick={() => { setTab(id); setError(""); setNotice(""); }}
-              className={`flex min-h-11 items-center justify-center gap-1 rounded-lg px-1 text-[13px] font-bold sm:gap-2 sm:text-sm ${tab === id ? "bg-card text-primary shadow-sm" : "text-muted-foreground"}`}>
+              className={`flex min-h-11 items-center justify-center gap-1 rounded-lg px-0.5 text-xs font-bold sm:gap-2 sm:text-sm ${tab === id ? "bg-card text-primary shadow-sm" : "text-muted-foreground"}`}>
               <Icon size={16} className="hidden shrink-0 sm:block" aria-hidden="true" />{text}
             </button>)}
         </nav>
-        <button ref={calculatorButton} className={`${secondary} border-primary/25 bg-primary/5 text-primary`} type="button" onClick={() => setCalculatorOpen(true)} aria-haspopup="dialog" aria-label="Calculadora de precio unitario">
+        <button ref={calculatorButton} className={`${secondary} border-primary/25 bg-primary/5 px-2 text-primary`} type="button" onClick={() => setCalculatorOpen(true)} aria-haspopup="dialog" aria-label="Calculadora de precio unitario">
           <Calculator size={17} aria-hidden="true" />Calcular
         </button>
       </div>
@@ -113,7 +114,7 @@ export function BabyInventoryModule() {
       <div className="flex items-center gap-2">
         <button type="button" className={secondary} aria-label="Volver sin guardar" disabled={saving} onClick={() => { setEditor(null); setError(""); }}><ArrowLeft size={17} aria-hidden="true" />Volver</button>
         <h1 ref={heading} tabIndex={-1} className="text-xl font-bold">
-          {editor.kind === "product" ? editor.item ? "Editar producto" : "Nuevo producto" : editor.kind === "purchase" ? "Registrar compra" : editor.kind === "minimum" ? "Aviso de stock" : editor.kind === "quantity" ? "Unidades en casa" : editor.kind === "remove" ? "Eliminar producto" : editor.kind === "undo" ? "Deshacer compra" : editor.kind === "offer" && editor.item ? "Editar oferta" : "Nueva oferta"}
+          {editor.kind === "product" ? editor.item ? "Editar producto" : "Nuevo producto" : editor.kind === "purchase" ? "Registrar compra" : editor.kind === "minimum" ? "Aviso de stock" : editor.kind === "quantity" ? "Unidades en casa" : editor.kind === "remove" ? "Eliminar producto" : editor.kind === "undo" ? "Deshacer compra" : editor.kind === "removeOffer" ? "Eliminar oferta" : editor.kind === "offer" && editor.item ? "Editar oferta" : "Nueva oferta"}
         </h1>
       </div>
       {editor.kind === "product" && (editor.nextOffer || editor.continueToOffer) && <p className="text-sm text-muted-foreground">{editor.nextOffer ? "Primero crea el producto. Mantendré el precio y las unidades." : "Crea el primer producto para guardar su oferta."}</p>}
@@ -126,10 +127,19 @@ export function BabyInventoryModule() {
         void save({ ...inventory, products }, "Producto guardado.", nextOffer ? "offers" : "stock",
           nextOffer ? { kind: "offer", productId: product.id, amounts: editor.nextOffer } : undefined);
       }} />}
-      {editor.kind === "offer" && <OfferForm item={editor.item} amounts={editor.amounts} productId={editor.productId} products={inventory.products.filter(p => !p.archived || p.id === editor.item?.productId)} saving={saving} onSave={offer => {
+      {editor.kind === "offer" && <OfferForm item={editor.item} amounts={editor.amounts} productId={editor.productId} products={inventory.products.filter(p => !p.archived || p.id === editor.item?.productId)} saving={saving} onRemove={editor.item ? () => open({ kind: "removeOffer", item: editor.item! }) : undefined} onSave={offer => {
         const offers = editor.item ? inventory.offers.map(o => o.id === offer.id ? offer : o) : [...inventory.offers, offer];
         void save({ ...inventory, offers }, "Oferta guardada.", "offers");
       }} />}
+      {editor.kind === "removeOffer" && <div className={`${surface} ${compactForm}`}>
+        <p className="font-bold">{editor.item.shop} · {dateLabel(editor.item.date)}</p>
+        <p className="text-sm text-muted-foreground">Se borrará el precio del historial y de las gráficas. {editor.item.bought ? "La cantidad que tienes en casa no cambia." : ""}</p>
+        <button type="button" className={`${secondary} border-destructive/30 text-destructive`} disabled={saving} onClick={() => {
+          const next = removeOffer(inventory, editor.item.id);
+          if (!next) { setError("Esa oferta ya no está guardada."); return; }
+          void save(next, "Oferta eliminada.", "offers");
+        }}><Trash2 size={16} aria-hidden="true" />Eliminar oferta</button>
+      </div>}
       {editor.kind === "remove" && <div className={`${surface} ${compactForm}`}>
         <p className="font-bold">{productName(editor.item)}</p>
         <p className="text-sm text-muted-foreground">Se quitará del inventario. Sus ofertas guardadas seguirán en el historial.</p>
@@ -206,9 +216,9 @@ export function BabyInventoryModule() {
               </article>;
             })}
       </div>}
-    </> : <>
+    </> : tab === "charts" ? <OfferCharts offers={inventory.offers} products={inventory.products} /> : <>
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-base font-bold">Guardadas</h2>
+        <h2 className="text-sm font-bold">{offers.length} {offers.length === 1 ? "oferta guardada" : "ofertas guardadas"}</h2>
         <button className={primary} onClick={() => open(activeProducts.length ? { kind: "offer" } : { kind: "product", continueToOffer: true })}><Plus size={16} aria-hidden="true" />Nueva oferta</button>
       </div>
       {!offers.length && <InventoryEmpty offer>Guarda el precio que ves y úsalo para comparar la próxima vez.</InventoryEmpty>}
@@ -249,7 +259,7 @@ function ProductForm({ item, saving, onSave, onRemove }: { item?: Product; savin
   </form>;
 }
 
-function OfferForm({ item, amounts, productId, products, saving, onSave }: { item?: Offer; amounts?: OfferAmounts; productId?: string; products: Product[]; saving: boolean; onSave: (o: Offer) => void }) {
+function OfferForm({ item, amounts, productId, products, saving, onSave, onRemove }: { item?: Offer; amounts?: OfferAmounts; productId?: string; products: Product[]; saving: boolean; onSave: (o: Offer) => void; onRemove?: () => void }) {
   const [selected, setSelected] = useState(item?.productId || productId || (products.length === 1 ? products[0].id : ""));
   const [draft, setDraft] = useState<Offer | null>(null);
   const initialAmounts = item ?? amounts;
@@ -313,7 +323,10 @@ function OfferForm({ item, amounts, productId, products, saving, onSave }: { ite
         <strong className="text-xl font-black tabular-nums text-primary">{hasPrice ? `${euros(unitCost(shown), 4)} / ud.` : "—"}</strong>
       </output>
     </div>
-    <button className={`${primary} w-full sm:w-auto`} disabled={saving || invalidQuantity || invalidPrice}>{saving ? "Guardando…" : "Guardar oferta"}</button>
+    <div className={`grid gap-2 ${onRemove ? "grid-cols-[1fr_auto]" : ""}`}>
+      <button className={primary} disabled={saving || invalidQuantity || invalidPrice}>{saving ? "Guardando…" : "Guardar oferta"}</button>
+      {onRemove && <button type="button" className={`${secondary} text-destructive`} onClick={onRemove} disabled={saving}><Trash2 size={15} aria-hidden="true" />Eliminar</button>}
+    </div>
   </form>;
 }
 
@@ -327,24 +340,24 @@ function comparisonText(ref: NonNullable<ReturnType<typeof estimate>>) {
 
 function OfferCard({ offer, product, offers, onEdit, onPurchase }: { offer: Offer; product: Product; offers: Offer[]; onEdit: () => void; onPurchase: () => void }) {
   const ref = estimate(offer, offers);
-  return <article className={`${surface} min-w-0 space-y-1 px-2.5 py-2 sm:px-3`}>
-    <div className="flex flex-wrap items-start justify-between gap-2">
-      <div className="min-w-0">
-        <h3 className="break-words font-bold leading-tight">{productName(product)}</h3>
-        <p className="mt-1 break-words text-sm text-muted-foreground">{offer.shop} · {dateLabel(offer.date)}</p>
-      </div>
-      <div className="shrink-0 rounded-xl bg-primary/10 px-2.5 py-1.5 text-right text-primary">
-        <strong className="text-xl font-black tabular-nums">{euros(unitCost(offer), 4)}</strong><span className="text-xs font-semibold"> / ud.</span>
-      </div>
+  return <article className={`${surface} grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 px-2.5 pt-2 sm:px-3`}>
+    <div className="min-w-0">
+      <h3 className="break-words text-sm font-bold leading-tight">{productName(product)}</h3>
+      <p className="mt-0.5 break-words text-xs text-muted-foreground">{offer.shop} · {dateLabel(offer.date)}</p>
+      <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">{euros(total(offer))} · {units(offer)} ud.</p>
     </div>
-    <p className="text-sm text-muted-foreground">{euros(total(offer))} · {units(offer)} ud.</p>
-    {ref && <p className={`text-sm font-semibold ${(ref.change ?? 0) <= -1 ? "text-emerald-700 dark:text-emerald-300" : (ref.change ?? 0) >= 1 ? "text-amber-800 dark:text-amber-300" : "text-muted-foreground"}`}>{comparisonText(ref).split(" · ")[0]}</p>}
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      {offer.bought ? <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-1 text-xs font-bold text-primary">
-        <Check size={14} aria-hidden="true" /> {offer.boughtUnits === undefined ? "Compra registrada" : `Compradas: ${offer.boughtUnits} ud.`}
-      </span> : null}
-      {(offer.bought || !product.archived) && <button className={secondary} onClick={onPurchase}>{offer.bought ? "Deshacer compra" : "Registrar compra"}</button>}
-      <button className="flex min-h-11 items-center gap-1.5 px-2 text-sm font-semibold text-primary" onClick={onEdit} aria-label={`Editar oferta: ${offer.shop}`}><Pencil size={14} aria-hidden="true" />Editar</button>
+    <div className="min-w-0 text-right">
+      <p className="whitespace-nowrap rounded-lg bg-primary/10 px-2 py-1 text-primary"><strong className="font-black tabular-nums">{euros(unitCost(offer), 4)}</strong><span className="text-[11px] font-semibold"> / ud.</span></p>
+      {ref && <p className={`mt-0.5 max-w-28 text-[10px] font-semibold leading-tight ${(ref.change ?? 0) <= -1 ? "text-emerald-700 dark:text-emerald-300" : (ref.change ?? 0) >= 1 ? "text-amber-800 dark:text-amber-300" : "text-muted-foreground"}`}>
+        {comparisonText(ref).split(" · ")[0].replace(" frente a tus precios guardados", " vs. historial").replace(" frente a tu precio habitual", " vs. habitual")}
+      </p>}
+    </div>
+    <div className="col-span-2 flex min-w-0 flex-wrap items-center justify-between gap-x-1.5">
+      {offer.bought && <span className="inline-flex items-center gap-1 text-[11px] font-bold text-primary">
+        <Check size={13} aria-hidden="true" />{offer.boughtUnits === undefined ? "Compra registrada" : `Compradas: ${offer.boughtUnits} ud.`}
+      </span>}
+      {(offer.bought || !product.archived) && <button type="button" className="min-h-11 rounded-md px-1 text-xs font-semibold text-primary" onClick={onPurchase}>{offer.bought ? "Deshacer compra" : "Registrar compra"}</button>}
+      <button type="button" className="ml-auto flex min-h-11 min-w-11 items-center gap-1 rounded-md px-1 text-xs font-semibold text-primary" onClick={onEdit} aria-label={`Editar oferta: ${offer.shop}`}><Pencil size={13} aria-hidden="true" />Editar</button>
     </div>
   </article>;
 }
