@@ -116,9 +116,20 @@ try {
   if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-form.png",fullPage:true});
   await page.getByRole("button", { name: "Guardar oferta" }).click();
   const offer = page.locator("article").filter({ hasText:"Tienda B" });
-  await expect(offer.getByText(/20% menos/)).toBeVisible();
-  await expect(offer.locator("details")).toHaveCount(0);
+  const rowB = page.getByRole("button", { name: /^Ver oferta: Tienda B,/ });
+  const rowA = page.getByRole("button", { name: /^Ver oferta: Tienda A,/ });
+  await expect(rowB).toHaveAttribute("aria-expanded", "false");
+  assert.ok((await rowB.boundingBox()).height <= 60);
+  await expect(offer.getByRole("button", {name:"Registrar compra"})).toHaveCount(0);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-offers.png",fullPage:true});
+  await rowB.focus();
+  await page.keyboard.press("Enter");
+  await expect(offer.getByText(/20% menos/)).toBeVisible();
+  await rowA.click();
+  await expect(rowB).toHaveAttribute("aria-expanded", "false");
+  await expect(rowA).toHaveAttribute("aria-expanded", "true");
+  await rowB.click();
   await offer.getByRole("button", { name: "Registrar compra" }).click();
   await expect(page.getByLabel("Unidades recibidas")).toHaveValue("100");
   await page.getByLabel("Unidades recibidas").fill("80");
@@ -137,6 +148,7 @@ try {
   assert.equal((await page.request.put(api,{data:{...data,offers:[legacy,data.offers[1]]}})).status(),200);
   await page.reload();
   await page.getByRole("button", {name:"Ofertas",exact:true}).click();
+  await rowA.click();
   await page.getByRole("button", {name:"Editar oferta: Tienda A"}).click();
   await expect(page.getByLabel("Precio total (€)")).toHaveValue("10");
   await expect(page.getByLabel("Unidades totales")).toHaveValue("40");
@@ -144,6 +156,7 @@ try {
   await expect(page.getByText("Oferta guardada.")).toBeVisible();
   const savedLegacy = (await (await page.request.get(api)).json()).offers.find(o => o.id === legacy.id);
   for (const key of ["price","shipping","unitsPerPack","freeUnits","terms"]) assert.equal(savedLegacy[key],legacy[key]);
+  await rowB.click();
   await page.locator("article").filter({hasText:"Tienda B"}).getByRole("button", {name:"Deshacer compra"}).click();
   await expect(page.getByText("80 unidades",{exact:true})).toBeVisible();
   await page.getByRole("button", {name:"Confirmar"}).click();
@@ -187,6 +200,7 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-chart.png",fullPage:true});
   await page.getByRole("button", {name:"Ofertas",exact:true}).click();
+  await rowA.click();
   const removeOffer = page.getByRole("button",{name:"Eliminar oferta: Tienda A"});
   await removeOffer.click();
   await expect(page.getByRole("heading",{name:"Eliminar oferta"})).toBeVisible();

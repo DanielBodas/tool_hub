@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, BarChart3, Bell, Calculator, Check, Minus, Package, Pencil, Plus, RotateCcw, ShoppingBag, Tag, Trash2, X } from "lucide-react";
+import { ArrowLeft, BarChart3, Bell, Calculator, Check, ChevronDown, Minus, Package, Pencil, Plus, RotateCcw, ShoppingBag, Tag, Trash2, X } from "lucide-react";
 import { dateLabel, emptyInventory, estimate, euros, productName, removeOffer, removeProduct, stockStatus, today, total, undoPurchase, unitCost, units, type Inventory, type Offer, type OfferAmounts, type Product } from "./model";
 
 import { PriceCalculator } from "./PriceCalculator";
@@ -37,6 +37,7 @@ export function BabyInventoryModule() {
   const [editor, setEditor] = useState<Editor | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [expandedOffer, setExpandedOffer] = useState<string | null>(null);
   const [quantityEditing, setQuantityEditing] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const lock = useRef(false);
@@ -122,7 +123,7 @@ export function BabyInventoryModule() {
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 pt-2">
         <nav className="grid grid-cols-3 gap-0.5 rounded-xl border border-border bg-muted/50 p-0.5" aria-label="Compras de bebé">
           {([["stock", Package, "Inventario"], ["offers", Tag, "Ofertas"], ["charts", BarChart3, "Gráficas"]] as const).map(([id, Icon, text]) =>
-            <button key={id} type="button" aria-pressed={tab === id} onClick={() => { setTab(id); setQuantityEditing(null); setError(""); setNotice(""); }}
+            <button key={id} type="button" aria-pressed={tab === id} onClick={() => { setTab(id); setExpandedOffer(null); setQuantityEditing(null); setError(""); setNotice(""); }}
               className={`flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-lg px-1 text-[11px] leading-tight font-bold sm:flex-row sm:gap-2 sm:text-sm ${tab === id ? "bg-card text-primary shadow-sm" : "text-muted-foreground"}`}>
               <Icon size={15} className="shrink-0" aria-hidden="true" />{text}
             </button>)}
@@ -258,8 +259,11 @@ export function BabyInventoryModule() {
         <h2 className="text-sm font-bold">{offers.length} {offers.length === 1 ? "oferta guardada" : "ofertas guardadas"}</h2>
         <button className={primary} data-return-focus="new-offer" onClick={newOffer}><Plus size={16} aria-hidden="true" />Nueva oferta</button>
       </div> : <InventoryEmpty mode="offers" action={<button className={primary} onClick={newOffer} data-return-focus="new-offer"><Plus size={16} aria-hidden="true" />Nueva oferta</button>} />}
-      {offers.map(offer => <OfferCard key={offer.id} offer={offer} product={productById.get(offer.productId)!} offers={inventory.offers}
-        onEdit={() => open({ kind: "offer", item: offer })} onRemove={() => open({ kind: "removeOffer", item: offer })} onPurchase={() => open({ kind: offer.bought ? "undo" : "purchase", item: offer })} />)}
+      {offers.length > 0 && <div className={`${surface} divide-y divide-border`} aria-label="Historial de ofertas">
+        {offers.map(offer => <OfferRow key={offer.id} offer={offer} product={productById.get(offer.productId)!} offers={inventory.offers}
+          expanded={expandedOffer === offer.id} onToggle={() => setExpandedOffer(id => id === offer.id ? null : offer.id)}
+          onEdit={() => open({ kind: "offer", item: offer })} onRemove={() => open({ kind: "removeOffer", item: offer })} onPurchase={() => open({ kind: offer.bought ? "undo" : "purchase", item: offer })} />)}
+      </div>}
     </>}
   </section>;
 }
@@ -374,30 +378,52 @@ function comparisonText(ref: NonNullable<ReturnType<typeof estimate>>) {
   return `${Math.abs(Math.round(ref.change))}% ${ref.change < 0 ? "menos" : "más"} frente a ${base} · ${n}`;
 }
 
-function OfferCard({ offer, product, offers, onEdit, onRemove, onPurchase }: { offer: Offer; product: Product; offers: Offer[]; onEdit: () => void; onRemove: () => void; onPurchase: () => void }) {
-  const ref = estimate(offer, offers);
+function OfferRow({ offer, product, offers, expanded, onToggle, onEdit, onRemove, onPurchase }: {
+  offer: Offer;
+  product: Product;
+  offers: Offer[];
+  expanded: boolean;
+  onToggle: () => void;
+  onEdit: () => void;
+  onRemove: () => void;
+  onPurchase: () => void;
+}) {
+  const ref = expanded ? estimate(offer, offers) : null;
+  const detailsId = `offer-details-${offer.id}`;
+  const name = productName(product);
   const PurchaseIcon = offer.bought ? RotateCcw : ShoppingBag;
-  return <article className={`${surface} grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-2 px-2.5 pt-2 sm:px-3`}>
-    <div className="min-w-0">
-      <h3 className="break-words text-sm font-bold leading-tight">{productName(product)}</h3>
-      <p className="mt-0.5 break-words text-xs text-muted-foreground">{offer.shop} · {dateLabel(offer.date)}</p>
-      <p className="mt-0.5 text-xs tabular-nums text-muted-foreground">{euros(total(offer))} · {units(offer)} ud.</p>
-    </div>
-    <div className="min-w-0 text-right">
-      <p className="whitespace-nowrap rounded-lg bg-primary/10 px-2 py-1 text-primary"><strong className="font-black tabular-nums">{euros(unitCost(offer), 4)}</strong><span className="text-[11px] font-semibold"> / ud.</span></p>
-      {ref && <p className={`mt-0.5 max-w-28 text-[10px] font-semibold leading-tight ${(ref.change ?? 0) <= -1 ? "text-emerald-700 dark:text-emerald-300" : (ref.change ?? 0) >= 1 ? "text-amber-800 dark:text-amber-300" : "text-muted-foreground"}`}>
-        {comparisonText(ref).split(" · ")[0].replace(" frente a tus precios guardados", " vs. historial").replace(" frente a tu precio habitual", " vs. habitual")}
-      </p>}
-    </div>
-    {offer.bought && <p className="col-span-2 mt-1 flex items-center gap-1 text-[11px] font-bold text-primary">
-      <Check size={13} aria-hidden="true" />{offer.boughtUnits === undefined ? "Compra registrada" : `Compradas: ${offer.boughtUnits} ud.`}
-    </p>}
-    <div className="col-span-2 flex min-w-0 items-center gap-1">
-      {(offer.bought || !product.archived) && <button type="button" className="flex min-h-11 items-center gap-1 rounded-md px-1 text-xs font-semibold text-primary" onClick={onPurchase} data-return-focus={`offer-purchase-${offer.id}`}>
-        <PurchaseIcon size={14} className="shrink-0" aria-hidden="true" />{offer.bought ? "Deshacer compra" : "Registrar compra"}
-      </button>}
-      <button type="button" className="ml-auto flex min-h-11 min-w-11 items-center gap-1 rounded-md px-1 text-xs font-semibold text-primary" onClick={onEdit} aria-label={`Editar oferta: ${offer.shop}`} data-return-focus={`offer-edit-${offer.id}`}><Pencil size={14} aria-hidden="true" />Editar</button>
-      <button type="button" className="grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:text-destructive" onClick={onRemove} aria-label={`Eliminar oferta: ${offer.shop}`} data-return-focus={`offer-remove-${offer.id}`}><Trash2 size={16} aria-hidden="true" /></button>
+  return <article>
+    <button type="button" className={`grid min-h-14 w-full min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 rounded-xl px-2.5 py-1 text-left hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:px-3 ${expanded ? "bg-muted/35" : ""}`}
+      aria-expanded={expanded} aria-controls={detailsId} aria-label={`Ver oferta: ${offer.shop}, ${name}, ${euros(unitCost(offer), 4)} por unidad`} onClick={onToggle}>
+      <span className="min-w-0">
+        <span className="flex items-center gap-1">
+          <span className="truncate text-sm font-bold leading-tight">{name}</span>
+          {offer.bought && <Check size={14} className="shrink-0 text-emerald-700 dark:text-emerald-300" aria-label="Compra registrada" />}
+        </span>
+        <span className="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+          <span className="truncate">{offer.shop}</span><span aria-hidden="true">·</span><time dateTime={offer.date} className="shrink-0 tabular-nums">{dateLabel(offer.date)}</time>
+        </span>
+      </span>
+      <span className="whitespace-nowrap rounded-lg bg-primary/10 px-2 py-1 text-right text-primary">
+        <strong className="text-sm font-black tabular-nums">{euros(unitCost(offer), 4)}</strong><span className="ml-0.5 text-[10px] font-semibold">/ud.</span>
+      </span>
+      <ChevronDown size={16} aria-hidden="true" className={`shrink-0 text-muted-foreground ${expanded ? "rotate-180" : ""}`} />
+    </button>
+    <div id={detailsId} hidden={!expanded} className="border-t border-border/70 bg-muted/20 px-2.5 pt-1.5 sm:px-3">
+      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+        <p className="text-xs font-semibold tabular-nums">{euros(total(offer))} · {units(offer)} ud.</p>
+        {ref && <p className={`text-xs font-semibold ${(ref.change ?? 0) <= -1 ? "text-emerald-700 dark:text-emerald-300" : (ref.change ?? 0) >= 1 ? "text-amber-800 dark:text-amber-300" : "text-muted-foreground"}`}>
+          {comparisonText(ref).split(" · ")[0]}
+        </p>}
+        {offer.bought && <p className="text-xs font-bold text-primary">{offer.boughtUnits === undefined ? "Compra registrada" : `Compradas: ${offer.boughtUnits} ud.`}</p>}
+      </div>
+      <div className="flex min-w-0 items-center gap-1">
+        {(offer.bought || !product.archived) && <button type="button" className="flex min-h-11 items-center gap-1 rounded-md px-1 text-xs font-semibold text-primary" onClick={onPurchase} data-return-focus={`offer-purchase-${offer.id}`}>
+          <PurchaseIcon size={14} className="shrink-0" aria-hidden="true" />{offer.bought ? "Deshacer compra" : "Registrar compra"}
+        </button>}
+        <button type="button" className="ml-auto flex min-h-11 min-w-11 items-center gap-1 rounded-md px-1 text-xs font-semibold text-primary" onClick={onEdit} aria-label={`Editar oferta: ${offer.shop}`} data-return-focus={`offer-edit-${offer.id}`}><Pencil size={14} aria-hidden="true" />Editar</button>
+        <button type="button" className="grid size-11 shrink-0 place-items-center rounded-md text-muted-foreground hover:text-destructive" onClick={onRemove} aria-label={`Eliminar oferta: ${offer.shop}`} data-return-focus={`offer-remove-${offer.id}`}><Trash2 size={16} aria-hidden="true" /></button>
+      </div>
     </div>
   </article>;
 }
