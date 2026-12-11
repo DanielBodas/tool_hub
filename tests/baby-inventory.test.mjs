@@ -1,0 +1,114 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { activity, estimate, priceHistory, quickUnitPrice, removeOffer, removeProduct, stockStatus, undoPurchase, unitCost, units, validInventory } from "../src/modules/baby-inventory/model.ts";
+
+const a = { id:"offer", productId:"item", shop:"Tienda", url:"", date:"2026-12-08", until:"2026-12-15", packs:2, unitsPerPack:45, freeUnits:10, price:1800, shipping:200, gift:"Toallitas", terms:"", regular:false, bought:false };
+const normal = { ...a, id:"normal", regular:true, date:"2026-12-01", packs:1, unitsPerPack:40, freeUnits:0, price:1000, shipping:0 };
+const products = [{ id:"item", category:"Pañales", name:"Marca", size:"3", stock:20, minimum:10 }];
+const workspace = { products, offers:[a, normal], revision:null };
+
+test("count paid and matching free units plus shipment, but never deduct unrelated gifts", () => {
+  assert.equal(units(a),100);
+  assert.equal(unitCost(a),20);
+  assert.equal(unitCost({...a,gift:"Cupón de 50 €"}),20);
+});
+test("compare only exact variants with recent observed regular prices; handle duplicates", () => {
+  const values = [normal, {...normal,id:"duplicate"}, {...normal,id:"old",date:"2025-01-01"}, {...normal,id:"other",productId:"other"}, {...normal,id:"future",date:"2026-12-09"}, {...normal,id:"cheap",regular:false,price:200}];
+  const result = estimate(a, values);
+  assert.equal(result.count,1);
+  assert.equal(result.median,25);
+  assert.ok(Math.abs(result.change + 20) < 0.0001);
+  assert.equal(estimate(a, [a]),null);
+  assert.equal(estimate(a, [{...normal,regular:false}]).regular,false);
+});
+test("unknown end date is not a verified active sale", () => {
+  assert.equal(activity(a, "2026-12-15"), "Vigente");
+  assert.equal(activity(a, "2026-12-16"), "Caducada");
+  assert.equal(activity(a, "2026-12-07"), "Futura");
+  assert.equal(activity({...a,until:""}, "2026-12-09"), "Sin fecha fin");
+});
+test("validate dates, numbers, links and product references before persisting", () => {
+  assert.equal(validInventory(workspace),true);
+  for (const changes of [{url:"javascript:alert(1)"}, {until:"2026-01-01"}, {date:"2026-02-31"}, {unitsPerPack:0}, {price:1.5}, {shipping:-4}, {productId:"unlisted"}]) {
+    assert.equal(validInventory({...workspace, offers:[{...a,...changes}]}),false);
+  }
+  assert.equal(validInventory({...workspace,products:[{...products[0],stock:-1}]}),false);
+});
+
+test("quick price accepts decimal commas and divides the total by all units", () => {
+  assert.deepEqual(quickUnitPrice("20,00", "100"), {amounts:{packs:1,unitsPerPack:100,freeUnits:0,price:2000,shipping:0},totalCents:2000,totalUnits:100,centsPerUnit:20});
+  assert.equal(quickUnitPrice("0", "100").centsPerUnit,0);
+  for (const [price, quantity] of [["", "2"], ["10", "0"], ["1,234", "10"], ["-5", "10"], ["6", "3,4"], ["1e9", "2"]]) {
+    assert.equal(quickUnitPrice(price, quantity),null);
+  }
+});
+
+
+test("stock warning includes threshold and always reports zero", () => {
+  assert.equal(stockStatus({stock: 6, minimum: 5}), null);
+  assert.equal(stockStatus({stock: 5, minimum: 5}), "Reponer");
+  assert.equal(stockStatus({stock: 0, minimum: 0}), "Sin stock");
+});
+
+test("purchase count must be positive, actual and compatible with existing bought offers", () => {
+  for (const [changes, valid] of [
+    [{bought:true}, true], [{bought:true,boughtUnits:80}, true],
+    [{bought:true,boughtUnits:0}, false], [{bought:true,boughtUnits:1.5}, false],
+    [{bought:false,boughtUnits:80}, false],
+  ]) assert.equal(validInventory({...workspace, offers:[{...a,...changes}]}),valid);
+  assert.equal(unitCost({...a,bought:true,boughtUnits:80}),20);
+});
+
+
+test("undo reverses the recorded stock exactly once and keeps the offer", () => {
+  const withPurchase = {...workspace, products:[{...products[0],stock:100}], offers:[{...a,bought:true,boughtUnits:80}, normal]};
+  const result = undoPurchase(withPurchase, a.id, 80);
+  assert.equal(result.products[0].stock,20);
+  assert.equal(result.offers[0].bought,false);
+  assert.equal(result.offers[0].boughtUnits,undefined);
+  assert.equal(result.offers[0].price,a.price);
+  assert.equal(undoPurchase(result,a.id,80),null);
+  assert.equal(undoPurchase(withPurchase,a.id,81),null);
+  const low = {...withPurchase,products:[{...products[0],stock:5}]};
+  assert.equal(undoPurchase(low,a.id,80),null);
+  assert.equal(undoPurchase(low,a.id,5).products[0].stock,0);
+  assert.equal(undoPurchase({...low,offers:[{...a,bought:true}]},a.id,0).products[0].stock,5);
+});
+
+
+test("remove hides a product with history and actually removes an unused product", () => {
+  const hidden = removeProduct(workspace, "item");
+  assert.equal(hidden.products[0].archived, true);
+  assert.equal(hidden.products[0].stock, 0);
+  assert.deepEqual(hidden.offers, workspace.offers);
+  assert.equal(validInventory(hidden), true);
+  assert.equal(removeProduct(hidden, "item"), null);
+  const empty = removeProduct({...workspace, offers:[]}, "item");
+  assert.deepEqual(empty.products, []);
+  assert.equal(validInventory(empty), true);
+});
+
+
+test("deleting an offer preserves counted purchases and cleans up an unused archived product", () => {
+  const purchased = {...workspace, offers:[{...a,bought:true,boughtUnits:15}, normal]};
+  const result = removeOffer(purchased,a.id);
+  assert.equal(result.products[0].stock,20);
+  assert.deepEqual(result.offers,[normal]);
+  assert.equal(removeOffer(result,a.id),null);
+  const hidden = removeProduct({...purchased,offers:[purchased.offers[0]]},"item");
+  const empty = removeOffer(hidden,a.id);
+  assert.deepEqual(empty.products,[]);
+  assert.deepEqual(empty.offers,[]);
+  assert.equal(validInventory(empty),true);
+});
+
+test("chart uses individual product's chronological unit prices and a 12-point display", () => {
+  const recent = Array.from({length:13},(_,i) => ({...a,id:"p"+i,date:"2026-12-"+String(i+1).padStart(2,"0"),price:i===0?800:1800}));
+  const history=priceHistory([...recent.reverse(),{...a,productId:"other",price:0}],"item");
+  assert.equal(history.count,13);
+  assert.equal(history.best,10);
+  assert.equal(history.entries.length,12);
+  assert.equal(history.entries[0].date,"2026-12-02");
+  assert.equal(history.entries.at(-1).cents,20);
+  assert.equal(priceHistory([],"item").best,null);
+});

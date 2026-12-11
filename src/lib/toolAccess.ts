@@ -1,4 +1,4 @@
-import { loadAllToolEnvs } from "@/lib/env";
+import { loadAllToolEnvs } from "./env.ts";
 
 /**
  * Determines whether an authenticated user is allowed direct access to a specific tool
