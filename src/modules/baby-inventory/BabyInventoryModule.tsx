@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, BarChart3, Bell, Calculator, Check, ChevronRight, Minus, Package, Pencil, Plus, RotateCcw, ShoppingBag, SlidersHorizontal, Store, Tag, Trash2 } from "lucide-react";
-import { dateLabel, emptyInventory, estimate, euros, productName, registerShop, removeOffer, removeProduct, shopOptions, stockStatus, today, total, undoPurchase, unitCost, units, type Inventory, type Offer, type OfferAmounts, type Product } from "./model";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { BarChart3, Bell, BellPlus, Calculator, Check, ChevronRight, FileUp, Minus, Package, Pencil, Plus, RotateCcw, ShoppingBag, Store, Tag, Trash2 } from "lucide-react";
+import { dateLabel, emptyInventory, estimate, euros, namedProduct, productName, registerShop, removeOffer, removeProduct, shopOptions, stockStatus, today, total, undoPurchase, unitCost, units, type Inventory, type Offer, type OfferAmounts, type Product } from "./model";
 
 import { BabyDialog } from "./BabyDialog";
+import { HistoryImportDialog } from "./HistoryImportDialog";
+import { prepareHistory } from "./historyImport";
+import { NameRegistry } from "./NameRegistry";
 import { rebaseStock, setStock } from "./stockBuffer";
 import { PriceCalculator } from "./PriceCalculator";
 import { OfferCharts } from "./OfferCharts";
@@ -24,7 +27,7 @@ const compactForm = "space-y-2 p-3";
 const surface = "rounded-2xl border border-border bg-card";
 const label = "flex min-w-0 flex-col justify-end gap-1 text-sm font-semibold";
 
-type Editor = { kind: "shops" } | { kind: "product"; item?: Product; nextOffer?: OfferAmounts; continueToOffer?: boolean } | { kind: "offer"; item?: Offer; productId?: string; amounts?: OfferAmounts } | { kind: "purchase"; item: Offer } | { kind: "remove"; item: Product } | { kind: "undo" | "removeOffer"; item: Offer };
+type Editor = { kind: "shops" | "import" } | { kind: "product"; item?: Product } | { kind: "alert"; item: Product } | { kind: "offer"; item?: Offer; productId?: string; amounts?: OfferAmounts } | { kind: "purchase"; item: Offer } | { kind: "remove"; item: Product } | { kind: "undo" | "removeOffer"; item: Offer };
 function Field({ title, children }: { title: string; children: ReactNode }) { return <label className={label}><span>{title}</span>{children}</label>; }
 const asText = (data: FormData, key: string) => String(data.get(key) ?? "").trim();
 const asNumber = (data: FormData, key: string) => Number(asText(data, key).replace(",", "."));
@@ -58,7 +61,6 @@ export function BabyInventoryModule() {
   const reconciling = useRef(false);
   const [stockRecovering, setStockRecovering] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const heading = useRef<HTMLHeadingElement>(null);
   const returnTarget = useRef<{ y: number; tab: typeof tab; key: string | null } | null>(null);
   const stockButtons = useRef(new Map<string, HTMLButtonElement>());
 
@@ -76,7 +78,6 @@ export function BabyInventoryModule() {
     });
     return () => controller.abort();
   }, [loadVersion]);
-  useEffect(() => { if (editor) heading.current?.focus(); }, [editor]);
   useEffect(() => {
     if (!stockPending) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
@@ -98,7 +99,7 @@ export function BabyInventoryModule() {
       if (sameTab && target.key) {
         const button = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-return-focus]"))
           .find(node => node.dataset.returnFocus === target.key);
-        button?.focus({ preventScroll: true });
+        (button ?? document.querySelector<HTMLButtonElement>(nextTab === "offers" ? '[data-return-focus="new-offer"]' : '[data-return-focus="new-product"]'))?.focus({ preventScroll: true });
       }
     });
   }
@@ -109,17 +110,20 @@ export function BabyInventoryModule() {
       y: window.scrollY, tab, key: rowKey ?? (document.activeElement instanceof HTMLElement ? document.activeElement.dataset.returnFocus ?? null : null),
     };
     setQuantityEditing(null); setError(""); setNotice(""); setEditor(next);
-    window.scrollTo({ top: 0, behavior: "instant" });
   }
-  async function save(next: Inventory, message: string, nextTab?: "stock" | "offers", followup?: Editor) {
+  function closeEditor() {
+    if (lock.current) return;
+    setEditor(null); setError(""); returnToList();
+  }
+  async function save(next: Inventory, message: string, nextTab?: "stock" | "offers") {
     if (lock.current || stockRequest.current || queued.current || stockOutOfSync) return;
     lock.current = true; setSaving(true); setError(""); setNotice("");
     try {
       const result = await persist(next);
       confirmed.current = visible.current = result;
-      setInventory(result); setNotice(message); setEditor(followup ?? null);
+      setInventory(result); setNotice(message); setEditor(null);
       if (nextTab) setTab(nextTab);
-      if (editor && !followup) returnToList(nextTab ?? tab);
+      if (editor) returnToList(nextTab ?? tab);
     } catch (e) {
       setError(e instanceof Error && e.message !== "Failed to fetch" ? e.message : "No se pudo conectar. Inténtalo otra vez.");
     } finally { lock.current = false; setSaving(false); }
@@ -197,14 +201,14 @@ export function BabyInventoryModule() {
     open(next, `offer-${offerId}`);
   };
   const offers = inventory.offers.slice().reverse().sort((a, b) => b.date.localeCompare(a.date));
-  const newOffer = () => open(activeProducts.length ? { kind: "offer" } : { kind: "product", continueToOffer: true });
+  const newOffer = () => open({ kind: "offer" });
   const closeCalculator = () => {
     setCalculatorOpen(false);
     requestAnimationFrame(() => calculatorButton.current?.focus({ preventScroll: true }));
   };
 
   return <section className="mx-auto w-full min-w-0 max-w-2xl space-y-2 pb-6 sm:space-y-3" aria-busy={saving || loading}>
-    {!editor && <>
+    <>
       <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 pt-2">
         <nav className="grid grid-cols-3 gap-0.5 rounded-xl border border-border bg-muted/50 p-0.5" aria-label="Compras de bebé">
           {([["stock", Package, "Inventario"], ["offers", Tag, "Ofertas"], ["charts", BarChart3, "Gráficas"]] as const).map(([id, Icon, text]) =>
@@ -219,11 +223,10 @@ export function BabyInventoryModule() {
       </div>
       {calculatorOpen && <PriceCalculator products={activeProducts} offers={inventory.offers} canRecord={!loading && !loadFailed && !writesBlocked} onClose={closeCalculator} onRecord={(amounts, productId) => {
         setCalculatorOpen(false);
-        if (activeProducts.length) open({ kind: "offer", amounts, productId });
-        else open({ kind: "product", nextOffer: amounts });
+        open({ kind: "offer", amounts, productId }, "calculator");
       }} />}
-    </>}
-    {error && <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
+    </>
+    {error && !editor && <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
       {error}
       {stockOutOfSync && <button type="button" className={`${secondary} mt-2`} onClick={() => { setError(""); setLoading(true); setLoadVersion(v => v + 1); }}>Recargar stock</button>}
     </div>}
@@ -237,62 +240,77 @@ export function BabyInventoryModule() {
     <div role="status" className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+12px)] z-40 flex justify-center px-3">
       {notice && <p className="flex items-center gap-2 rounded-full border border-border bg-card px-3 py-2 text-sm font-medium shadow-md"><Check size={16} className="shrink-0 text-primary" aria-hidden="true" />{notice}</p>}
     </div>
-    {loading ? <p role="status" className="p-3 text-sm text-muted-foreground">Cargando tus datos…</p> : loadFailed ? <div className={`${surface} ${compactForm}`}>
-      <p role="alert">No se pudo cargar el inventario.</p><button className={secondary} onClick={() => { setLoading(true); setLoadFailed(false); setLoadVersion(v => v + 1); }}>Reintentar</button>
-    </div> : editor ? <>
-      <div className="flex items-center gap-2">
-        <button type="button" className={secondary} aria-label="Volver sin guardar" disabled={saving} onClick={() => { setEditor(null); setError(""); returnToList(); }}><ArrowLeft size={17} aria-hidden="true" />Volver</button>
-        <h1 ref={heading} tabIndex={-1} className="text-xl font-bold">
-          {editor.kind === "shops" ? "Tiendas" : editor.kind === "product" ? editor.item ? "Editar producto" : "Nuevo producto" : editor.kind === "purchase" ? "Registrar compra" : editor.kind === "remove" ? "Eliminar producto" : editor.kind === "undo" ? "Deshacer compra" : editor.kind === "removeOffer" ? "Eliminar oferta" : editor.kind === "offer" && editor.item ? "Editar oferta" : "Nueva oferta"}
-        </h1>
-      </div>
-      {editor.kind === "product" && (editor.nextOffer || editor.continueToOffer) && <p className="text-sm text-muted-foreground">{editor.nextOffer ? "Primero crea el producto. Mantendré el precio y las unidades." : "Crea el primer producto para guardar su oferta."}</p>}
-      {editor.kind === "product" && <ProductForm item={editor.item} saving={saving} onRemove={editor.item ? () => open({ kind: "remove", item: editor.item! }) : undefined} onSave={product => {
-        if (activeProducts.some(p => p.id !== product.id && productName(p).toLocaleLowerCase("es") === productName(product).toLocaleLowerCase("es"))) {
-          setError("Ya tienes un producto con ese nombre."); return;
-        }
+    {editor?.kind === "product" && <NameRegistry key={editor.item?.id ?? "new-product"} kind="product" initial={editor.item?.name}
+      names={activeProducts.map(productName)} saving={saving} error={error} onClose={closeEditor}
+      onRemove={editor.item ? () => open({ kind: "remove", item: editor.item! }) : undefined}
+      onSave={name => {
+        const result = namedProduct(inventory.products, name, editor.item?.id ?? crypto.randomUUID(), editor.item);
+        if (!result.product) { setError(result.error); return; }
+        const product = result.product;
         const products = editor.item ? inventory.products.map(p => p.id === product.id ? product : p) : [...inventory.products, product];
-        const nextOffer = editor.nextOffer || editor.continueToOffer;
-        void save({ ...inventory, products }, "Producto guardado.", nextOffer ? "offers" : "stock",
-          nextOffer ? { kind: "offer", productId: product.id, amounts: editor.nextOffer } : undefined);
+        void save({ ...inventory, products }, "Producto guardado.", "stock");
       }} />}
-      {editor.kind === "shops" && <ShopDirectory shops={shops} saving={saving} onSave={name => {
-        const registered = registerShop(inventory.shops ?? [], name);
-        if (!registered) { setError("Usa un nombre válido. Puedes guardar hasta 250 tiendas."); return; }
-        if (registered.shops === inventory.shops) { setError("Esa tienda ya está guardada."); return; }
-        void save({ ...inventory, shops: registered.shops }, "Tienda guardada.", "offers");
-      }} />}
-      {editor.kind === "offer" && <OfferForm item={editor.item} amounts={editor.amounts} productId={editor.productId} products={inventory.products.filter(p => !p.archived || p.id === editor.item?.productId)} shops={shops} saving={saving} onSave={(offer, newShop) => {
+    {editor?.kind === "import" && <HistoryImportDialog saving={saving} error={error} onClose={closeEditor} onImport={rows => {
+      const prepared = prepareHistory(inventory, rows, () => crypto.randomUUID());
+      if (!prepared.added) {
+        setError(prepared.rejected.length ? "No se pudieron añadir más ofertas o productos." : "Estas ofertas ya están en el historial."); return;
+      }
+      const skipped = prepared.duplicates + prepared.rejected.length;
+      void save(prepared.inventory, `${prepared.added} ${prepared.added === 1 ? "oferta importada" : "ofertas importadas"}.${skipped ? ` ${skipped} sin añadir.` : ""}`, "offers");
+    }} />}
+    {editor?.kind === "shops" && <NameRegistry kind="shop" names={shops} saving={saving} error={error} onClose={closeEditor} onSave={name => {
+      const registered = registerShop(inventory.shops ?? [], name);
+      if (!registered) { setError("Usa un nombre válido. Puedes guardar hasta 250 tiendas."); return; }
+      if (registered.shops === inventory.shops) { setError("Esa tienda ya está guardada."); return; }
+      void save({ ...inventory, shops: registered.shops }, "Tienda guardada.", "offers");
+    }} />}
+    {editor?.kind === "alert" && <StockAlertDialog product={editor.item} saving={saving} error={error} onClose={closeEditor} onSave={minimum => {
+      if (!Number.isInteger(minimum) || minimum < 0 || minimum > 1000000) { setError("Revisa el mínimo de unidades."); return; }
+      const products = inventory.products.map(p => p.id === editor.item.id ? { ...p, minimum } : p);
+      void save({ ...inventory, products }, minimum ? "Aviso guardado." : "Aviso de mínimo quitado.", "stock");
+    }} />}
+    {editor?.kind === "offer" && <OfferForm item={editor.item} amounts={editor.amounts} productId={editor.productId}
+      products={inventory.products.filter(p => !p.archived || p.id === editor.item?.productId)} shops={shops} saving={saving} error={error} onClose={closeEditor}
+      onSave={(offer, newShop, newName) => {
         const registered = newShop ? registerShop(inventory.shops ?? [], offer.shop) : null;
         if (newShop && !registered) { setError("Usa un nombre válido. Puedes guardar hasta 250 tiendas."); return; }
-        const nextOffer = registered ? { ...offer, shop: registered.name } : offer;
+        const entry = newName !== undefined ? namedProduct(inventory.products, newName, crypto.randomUUID()) : null;
+        if (entry && !entry.product) { setError(entry.error); return; }
+        const product = entry?.product;
+        const nextOffer = { ...offer, shop: registered?.name ?? offer.shop, productId: product?.id ?? offer.productId };
         const offers = editor.item ? inventory.offers.map(o => o.id === offer.id ? nextOffer : o) : [...inventory.offers, nextOffer];
-        void save({ ...inventory, offers, ...(registered ? { shops: registered.shops } : {}) }, "Oferta guardada.", "offers");
+        const products = product ? [...inventory.products, product] : inventory.products;
+        void save({ ...inventory, products, offers, ...(registered ? { shops: registered.shops } : {}) }, "Oferta guardada.", "offers");
       }} />}
-      {editor.kind === "removeOffer" && <div className={`${surface} ${compactForm}`}>
-        <p className="font-bold">{editor.item.shop} · {dateLabel(editor.item.date)}</p>
-        <p className="text-sm text-muted-foreground">Se borrará el precio del historial y de las gráficas. {editor.item.bought ? "La cantidad que tienes en casa no cambia." : ""}</p>
-        <button type="button" className={`${secondary} border-destructive/30 text-destructive`} disabled={saving} onClick={() => {
-          const next = removeOffer(inventory, editor.item.id);
-          if (!next) { setError("Esa oferta ya no está guardada."); return; }
-          void save(next, "Oferta eliminada.", "offers");
-        }}><Trash2 size={16} aria-hidden="true" />Eliminar oferta</button>
-      </div>}
-      {editor.kind === "remove" && <div className={`${surface} ${compactForm}`}>
-        <p className="font-bold">{productName(editor.item)}</p>
-        <p className="text-sm text-muted-foreground">Se quitará del inventario. Sus ofertas guardadas seguirán en el historial.</p>
-        <button type="button" className={`${secondary} border-destructive/30 text-destructive`} disabled={saving} onClick={() => {
-          const next = removeProduct(inventory, editor.item.id);
-          if (!next) { setError("Ese producto ya no está en el inventario."); return; }
-          void save(next, "Producto eliminado del inventario.", "stock");
-        }}><Trash2 size={16} aria-hidden="true" />Eliminar producto</button>
-      </div>}
-      {editor.kind === "undo" && <UndoPurchaseForm product={productById.get(editor.item.productId)!} offer={editor.item} saving={saving} onConfirm={count => {
+    {editor?.kind === "removeOffer" && <DeleteDialog kind="oferta" title={productName(productById.get(editor.item.productId)!)}
+      metadata={`${editor.item.shop} · ${dateLabel(editor.item.date)}`} saving={saving} error={error} onClose={closeEditor}
+      onConfirm={() => {
+        const next = removeOffer(inventory, editor.item.id);
+        if (!next) { setError("Esa oferta ya no está guardada."); return; }
+        void save(next, "Oferta eliminada.", "offers");
+      }}>
+      Se quitará del historial y de las gráficas. {editor.item.bought && "Tu stock no cambia."}
+    </DeleteDialog>}
+    {editor?.kind === "remove" && <DeleteDialog kind="producto" title={productName(editor.item)} saving={saving} error={error} onClose={closeEditor}
+      onConfirm={() => {
+        const next = removeProduct(inventory, editor.item.id);
+        if (!next) { setError("Ese producto ya no está en el inventario."); return; }
+        void save(next, "Producto eliminado del inventario.", "stock");
+      }}>
+      Se quitará del inventario. Sus ofertas seguirán en el historial.
+    </DeleteDialog>}
+    {editor?.kind === "undo" && <BabyDialog title="Deshacer compra" closeLabel="Volver sin guardar" onClose={closeEditor} closeDisabled={saving}>
+      <EditorError error={error} />
+      <UndoPurchaseForm product={productById.get(editor.item.productId)!} offer={editor.item} saving={saving} onConfirm={count => {
         const next = undoPurchase(inventory, editor.item.id, count);
         if (!next) { setError("Revisa cuántas unidades debes quitar del inventario."); return; }
         void save(next, "Compra deshecha. La oferta sigue guardada.", "offers");
-      }} />}
-      {editor.kind === "purchase" && <form className={`${surface} ${compactForm}`} onSubmit={event => {
+      }} />
+    </BabyDialog>}
+    {editor?.kind === "purchase" && <BabyDialog title="Registrar compra" subtitle={`${productName(productById.get(editor.item.productId)!)} · ${editor.item.shop}`}
+      closeLabel="Volver sin guardar" onClose={closeEditor} closeDisabled={saving}>
+      <EditorError error={error} />
+      <form className="space-y-2" onSubmit={event => {
         event.preventDefault();
         const count = asNumber(new FormData(event.currentTarget), "purchased");
         const item = editor.item;
@@ -303,11 +321,13 @@ export function BabyInventoryModule() {
         void save({ ...inventory, products: inventory.products.map(p => p.id === product.id ? { ...p, stock: p.stock + count } : p),
           offers: inventory.offers.map(o => o.id === item.id ? { ...o, bought: true, boughtUnits: count } : o) }, "Compra sumada al inventario.", "offers");
       }}>
-        <div className="rounded-lg bg-primary/5 px-2.5 py-1.5"><p className="font-bold">{productName(productById.get(editor.item.productId)!)}</p><p className="text-sm text-muted-foreground">{editor.item.shop} · {units(editor.item)} ud. en la oferta</p></div>
         <Field title="Unidades recibidas">{number("purchased", units(editor.item), 1, 1000000, true)}</Field>
-        <button className={`${primary} w-full sm:w-auto`} disabled={saving}>{saving ? "Guardando…" : "Registrar y sumar"}</button>
-      </form>}
-    </> : tab === "stock" ? <>
+        <button className={`${primary} w-full`} disabled={saving}>{saving ? "Guardando…" : "Registrar y sumar"}</button>
+      </form>
+    </BabyDialog>}
+    {loading ? <p role="status" className="p-3 text-sm text-muted-foreground">Cargando tus datos…</p> : loadFailed ? <div className={`${surface} ${compactForm}`}>
+      <p role="alert">No se pudo cargar el inventario.</p><button className={secondary} onClick={() => { setLoading(true); setLoadFailed(false); setLoadVersion(v => v + 1); }}>Reintentar</button>
+    </div> : tab === "stock" ? <>
       {activeProducts.length > 0 ? <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-bold">Lo que tienes<span className="sr-only" aria-live="polite">{stockPending ? " · Guardando stock" : ""}</span></h2>
         <button className={primary} disabled={writesBlocked} data-return-focus="new-product" onClick={() => open({ kind: "product" })}><Plus size={16} aria-hidden="true" />Añadir producto</button>
@@ -317,7 +337,8 @@ export function BabyInventoryModule() {
           quantityRef={node => { if (node) stockButtons.current.set(product.id, node); else stockButtons.current.delete(product.id); }}
           onAdjust={value => changeStock(product.id, value, true)}
           onQuantity={() => setQuantityEditing(product.id)}
-          onEdit={() => open({ kind: "product", item: product })} />)}
+          onEdit={() => open({ kind: "product", item: product })}
+          onAlert={() => open({ kind: "alert", item: product })} />)}
       </div>}
     </> : tab === "charts" ? <OfferCharts offers={inventory.offers} products={inventory.products} onNewOffer={newOffer} busy={writesBlocked} /> : <>
       <div className="flex items-center justify-between gap-2">
@@ -331,27 +352,30 @@ export function BabyInventoryModule() {
       {offers.length > 0 && <div className={`${surface} divide-y divide-border`} aria-label="Historial de ofertas">
         {offers.map(offer => <OfferRow key={offer.id} offer={offer} product={productById.get(offer.productId)!} onOpen={() => setDetailOffer(offer.id)} />)}
       </div>}
+      <button type="button" className="flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-semibold text-muted-foreground hover:bg-muted disabled:opacity-50"
+        data-return-focus="import-offers" disabled={writesBlocked} aria-haspopup="dialog" onClick={() => open({ kind: "import" })}><FileUp size={15} aria-hidden="true" />Importar historial</button>
     </>}
   </section>;
 }
 
-function StockRow({ product, blocked, editBlocked, quantityRef, onAdjust, onQuantity, onEdit }: {
+function StockRow({ product, blocked, editBlocked, quantityRef, onAdjust, onQuantity, onEdit, onAlert }: {
   product: Product; blocked: boolean; editBlocked: boolean; quantityRef: (node: HTMLButtonElement | null) => void;
-  onAdjust: (change: number) => void; onQuantity: () => void; onEdit: () => void;
+  onAdjust: (change: number) => void; onQuantity: () => void; onEdit: () => void; onAlert: () => void;
 }) {
   const name = productName(product);
   const status = stockStatus(product);
   const step = "grid size-11 shrink-0 place-items-center text-primary active:bg-primary/10 disabled:opacity-35";
-  return <article className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 px-2 py-2 sm:gap-x-3 sm:px-3">
+  const AlertIcon = product.minimum ? Bell : BellPlus;
+  const alertLabel = product.minimum ? "Modificar aviso de stock" : "Añadir aviso de stock";
+  return <article className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-x-1.5 px-2 py-2 sm:gap-x-3 sm:px-3">
     <div className="relative flex min-h-11 min-w-0 items-center gap-1.5 rounded-lg sm:gap-2">
-      <ProductIcon product={product} />
-      <div className="min-w-0 flex-1">
-        <h3 className="wrap-anywhere text-sm font-bold leading-tight">{name}</h3>
-        {status && <span className="mt-1 flex items-center gap-1 text-[11px] font-semibold leading-tight text-amber-800 dark:text-amber-300"><Bell size={12} className="shrink-0" aria-hidden="true" />{status}</span>}
+      <span className="hidden shrink-0 min-[360px]:inline-flex"><ProductIcon product={product} /></span>
+      <div className="min-w-0">
+        <h3 className="truncate text-sm font-bold leading-tight" title={name}>{name}</h3>
+        {status && <span className="mt-1 block truncate text-[11px] font-semibold leading-tight text-amber-800 dark:text-amber-300">{status}</span>}
       </div>
-      <SlidersHorizontal size={13} className="shrink-0 text-muted-foreground" aria-hidden="true" />
       <button type="button" className="absolute inset-0 rounded-lg hover:bg-muted/30" disabled={editBlocked}
-        data-return-focus={`stock-edit-${product.id}`} aria-label={`Editar producto: ${name}`} onClick={onEdit} />
+        data-return-focus={`stock-edit-${product.id}`} aria-haspopup="dialog" aria-label={`Editar producto: ${name}`} onClick={onEdit} />
     </div>
     <div className="flex items-center overflow-hidden rounded-xl border border-border bg-muted/35" role="group" aria-label={`Unidades en casa: ${name}`}>
       <button type="button" className={step} disabled={blocked || !product.stock} onClick={() => onAdjust(-1)} aria-label={`Restar una unidad: ${name}`}><Minus size={16} aria-hidden="true" /></button>
@@ -359,6 +383,10 @@ function StockRow({ product, blocked, editBlocked, quantityRef, onAdjust, onQuan
         ref={quantityRef} onClick={onQuantity} aria-haspopup="dialog" aria-label={`Cambiar cantidad: ${name}`}><span className={product.stock >= 100000 ? "text-xs" : ""}>{product.stock}</span></button>
       <button type="button" className={step} disabled={blocked || product.stock >= 1000000} onClick={() => onAdjust(1)} aria-label={`Sumar una unidad: ${name}`}><Plus size={16} aria-hidden="true" /></button>
     </div>
+    <button type="button" className={`grid size-11 shrink-0 place-items-center rounded-xl text-amber-700 hover:bg-amber-500/15 disabled:opacity-40 dark:text-amber-300 ${product.minimum ? "bg-amber-500/12" : ""}`}
+      disabled={editBlocked} data-return-focus={`stock-alert-${product.id}`} aria-haspopup="dialog" title={alertLabel} aria-label={`${alertLabel}: ${name}`} onClick={onAlert}>
+      <AlertIcon size={18} aria-hidden="true" />
+    </button>
   </article>;
 }
 
@@ -377,7 +405,7 @@ function QuantityDialog({ product, onClose, onSave }: { product: Product; onClos
 function UndoPurchaseForm({ product, offer, saving, onConfirm }: { product: Product; offer: Offer; saving: boolean; onConfirm: (count: number) => void }) {
   const recorded = offer.boughtUnits;
   const fullUndo = recorded !== undefined && recorded <= product.stock;
-  return <form className={`${surface} ${compactForm}`} onSubmit={event => {
+  return <form className="space-y-2" onSubmit={event => {
     event.preventDefault();
     const raw = asText(new FormData(event.currentTarget), "withdraw");
     onConfirm(fullUndo ? recorded : raw ? Number(raw) : NaN);
@@ -391,42 +419,59 @@ function UndoPurchaseForm({ product, offer, saving, onConfirm }: { product: Prod
   </form>;
 }
 
-function ProductForm({ item, saving, onSave, onRemove }: { item?: Product; saving: boolean; onSave: (p: Product) => void; onRemove?: () => void }) {
-  return <form className={`${surface} ${compactForm}`} onSubmit={event => {
-    event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const name = asText(data, "name");
-    const minimum = asNumber(data, "minimum");
-    if (name) onSave(item ? { ...item, name, minimum } : { id: crypto.randomUUID(), name, category: "Productos", size: "", stock: 0, minimum: 0 });
-  }}>
-    <Field title="Nombre del producto"><input className={field} name="name" required maxLength={90} defaultValue={item?.name} placeholder="Ej. Pañales, toallitas…" /></Field>
-    {item && <Field title="Avisar al quedar (ud.)">{number("minimum", item.minimum, 0, 1000000, true)}</Field>}
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <button className={primary} disabled={saving}>{saving ? "Guardando…" : "Guardar producto"}</button>
-      {onRemove && <button type="button" className={`${secondary} text-destructive`} disabled={saving} onClick={onRemove}><Trash2 size={15} aria-hidden="true" />Eliminar</button>}
-    </div>
-  </form>;
+function EditorError({ error }: { error: string }) {
+  return error ? <p role="alert" className="rounded-lg bg-destructive/5 px-2 py-1 text-sm font-medium text-destructive">{error}</p> : null;
 }
 
-function ShopDirectory({ shops, saving, onSave }: { shops: string[]; saving: boolean; onSave: (name: string) => void }) {
-  return <div className="space-y-2">
-    <form className={`${surface} ${compactForm}`} onSubmit={event => {
+function StockAlertDialog({ product, saving, error, onClose, onSave }: {
+  product: Product; saving: boolean; error: string; onClose: () => void; onSave: (count: number) => void;
+}) {
+  const id = useId();
+  return <BabyDialog title="Aviso de stock" subtitle={productName(product)} closeLabel="Cerrar aviso" onClose={onClose} closeDisabled={saving}
+    icon={<span className="grid size-9 shrink-0 place-items-center rounded-xl bg-amber-500/12 text-amber-700 dark:text-amber-300"><Bell size={18} aria-hidden="true" /></span>}
+    footer={<div className="flex gap-2">
+      {product.minimum > 0 && <button type="button" className={secondary} disabled={saving} onClick={() => onSave(0)}>Quitar aviso</button>}
+      <button type="submit" form={id} className={`${primary} flex-1`} disabled={saving}>{saving ? "Guardando…" : "Guardar aviso"}</button>
+    </div>}>
+    <form id={id} className="space-y-2" onSubmit={event => {
       event.preventDefault();
-      onSave(asText(new FormData(event.currentTarget), "shopName"));
+      onSave(asNumber(new FormData(event.currentTarget), "minimum"));
     }}>
-      <Field title="Nombre de la tienda o web"><input className={field} name="shopName" required maxLength={90} placeholder="Ej. Carrefour" /></Field>
-      <button className={primary} disabled={saving}><Plus size={16} aria-hidden="true" />{saving ? "Guardando…" : "Guardar tienda"}</button>
+      <div className="rounded-xl border border-amber-500/25 bg-amber-500/6 p-2.5">
+        <Field title="Avisar al quedar (ud.)">{number("minimum", product.minimum || undefined, 1, 1000000, true)}</Field>
+        <p className="mt-1.5 text-xs text-muted-foreground">En inventario verás «Reponer» al llegar a este mínimo.</p>
+      </div>
+      <EditorError error={error} />
     </form>
-    {shops.length > 0 && <ul aria-label="Tiendas disponibles" className={`${surface} divide-y divide-border`}>
-      {shops.map(shop => <li key={shop} className="flex min-h-11 items-center gap-2 px-3 py-1 text-sm font-medium">
-        <Store size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" /><span className="min-w-0 wrap-anywhere">{shop}</span>
-      </li>)}
-    </ul>}
-  </div>;
+  </BabyDialog>;
 }
 
-function OfferForm({ item, amounts, productId, products, shops, saving, onSave }: { item?: Offer; amounts?: OfferAmounts; productId?: string; products: Product[]; shops: string[]; saving: boolean; onSave: (o: Offer, newShop: boolean) => void }) {
-  const [selected, setSelected] = useState(item?.productId || productId || (products.length === 1 ? products[0].id : ""));
+function DeleteDialog({ kind, title, metadata, saving, error, children, onClose, onConfirm }: {
+  kind: "producto" | "oferta"; title: string; metadata?: string; saving: boolean; error: string; children: ReactNode; onClose: () => void; onConfirm: () => void;
+}) {
+  return <BabyDialog title={`Eliminar ${kind}`} closeLabel="Volver sin guardar" onClose={onClose} closeDisabled={saving}
+    icon={<span className="grid size-9 shrink-0 place-items-center rounded-xl bg-rose-500/10 text-rose-700 dark:text-rose-300"><Trash2 size={17} aria-hidden="true" /></span>}
+    footer={<div className="grid grid-cols-2 gap-2">
+      <button type="button" className={secondary} onClick={onClose} disabled={saving}>Cancelar</button>
+      <button type="button" className="min-h-11 rounded-xl bg-rose-700 px-2 text-sm font-bold text-white hover:bg-rose-800 disabled:opacity-50" onClick={onConfirm} disabled={saving}>{saving ? "Eliminando…" : "Eliminar"}</button>
+    </div>}>
+    <div className="space-y-2">
+      <div className="rounded-xl border border-border bg-muted/40 px-2.5 py-2"><p className="wrap-anywhere text-sm font-bold">{title}</p>{metadata && <p className="wrap-anywhere text-xs text-muted-foreground">{metadata}</p>}</div>
+      <p className="text-sm text-muted-foreground">{children}</p>
+      <EditorError error={error} />
+    </div>
+  </BabyDialog>;
+}
+
+const newProductValue = "__new_product__";
+
+function OfferForm({ item, amounts, productId, products, shops, saving, error, onClose, onSave }: {
+  item?: Offer; amounts?: OfferAmounts; productId?: string; products: Product[]; shops: string[]; saving: boolean; error: string;
+  onClose: () => void; onSave: (o: Offer, newShop: boolean, newName?: string) => void;
+}) {
+  const id = useId();
+  const [selected, setSelected] = useState(item?.productId || productId || (products.length === 1 ? products[0].id : products.length ? "" : newProductValue));
+  const isNewProduct = selected === newProductValue;
   const shopChoices = item && !shops.includes(item.shop) ? [item.shop, ...shops] : shops;
   const [shopChoice, setShopChoice] = useState(item ? String(shopChoices.indexOf(item.shop)) : shopChoices.length ? "" : "new");
   const isNewShop = shopChoice === "new";
@@ -445,7 +490,7 @@ function OfferForm({ item, amounts, productId, products, shops, saving, onSave }
     const keepPrice = initialAmounts && amount === initialTotal;
     const date = asText(data, "date");
     const choice = asText(data, "shopChoice");
-    const shop = !shopChoices.length || choice === "new" ? asText(data, "shop") : choice ? shopChoices[Number(choice)] ?? "" : "";
+    const shop = isNewShop ? asText(data, "shop") : choice ? shopChoices[Number(choice)] ?? "" : "";
     return {
       id: item?.id || "draft", productId: asText(data, "productId"), shop,
       date, until: item?.until && item.until >= date ? item.until : "", url: item?.url ?? "",
@@ -454,57 +499,74 @@ function OfferForm({ item, amounts, productId, products, shops, saving, onSave }
       freeUnits: keepPacking ? initialAmounts.freeUnits : 0,
       price: keepPrice ? initialAmounts.price : amount, shipping: keepPrice ? initialAmounts.shipping : 0,
       gift: item?.gift ?? "", terms: item?.terms ?? "", regular: item?.regular ?? false,
-      bought: item?.bought ?? false, boughtUnits: item?.boughtUnits,
+      bought: item?.bought ?? false, boughtUnits: item?.boughtUnits, historical: item?.historical,
     };
   }
   const invalidQuantity = !!shown && shown.unitsPerPack > 10000;
   const invalidPrice = !!shown && Number.isFinite(shown.price) && shown.price > 10000000;
 
-  return <form className="space-y-2" onChange={event => {
-    setDraft(read(new FormData(event.currentTarget)));
-  }} onSubmit={event => {
-    event.preventDefault();
-    const o = read(new FormData(event.currentTarget));
-    if (!o.shop || o.unitsPerPack > 10000 || o.price > 10000000) return;
-    onSave({ ...o, id: item?.id || crypto.randomUUID() }, isNewShop);
-  }}>
-    <div className={`${surface} ${compactForm}`}>
-      <div className="grid grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] gap-2">
-      <Field title="Fecha">
-        <span className="flex min-h-11 w-full min-w-0 items-center gap-2 rounded-xl border border-border bg-background px-2 focus-within:ring-2 focus-within:ring-ring">
-          <input className="block h-11 w-0 min-w-0 max-w-full flex-1 appearance-none rounded-md border-0 bg-transparent p-0 text-left text-base text-foreground outline-none [&::-webkit-date-and-time-value]:text-left"
-            name="date" type="date" required defaultValue={item?.date || today()} />
-        </span>
-      </Field>
-      <Field title="Producto"><select className={field} name="productId" value={selected} disabled={item?.bought} onChange={event => setSelected(event.target.value)} required>
-        {!selected && <option value="" disabled>Elige un producto</option>}
-        {products.map(p => <option key={p.id} value={p.id}>{productName(p)}</option>)}
-      </select></Field>
+  return <BabyDialog title={item ? "Editar oferta" : "Nueva oferta"} closeLabel="Volver sin guardar" onClose={onClose} closeDisabled={saving} fixed
+    icon={<span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Tag size={18} aria-hidden="true" /></span>}
+    footer={<div className="flex items-center justify-between gap-2">
+      <output className="min-w-0 px-1 text-[11px] font-medium text-muted-foreground" aria-live="polite">
+        <span className="block">Precio por unidad</span>
+        <strong className="block truncate text-base font-black tabular-nums text-primary">{hasPrice ? `${euros(unitCost(shown), 4)} / ud.` : "—"}</strong>
+      </output>
+      <button form={id} type="submit" className={`${primary} shrink-0`} disabled={saving || invalidQuantity || invalidPrice}>{saving ? "Guardando…" : "Guardar oferta"}</button>
+    </div>}>
+    <form id={id} className="space-y-2.5" onChange={event => {
+      setDraft(read(new FormData(event.currentTarget)));
+    }} onSubmit={event => {
+      event.preventDefault();
+      const data = new FormData(event.currentTarget);
+      const offer = read(data);
+      if (!offer.shop || offer.unitsPerPack > 10000 || offer.price > 10000000) return;
+      onSave({ ...offer, id: item?.id || crypto.randomUUID() }, isNewShop, isNewProduct ? asText(data, "productName") : undefined);
+    }}>
+      <EditorError error={error} />
+      <div className="grid grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] gap-2">
+        <Field title="Fecha">
+          <span className="flex min-h-11 w-full min-w-0 items-center rounded-xl border border-border bg-background px-2 focus-within:ring-2 focus-within:ring-ring">
+            <input className="block h-11 w-0 min-w-0 max-w-full flex-1 appearance-none rounded-md border-0 bg-transparent p-0 text-left text-base text-foreground outline-none [&::-webkit-date-and-time-value]:text-left"
+              name="date" type="date" required={!item?.historical} defaultValue={item ? item.date : today()} />
+          </span>
+        </Field>
+        {isNewProduct ? <div className="flex min-w-0 flex-col justify-end gap-1">
+          <div className="flex items-center justify-between gap-1">
+            <label htmlFor={`${id}-product`} className="truncate text-sm font-semibold">Nuevo producto</label>
+            {!!products.length && <button type="button" className="shrink-0 rounded px-0.5 text-xs font-bold text-primary" aria-label="Elegir producto guardado" onClick={() => setSelected("")}>Elegir</button>}
+          </div>
+          <input id={`${id}-product`} className={`${field} border-primary/30 bg-primary/5`} name="productName" aria-label={products.length ? "Nombre del nuevo producto" : "Nombre del producto"} required maxLength={90} placeholder="Ej. Pañales" />
+        </div> : <Field title="Producto">
+          <select className={`${field} truncate px-2`} name="productId" value={selected} disabled={item?.bought} onChange={event => setSelected(event.target.value)} required>
+            <option value="" disabled>Elige producto</option>
+            {products.map(p => <option key={p.id} value={p.id}>{productName(p)}</option>)}
+            {!item?.bought && <option value={newProductValue}>+ Nuevo producto</option>}
+          </select>
+        </Field>}
       </div>
-      {item?.bought && <input type="hidden" name="productId" value={selected} />}
-      <div className="grid grid-cols-2 gap-2">
-        <Field title="Precio total (€)">{money("price", initialTotal, true)}</Field>
-        <Field title="Unidades totales">{number("units", initialUnits, 1, Math.max(10000, initialUnits ?? 0), true)}</Field>
-      </div>
-      {shopChoices.length > 0 && <Field title="Tienda o web">
-        <select className={field} name="shopChoice" value={shopChoice} onChange={event => setShopChoice(event.target.value)} required>
+      {(item?.bought || isNewProduct) && <input type="hidden" name="productId" value={selected} />}
+      {isNewShop ? <div className="flex min-w-0 flex-col gap-1">
+        <div className="flex items-center justify-between gap-1">
+          <label htmlFor={`${id}-shop`} className="text-sm font-semibold">{shopChoices.length ? "Nueva tienda o web" : "Tienda o web"}</label>
+          {!!shopChoices.length && <button type="button" className="shrink-0 rounded px-1 text-xs font-bold text-primary" aria-label="Elegir tienda guardada" onClick={() => setShopChoice("")}>Elegir tienda</button>}
+        </div>
+        <input id={`${id}-shop`} className={`${field} ${shopChoices.length ? "border-primary/30 bg-primary/5" : ""}`} name="shop" aria-label={shopChoices.length ? "Nombre de la nueva tienda" : "Tienda o web"} required maxLength={90} placeholder="Ej. Carrefour" />
+      </div> : <Field title="Tienda o web">
+        <select className={`${field} truncate px-2`} name="shopChoice" value={shopChoice} onChange={event => setShopChoice(event.target.value)} required>
           <option value="" disabled>Elige una tienda</option>
           {shopChoices.map((shop, index) => <option key={shop} value={index}>{shop}</option>)}
           <option value="new">+ Añadir otra tienda</option>
         </select>
       </Field>}
-      {isNewShop && <Field title={shopChoices.length ? "Nombre de la nueva tienda" : "Tienda o web"}><input className={field} name="shop" required maxLength={90} placeholder="Ej. Carrefour" /></Field>}
+      <div className="grid grid-cols-2 gap-2 rounded-xl border border-border bg-muted/35 p-2.5">
+        <Field title="Precio total (€)">{money("price", initialTotal, true)}</Field>
+        <Field title="Unidades totales">{number("units", initialUnits, 1, Math.max(10000, initialUnits ?? 0), true)}</Field>
+      </div>
       {invalidQuantity && <p role="alert" className="text-sm text-destructive">Usa hasta 10.000 unidades o conserva la cantidad anterior.</p>}
       {invalidPrice && <p role="alert" className="text-sm text-destructive">El precio no puede superar 100.000 €.</p>}
-      <div className="flex min-w-0 items-center justify-between gap-2 border-t border-border pt-2">
-        <output className="min-w-0 text-xs text-muted-foreground" aria-live="polite">
-          <span className="block">Precio por unidad</span>
-          <strong className="block text-base font-black tabular-nums text-primary">{hasPrice ? `${euros(unitCost(shown), 4)} / ud.` : "—"}</strong>
-        </output>
-        <button className={`${primary} shrink-0`} disabled={saving || invalidQuantity || invalidPrice}>{saving ? "Guardando…" : "Guardar oferta"}</button>
-      </div>
-    </div>
-  </form>;
+    </form>
+  </BabyDialog>;
 }
 
 function comparisonText(ref: NonNullable<ReturnType<typeof estimate>>) {
@@ -528,7 +590,7 @@ function OfferRow({ offer, product, onOpen }: { offer: Offer; product: Product; 
           {offer.bought && <Check size={14} className="shrink-0 text-emerald-700 dark:text-emerald-300" aria-label="Compra registrada" />}
         </span>
         <span className="mt-0.5 flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
-          <span className="truncate">{offer.shop}</span><span aria-hidden="true">·</span><time dateTime={offer.date} className="shrink-0 tabular-nums">{dateLabel(offer.date)}</time>
+          <span className="truncate">{offer.shop}</span><span aria-hidden="true">·</span><time dateTime={offer.date || undefined} className="shrink-0 tabular-nums">{dateLabel(offer.date)}</time>
         </span>
       </span>
       <span className="whitespace-nowrap text-right text-primary">
@@ -564,6 +626,10 @@ function OfferDetail({ offer, product, offers, disabled, onClose, onEdit, onRemo
       <div className="min-w-0 px-1 py-1.5"><dt className="text-xs text-muted-foreground">Precio total</dt><dd className="wrap-anywhere text-sm font-bold tabular-nums">{euros(total(offer))}</dd></div>
       <div className="min-w-0 px-1 py-1.5"><dt className="text-xs text-muted-foreground">Unidades</dt><dd className="text-sm font-bold tabular-nums">{units(offer)}</dd></div>
     </dl>
+    {(offer.terms || offer.gift) && <div className="mt-2 rounded-xl border border-border bg-muted/25 px-2.5 py-1.5 text-xs">
+      <p className="font-semibold">Comentario</p>
+      <p className="wrap-anywhere text-muted-foreground">{[offer.terms, offer.gift].filter(Boolean).join(" · ")}</p>
+    </div>}
     {(ref || offer.bought) && <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
       {ref && <p className={`text-xs font-semibold ${(ref.change ?? 0) <= -1 ? "text-emerald-700 dark:text-emerald-300" : "text-muted-foreground"}`}>{comparisonText(ref).split(" · ")[0]}</p>}
       {offer.bought && <p className="flex items-center gap-1 text-xs font-bold text-primary"><Check size={13} aria-hidden="true" />{offer.boughtUnits === undefined ? "Compra registrada" : `Compradas: ${offer.boughtUnits} ud.`}</p>}

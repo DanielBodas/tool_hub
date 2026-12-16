@@ -2,7 +2,7 @@ export type Product = { id: string; category: string; name: string; size: string
 export type Offer = {
   id: string; productId: string; shop: string; url: string; date: string; until: string;
   packs: number; unitsPerPack: number; freeUnits: number; price: number; shipping: number;
-  gift: string; terms: string; regular: boolean; bought: boolean; boughtUnits?: number;
+  gift: string; terms: string; regular: boolean; bought: boolean; boughtUnits?: number; historical?: boolean;
 };
 export type Inventory = { products: Product[]; offers: Offer[]; shops?: string[]; revision: string | null };
 export const TOOL_ID = "baby-inventory";
@@ -57,6 +57,20 @@ export function calculatorHistory(offers: Offer[], productId: string) {
   return best && latest ? { best, latest } : null;
 }
 
+const cleanProductName = (name: string) => name.trim().replace(/\s+/g, " ").normalize("NFC");
+
+export function namedProduct(products: Product[], name: string, id: string, existing?: Product) {
+  const normalized = cleanProductName(name);
+  if (!normalized || normalized.length > 90) return { error: "Introduce un nombre de hasta 90 caracteres." } as const;
+  const product = existing ? { ...existing, name: normalized } : { id, name: normalized, category: "Productos", size: "", stock: 0, minimum: 0 };
+  const display = cleanProductName(productName(product)).toLocaleLowerCase("es");
+  if (products.some(p => !p.archived && p.id !== product.id && cleanProductName(productName(p)).toLocaleLowerCase("es") === display)) {
+    return { error: "Ya tienes un producto con ese nombre." } as const;
+  }
+  if (!existing && products.length >= 250) return { error: "El catálogo admite hasta 250 productos." } as const;
+  return { product } as const;
+}
+
 export function stockStatus({ stock, minimum }: Pick<Product, "stock" | "minimum">) {
   return stock === 0 ? "Sin stock" : stock <= minimum ? "Reponer" : null;
 }
@@ -82,11 +96,13 @@ export function removeOffer(inventory: Inventory, offerId: string): Inventory | 
 }
 
 export function priceHistory(offers: Offer[], productId: string) {
-  const ordered = offers.filter(o => o.productId === productId).sort((a, b) => a.date.localeCompare(b.date));
+  const all = offers.filter(o => o.productId === productId);
+  const ordered = all.filter(o => o.date).sort((a, b) => a.date.localeCompare(b.date));
   return {
     entries: ordered.slice(-12).map(offer => ({ id: offer.id, date: offer.date, shop: offer.shop, cents: unitCost(offer) })),
     count: ordered.length,
-    best: ordered.length ? Math.min(...ordered.map(unitCost)) : null,
+    undated: all.length - ordered.length,
+    best: all.length ? Math.min(...all.map(unitCost)) : null,
   };
 }
 
@@ -108,9 +124,10 @@ export const euros = (cents: number, precision = 2) =>
   new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: precision }).format(cents / 100);
 export const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Madrid" }).format(new Date());
 export function dateLabel(date: string) {
-  return date ? date.split("-").reverse().join("/") : "";
+  return date ? date.split("-").reverse().join("/") : "Sin fecha";
 }
 export function activity(offer: Pick<Offer, "date" | "until">, now = today()) {
+  if (!offer.date) return "Sin fecha";
   if (offer.date > now) return "Futura";
   if (!offer.until) return "Sin fecha fin";
   return offer.until < now ? "Caducada" : "Vigente";
@@ -120,7 +137,7 @@ export function estimate(offer: OfferAmounts & Pick<Offer, "date" | "productId">
   const cutoff = Date.parse(offer.date) - 180 * 86400000;
   const seen = new Set<string>();
   const entries = offers.filter(o => {
-    if (o.id === offer.id || o.productId !== offer.productId || o.date > offer.date || Date.parse(o.date) < cutoff) return false;
+    if (!o.date || !offer.date || o.id === offer.id || o.productId !== offer.productId || o.date > offer.date || Date.parse(o.date) < cutoff) return false;
     const key = [o.shop.toLowerCase(), o.date, o.regular, o.packs, o.unitsPerPack, o.freeUnits, o.price, o.shipping].join("|");
     if (seen.has(key)) return false;
     seen.add(key);
@@ -172,7 +189,9 @@ export function validInventory(v: unknown): v is Inventory {
   const offerIds = new Set<string>();
   for (const o of v.offers) {
     if (!object(o) || !id(o.id) || offerIds.has(o.id) || !id(o.productId) || !products.has(o.productId) ||
-        !str(o.shop, 90, true) || !url(o.url) || !date(o.date) || (o.until !== "" && (!date(o.until) || o.until < o.date)) ||
+        !str(o.shop, 90, true) || !url(o.url) || (!date(o.date) && !(o.date === "" && o.historical === true)) ||
+        (o.historical !== undefined && typeof o.historical !== "boolean") ||
+        (o.until !== "" && (!o.date || !date(o.until) || o.until < o.date)) ||
         !int(o.packs, 1, 1000) || !int(o.unitsPerPack, 1, 10000) || !int(o.freeUnits, 0, 10000) ||
         !int(o.price, 0, 10000000) || !int(o.shipping, 0, 10000000) || !str(o.gift, 180) ||
         !str(o.terms, 260) || typeof o.regular !== "boolean" || typeof o.bought !== "boolean" ||

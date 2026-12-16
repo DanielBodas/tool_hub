@@ -1,8 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { activity, calculatorHistory, estimate, priceHistory, pricesByShop, quickUnitPrice, registerShop, removeOffer, removeProduct, shopOptions, stockStatus, undoPurchase, unitCost, units, validInventory } from "../src/modules/baby-inventory/model.ts";
+import { activity, calculatorHistory, estimate, namedProduct, priceHistory, pricesByShop, quickUnitPrice, registerShop, removeOffer, removeProduct, shopOptions, stockStatus, undoPurchase, unitCost, units, validInventory } from "../src/modules/baby-inventory/model.ts";
 
 import { rebaseStock, setStock } from "../src/modules/baby-inventory/stockBuffer.ts";
+
+import { parseHistory, prepareHistory } from "../src/modules/baby-inventory/historyImport.ts";
 
 const a = { id:"offer", productId:"item", shop:"Tienda", url:"", date:"2026-12-08", until:"2026-12-15", packs:2, unitsPerPack:45, freeUnits:10, price:1800, shipping:200, gift:"Toallitas", terms:"", regular:false, bought:false };
 const normal = { ...a, id:"normal", regular:true, date:"2026-12-01", packs:1, unitsPerPack:40, freeUnits:0, price:1000, shipping:0 };
@@ -148,4 +150,29 @@ test("stock snapshots keep queued taps and never change other data", () => {
   const saved = {...setStock(workspace, "item", 21), revision:"persisted"};
   assert.deepEqual(rebaseStock(saved, next), {...next, revision:"persisted"});
   assert.equal(rebaseStock(saved, null), saved);
+});
+
+test("reusable products use names only and reject normalized duplicates", () => {
+  const product = namedProduct([], "  Dodot   Azul  ", "prod").product;
+  assert.deepEqual(product,{id:"prod",name:"Dodot Azul",category:"Productos",size:"",stock:0,minimum:0});
+  assert.ok(namedProduct([product], "dodot azul", "other").error);
+  assert.equal(namedProduct([product], "Dodot plus", "prod", product).product.stock, 0);
+});
+test("import retains notes and exact amounts, skips gaps and does not fabricate dates or purchases", () => {
+  const tsv = "Modelo\tTienda\tUd\tPrecio\t€/Ud\tComentario\nTest\tTienda\t100\t18,50€\t0,19\tCheque de prueba\n\tTienda C\t20\t5,00";
+  const parsed = parseHistory(tsv);
+  assert.deepEqual(parsed.invalid,[3]);
+  let id = 0;
+  const makeId = () => `i-${++id}`;
+  const result = prepareHistory(workspace, parsed.rows, makeId);
+  assert.equal(result.added,1);
+  assert.equal(result.inventory.products[0].stock,20);
+  assert.equal(result.inventory.products.at(-1).stock,0);
+  assert.equal(validInventory(result.inventory),true);
+  const added = result.inventory.offers.at(-1);
+  assert.deepEqual([added.date, added.bought, added.price, added.terms],["",false,1850,"Cheque de prueba"]);
+  assert.equal(priceHistory(result.inventory.offers, added.productId).entries.length,0);
+  assert.equal(priceHistory(result.inventory.offers, added.productId).best,18.5);
+  assert.equal(estimate({...added,id:"today",date:"2026-12-16"},[added]),null);
+  assert.equal(prepareHistory(result.inventory, parsed.rows, makeId).duplicates,1);
 });

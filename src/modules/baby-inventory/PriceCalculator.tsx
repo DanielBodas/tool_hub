@@ -69,7 +69,7 @@ function HistoryPrices({ best, latest }: { best?: Offer; latest?: Offer }) {
         <dt className="flex items-center gap-1 text-[11px] font-semibold text-muted-foreground"><Icon size={13} className="shrink-0 text-primary" aria-hidden="true" />{label}</dt>
         <dd className="text-xs">
           <strong className="block truncate tabular-nums">{offer ? `${euros(unitCost(offer), 4)} / ud.` : "—"}</strong>
-          {offer ? <time dateTime={offer.date} className="block text-[11px] tabular-nums text-muted-foreground">{dateLabel(offer.date)}</time> :
+          {offer ? <time dateTime={offer.date || undefined} className="block text-[11px] tabular-nums text-muted-foreground">{dateLabel(offer.date)}</time> :
             <span className="block text-[11px] text-muted-foreground">Sin fecha</span>}
         </dd>
       </div>)}
