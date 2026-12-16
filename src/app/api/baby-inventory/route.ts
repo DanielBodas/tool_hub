@@ -18,7 +18,7 @@ export async function GET() {
   if (!(await babyAccess()).allowed) return reply({ error: "No tienes acceso." }, 401);
   try {
     const saved = await (await store()).findOne({ _id: key });
-    return reply(saved ? { products: saved.products, offers: saved.offers, revision: saved.revision } : emptyInventory);
+    return reply(saved ? { products: saved.products, offers: saved.offers, shops: saved.shops ?? [], revision: saved.revision } : emptyInventory);
   } catch {
     return reply({ error: "No se pudo cargar el inventario." }, 503);
   }
@@ -36,7 +36,7 @@ export async function PUT(request: Request) {
     if (data.revision === null && await collection.findOne({ _id: key })) return conflict();
     const revision = randomUUID();
     const filter = { _id: key, revision: data.revision };
-    const snapshot = { products: data.products, offers: data.offers, revision };
+    const snapshot = { products: data.products, offers: data.offers, ...(data.shops === undefined ? {} : { shops: data.shops }), revision };
     const result = await collection.updateOne(filter, { $set: snapshot }, { upsert: data.revision === null });
     if (result.modifiedCount + result.upsertedCount !== 1) return conflict();
     return reply(snapshot);

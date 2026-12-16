@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ArrowLeft, BarChart3, Bell, Calculator, Check, ChevronDown, Minus, Package, Pencil, Plus, RotateCcw, ShoppingBag, Tag, Trash2, X } from "lucide-react";
-import { dateLabel, emptyInventory, estimate, euros, productName, removeOffer, removeProduct, stockStatus, today, total, undoPurchase, unitCost, units, type Inventory, type Offer, type OfferAmounts, type Product } from "./model";
+import { ArrowLeft, BarChart3, Bell, Calculator, Check, ChevronDown, Minus, Package, Pencil, Plus, RotateCcw, ShoppingBag, Store, Tag, Trash2, X } from "lucide-react";
+import { dateLabel, emptyInventory, estimate, euros, productName, registerShop, removeOffer, removeProduct, shopOptions, stockStatus, today, total, undoPurchase, unitCost, units, type Inventory, type Offer, type OfferAmounts, type Product } from "./model";
 
 import { PriceCalculator } from "./PriceCalculator";
 import { OfferCharts } from "./OfferCharts";
@@ -16,7 +16,7 @@ const compactForm = "space-y-2 p-3";
 const surface = "rounded-2xl border border-border bg-card";
 const label = "flex min-w-0 flex-col justify-end gap-1 text-sm font-semibold";
 
-type Editor = { kind: "product"; item?: Product; nextOffer?: OfferAmounts; continueToOffer?: boolean } | { kind: "offer"; item?: Offer; productId?: string; amounts?: OfferAmounts } | { kind: "purchase"; item: Offer } | { kind: "minimum" | "remove"; item: Product } | { kind: "undo" | "removeOffer"; item: Offer };
+type Editor = { kind: "shops" } | { kind: "product"; item?: Product; nextOffer?: OfferAmounts; continueToOffer?: boolean } | { kind: "offer"; item?: Offer; productId?: string; amounts?: OfferAmounts } | { kind: "purchase"; item: Offer } | { kind: "minimum" | "remove"; item: Product } | { kind: "undo" | "removeOffer"; item: Offer };
 function Field({ title, children }: { title: string; children: ReactNode }) { return <label className={label}><span>{title}</span>{children}</label>; }
 const asText = (data: FormData, key: string) => String(data.get(key) ?? "").trim();
 const asNumber = (data: FormData, key: string) => Number(asText(data, key).replace(",", "."));
@@ -111,6 +111,7 @@ export function BabyInventoryModule() {
 
   const activeProducts = inventory.products.filter(p => !p.archived);
   const productById = new Map(inventory.products.map(p => [p.id, p]));
+  const shops = shopOptions(inventory);
   const offers = inventory.offers.slice().reverse().sort((a, b) => b.date.localeCompare(a.date));
   const newOffer = () => open(activeProducts.length ? { kind: "offer" } : { kind: "product", continueToOffer: true });
   const closeCalculator = () => {
@@ -148,7 +149,7 @@ export function BabyInventoryModule() {
       <div className="flex items-center gap-2">
         <button type="button" className={secondary} aria-label="Volver sin guardar" disabled={saving} onClick={() => { setEditor(null); setError(""); returnToList(); }}><ArrowLeft size={17} aria-hidden="true" />Volver</button>
         <h1 ref={heading} tabIndex={-1} className="text-xl font-bold">
-          {editor.kind === "product" ? editor.item ? "Editar producto" : "Nuevo producto" : editor.kind === "purchase" ? "Registrar compra" : editor.kind === "minimum" ? "Aviso de stock" : editor.kind === "remove" ? "Eliminar producto" : editor.kind === "undo" ? "Deshacer compra" : editor.kind === "removeOffer" ? "Eliminar oferta" : editor.kind === "offer" && editor.item ? "Editar oferta" : "Nueva oferta"}
+          {editor.kind === "shops" ? "Tiendas" : editor.kind === "product" ? editor.item ? "Editar producto" : "Nuevo producto" : editor.kind === "purchase" ? "Registrar compra" : editor.kind === "minimum" ? "Aviso de stock" : editor.kind === "remove" ? "Eliminar producto" : editor.kind === "undo" ? "Deshacer compra" : editor.kind === "removeOffer" ? "Eliminar oferta" : editor.kind === "offer" && editor.item ? "Editar oferta" : "Nueva oferta"}
         </h1>
       </div>
       {editor.kind === "product" && (editor.nextOffer || editor.continueToOffer) && <p className="text-sm text-muted-foreground">{editor.nextOffer ? "Primero crea el producto. Mantendré el precio y las unidades." : "Crea el primer producto para guardar su oferta."}</p>}
@@ -161,9 +162,18 @@ export function BabyInventoryModule() {
         void save({ ...inventory, products }, "Producto guardado.", nextOffer ? "offers" : "stock",
           nextOffer ? { kind: "offer", productId: product.id, amounts: editor.nextOffer } : undefined);
       }} />}
-      {editor.kind === "offer" && <OfferForm item={editor.item} amounts={editor.amounts} productId={editor.productId} products={inventory.products.filter(p => !p.archived || p.id === editor.item?.productId)} saving={saving} onRemove={editor.item ? () => open({ kind: "removeOffer", item: editor.item! }) : undefined} onSave={offer => {
-        const offers = editor.item ? inventory.offers.map(o => o.id === offer.id ? offer : o) : [...inventory.offers, offer];
-        void save({ ...inventory, offers }, "Oferta guardada.", "offers");
+      {editor.kind === "shops" && <ShopDirectory shops={shops} saving={saving} onSave={name => {
+        const registered = registerShop(inventory.shops ?? [], name);
+        if (!registered) { setError("Usa un nombre válido. Puedes guardar hasta 250 tiendas."); return; }
+        if (registered.shops === inventory.shops) { setError("Esa tienda ya está guardada."); return; }
+        void save({ ...inventory, shops: registered.shops }, "Tienda guardada.", "offers");
+      }} />}
+      {editor.kind === "offer" && <OfferForm item={editor.item} amounts={editor.amounts} productId={editor.productId} products={inventory.products.filter(p => !p.archived || p.id === editor.item?.productId)} shops={shops} saving={saving} onSave={(offer, newShop) => {
+        const registered = newShop ? registerShop(inventory.shops ?? [], offer.shop) : null;
+        if (newShop && !registered) { setError("Usa un nombre válido. Puedes guardar hasta 250 tiendas."); return; }
+        const nextOffer = registered ? { ...offer, shop: registered.name } : offer;
+        const offers = editor.item ? inventory.offers.map(o => o.id === offer.id ? nextOffer : o) : [...inventory.offers, nextOffer];
+        void save({ ...inventory, offers, ...(registered ? { shops: registered.shops } : {}) }, "Oferta guardada.", "offers");
       }} />}
       {editor.kind === "removeOffer" && <div className={`${surface} ${compactForm}`}>
         <p className="font-bold">{editor.item.shop} · {dateLabel(editor.item.date)}</p>
@@ -255,10 +265,14 @@ export function BabyInventoryModule() {
             })}
       </div>}
     </> : tab === "charts" ? <OfferCharts offers={inventory.offers} products={inventory.products} onNewOffer={newOffer} /> : <>
-      {offers.length > 0 ? <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-bold">{offers.length} {offers.length === 1 ? "oferta guardada" : "ofertas guardadas"}</h2>
-        <button className={primary} data-return-focus="new-offer" onClick={newOffer}><Plus size={16} aria-hidden="true" />Nueva oferta</button>
-      </div> : <InventoryEmpty mode="offers" action={<button className={primary} onClick={newOffer} data-return-focus="new-offer"><Plus size={16} aria-hidden="true" />Nueva oferta</button>} />}
+      <div className="flex items-center justify-between gap-2">
+        <button type="button" className={secondary} data-return-focus="shops" onClick={() => open({ kind: "shops" })}><Store size={16} aria-hidden="true" />Tiendas</button>
+        <button type="button" className={primary} data-return-focus="new-offer" onClick={newOffer}><Plus size={16} aria-hidden="true" />Nueva oferta</button>
+      </div>
+      {offers.length === 0 && <div className={`${surface} flex items-center gap-3 p-3`}>
+        <Tag size={20} className="shrink-0 text-primary" aria-hidden="true" />
+        <p className="text-sm text-muted-foreground"><strong className="block text-foreground">Aún no hay ofertas</strong>Guarda un precio para compararlo la próxima vez.</p>
+      </div>}
       {offers.length > 0 && <div className={`${surface} divide-y divide-border`} aria-label="Historial de ofertas">
         {offers.map(offer => <OfferRow key={offer.id} offer={offer} product={productById.get(offer.productId)!} offers={inventory.offers}
           expanded={expandedOffer === offer.id} onToggle={() => setExpandedOffer(id => id === offer.id ? null : offer.id)}
@@ -299,8 +313,28 @@ function ProductForm({ item, saving, onSave, onRemove }: { item?: Product; savin
   </form>;
 }
 
-function OfferForm({ item, amounts, productId, products, saving, onSave, onRemove }: { item?: Offer; amounts?: OfferAmounts; productId?: string; products: Product[]; saving: boolean; onSave: (o: Offer) => void; onRemove?: () => void }) {
+function ShopDirectory({ shops, saving, onSave }: { shops: string[]; saving: boolean; onSave: (name: string) => void }) {
+  return <div className="space-y-2">
+    <form className={`${surface} ${compactForm}`} onSubmit={event => {
+      event.preventDefault();
+      onSave(asText(new FormData(event.currentTarget), "shopName"));
+    }}>
+      <Field title="Nombre de la tienda o web"><input className={field} name="shopName" required maxLength={90} placeholder="Ej. Carrefour" /></Field>
+      <button className={primary} disabled={saving}><Plus size={16} aria-hidden="true" />{saving ? "Guardando…" : "Guardar tienda"}</button>
+    </form>
+    {shops.length > 0 && <ul aria-label="Tiendas disponibles" className={`${surface} divide-y divide-border`}>
+      {shops.map(shop => <li key={shop} className="flex min-h-11 items-center gap-2 px-3 py-1 text-sm font-medium">
+        <Store size={15} className="shrink-0 text-muted-foreground" aria-hidden="true" /><span className="min-w-0 wrap-anywhere">{shop}</span>
+      </li>)}
+    </ul>}
+  </div>;
+}
+
+function OfferForm({ item, amounts, productId, products, shops, saving, onSave }: { item?: Offer; amounts?: OfferAmounts; productId?: string; products: Product[]; shops: string[]; saving: boolean; onSave: (o: Offer, newShop: boolean) => void }) {
   const [selected, setSelected] = useState(item?.productId || productId || (products.length === 1 ? products[0].id : ""));
+  const shopChoices = item && !shops.includes(item.shop) ? [item.shop, ...shops] : shops;
+  const [shopChoice, setShopChoice] = useState(item ? String(shopChoices.indexOf(item.shop)) : shopChoices.length ? "" : "new");
+  const isNewShop = shopChoice === "new";
   const [draft, setDraft] = useState<Offer | null>(null);
   const initialAmounts = item ?? amounts;
   const initialUnits = initialAmounts ? units(initialAmounts) : undefined;
@@ -315,8 +349,10 @@ function OfferForm({ item, amounts, productId, products, saving, onSave, onRemov
     const keepPacking = initialAmounts && count === initialUnits;
     const keepPrice = initialAmounts && amount === initialTotal;
     const date = asText(data, "date");
+    const choice = asText(data, "shopChoice");
+    const shop = !shopChoices.length || choice === "new" ? asText(data, "shop") : choice ? shopChoices[Number(choice)] ?? "" : "";
     return {
-      id: item?.id || "draft", productId: asText(data, "productId"), shop: asText(data, "shop"),
+      id: item?.id || "draft", productId: asText(data, "productId"), shop,
       date, until: item?.until && item.until >= date ? item.until : "", url: item?.url ?? "",
       packs: keepPacking ? initialAmounts.packs : 1,
       unitsPerPack: keepPacking ? initialAmounts.unitsPerPack : count,
@@ -334,8 +370,8 @@ function OfferForm({ item, amounts, productId, products, saving, onSave, onRemov
   }} onSubmit={event => {
     event.preventDefault();
     const o = read(new FormData(event.currentTarget));
-    if (o.unitsPerPack > 10000 || o.price > 10000000) return;
-    onSave({ ...o, id: item?.id || crypto.randomUUID() });
+    if (!o.shop || o.unitsPerPack > 10000 || o.price > 10000000) return;
+    onSave({ ...o, id: item?.id || crypto.randomUUID() }, isNewShop);
   }}>
     <div className={`${surface} ${compactForm}`}>
       <div className="grid grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)] gap-2">
@@ -355,17 +391,23 @@ function OfferForm({ item, amounts, productId, products, saving, onSave, onRemov
         <Field title="Precio total (€)">{money("price", initialTotal, true)}</Field>
         <Field title="Unidades totales">{number("units", initialUnits, 1, Math.max(10000, initialUnits ?? 0), true)}</Field>
       </div>
-      <Field title="Tienda o web"><input className={field} name="shop" required maxLength={90} placeholder="Ej. supermercado" defaultValue={item?.shop} /></Field>
+      {shopChoices.length > 0 && <Field title="Tienda o web">
+        <select className={field} name="shopChoice" value={shopChoice} onChange={event => setShopChoice(event.target.value)} required>
+          <option value="" disabled>Elige una tienda</option>
+          {shopChoices.map((shop, index) => <option key={shop} value={index}>{shop}</option>)}
+          <option value="new">+ Añadir otra tienda</option>
+        </select>
+      </Field>}
+      {isNewShop && <Field title={shopChoices.length ? "Nombre de la nueva tienda" : "Tienda o web"}><input className={field} name="shop" required maxLength={90} placeholder="Ej. Carrefour" /></Field>}
       {invalidQuantity && <p role="alert" className="text-sm text-destructive">Usa hasta 10.000 unidades o conserva la cantidad anterior.</p>}
       {invalidPrice && <p role="alert" className="text-sm text-destructive">El precio no puede superar 100.000 €.</p>}
-      <output className="flex min-h-10 flex-wrap items-center justify-between gap-2 rounded-xl bg-primary/10 px-2.5 py-1" aria-live="polite">
-        <span className="text-sm font-semibold">Precio por unidad</span>
-        <strong className="text-xl font-black tabular-nums text-primary">{hasPrice ? `${euros(unitCost(shown), 4)} / ud.` : "—"}</strong>
-      </output>
-    </div>
-    <div className={`grid gap-2 ${onRemove ? "grid-cols-[1fr_auto]" : ""}`}>
-      <button className={primary} disabled={saving || invalidQuantity || invalidPrice}>{saving ? "Guardando…" : "Guardar oferta"}</button>
-      {onRemove && <button type="button" className={`${secondary} text-destructive`} onClick={onRemove} disabled={saving}><Trash2 size={15} aria-hidden="true" />Eliminar</button>}
+      <div className="flex min-w-0 items-center justify-between gap-2 border-t border-border pt-2">
+        <output className="min-w-0 text-xs text-muted-foreground" aria-live="polite">
+          <span className="block">Precio por unidad</span>
+          <strong className="block text-base font-black tabular-nums text-primary">{hasPrice ? `${euros(unitCost(shown), 4)} / ud.` : "—"}</strong>
+        </output>
+        <button className={`${primary} shrink-0`} disabled={saving || invalidQuantity || invalidPrice}>{saving ? "Guardando…" : "Guardar oferta"}</button>
+      </div>
     </div>
   </form>;
 }
@@ -393,8 +435,9 @@ function OfferRow({ offer, product, offers, expanded, onToggle, onEdit, onRemove
   const name = productName(product);
   const PurchaseIcon = offer.bought ? RotateCcw : ShoppingBag;
   return <article>
-    <button type="button" className={`grid min-h-12 w-full min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-1.5 rounded-lg px-2.5 py-1 text-left hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:px-3 ${expanded ? "bg-muted/35" : ""}`}
+    <button type="button" className={`grid min-h-12 w-full min-w-0 grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-1.5 rounded-lg px-2.5 py-1 text-left hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:px-3 ${expanded ? "bg-muted/35" : ""}`}
       aria-expanded={expanded} aria-controls={detailsId} aria-label={`Ver oferta: ${offer.shop}, ${name}, ${euros(unitCost(offer), 4)} por unidad`} onClick={onToggle}>
+      <ProductIcon product={product} />
       <span className="min-w-0">
         <span className="flex items-center gap-1">
           <span className="truncate text-sm font-bold leading-tight">{name}</span>

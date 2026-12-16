@@ -1,8 +1,8 @@
 "use client";
 
-import { ArrowRight, Calculator, X } from "lucide-react";
+import { ArrowRight, Calculator, Clock3, Trophy, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { estimate, euros, productName, quickUnitPrice, today, type Offer, type OfferAmounts, type Product } from "./model";
+import { calculatorHistory, dateLabel, estimate, euros, productName, quickUnitPrice, today, unitCost, type Offer, type OfferAmounts, type Product } from "./model";
 
 const input = "mt-1 min-h-11 w-full min-w-0 rounded-xl border border-border bg-background px-3 text-base tabular-nums text-foreground";
 const label = "block min-w-0 text-sm font-semibold text-foreground";
@@ -23,6 +23,7 @@ export function PriceCalculator({ onClose, onRecord, canRecord, products, offers
   const [picked, setPicked] = useState("");
   const productId = products.some(p => p.id === picked) ? picked : products.length === 1 ? products[0].id : "";
   const result = quickUnitPrice(price, units);
+  const history = productId ? calculatorHistory(offers, productId) : null;
   const reference = result && productId ? estimate({ ...result.amounts, productId, date: today() }, offers) : null;
 
   useEffect(() => {
@@ -86,9 +87,9 @@ export function PriceCalculator({ onClose, onRecord, canRecord, products, offers
               {products.map(p => <option key={p.id} value={p.id}>{productName(p)}</option>)}
             </select>
           </label> : <p className="truncate text-xs font-semibold text-muted-foreground">Historial · {productName(products[0])}</p>}
-          {result && productId && (reference
-            ? <HistoryComparison current={result.centsPerUnit} reference={reference} />
-            : <p className="text-xs text-muted-foreground">Sin precios anteriores de este producto en los últimos 180 días.</p>)}
+          {productId && (history ? <HistoryPrices {...history} /> :
+            <p className="text-xs text-muted-foreground">Sin precios anteriores de este producto.</p>)}
+          {reference && <HistoryComparison reference={reference} />}
         </section>}
       </div>
       <footer className="flex-none border-t border-border bg-card p-3 sm:p-4">
@@ -101,7 +102,20 @@ export function PriceCalculator({ onClose, onRecord, canRecord, products, offers
   </dialog>;
 }
 
-function HistoryComparison({current, reference}: {current: number; reference: NonNullable<ReturnType<typeof estimate>>}) {
+function HistoryPrices({ best, latest }: { best: Offer; latest: Offer }) {
+  return <dl className="grid grid-cols-2 divide-x divide-border rounded-xl border border-border bg-muted/25">
+    {([["Mejor precio", best, Trophy], ["Última oferta", latest, Clock3]] as const).map(([label, offer, Icon]) =>
+      <div key={label} className="min-w-0 px-2.5 py-1.5">
+        <dt className="flex items-center gap-1 text-[11px] font-semibold text-muted-foreground"><Icon size={13} className="shrink-0 text-primary" aria-hidden="true" />{label}</dt>
+        <dd className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 text-xs">
+          <strong className="whitespace-nowrap tabular-nums">{euros(unitCost(offer), 4)} / ud.</strong>
+          <time dateTime={offer.date} className="text-[11px] tabular-nums text-muted-foreground">{dateLabel(offer.date)}</time>
+        </dd>
+      </div>)}
+  </dl>;
+}
+
+function HistoryComparison({reference}: {reference: NonNullable<ReturnType<typeof estimate>>}) {
   const change = reference.change;
   const lower = change !== null && change <= -1;
   const higher = change !== null && change >= 1;
@@ -109,17 +123,8 @@ function HistoryComparison({current, reference}: {current: number; reference: No
   const text = change === null ? "Referencia de 0 €" : lower || higher
     ? `${Math.abs(Math.round(change)).toLocaleString("es-ES")}% ${lower ? "más barata" : "más cara"}`
     : "Precio similar";
-  const scale = Math.max(current, reference.median, 0.0001);
-  return <div className="space-y-1.5 rounded-xl border border-border bg-muted/30 p-2.5">
-    <div className="flex flex-wrap items-baseline justify-between gap-x-2">
-      <strong className={`text-sm ${tone}`}>{text}</strong>
-      <span className="text-[11px] text-muted-foreground">{reference.count} {reference.count === 1 ? "precio guardado" : "precios guardados"}</span>
-    </div>
-    {([["Esta oferta", current, "bg-primary"], [reference.regular ? "Precio habitual" : "Mediana guardada", reference.median, "bg-muted-foreground/60"]] as const).map(([label, amount, color]) =>
-      <div key={label} className="grid grid-cols-[7rem_minmax(0,1fr)_auto] items-center gap-1.5 text-[11px]">
-        <span className="text-muted-foreground">{label}</span>
-        <span aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-muted"><span className={`block h-full rounded-full ${color}`} style={{ width: `${amount / scale * 100}%` }} /></span>
-        <strong className="tabular-nums">{euros(amount, 4)}</strong>
-      </div>)}
-  </div>;
+  return <p className="flex flex-wrap items-baseline gap-x-1.5 text-[11px] text-muted-foreground">
+    <strong className={`text-xs ${tone}`}>{text}</strong>
+    <span>· <span>{reference.regular ? "Precio habitual" : "Mediana guardada"}</span>: <span className="tabular-nums">{euros(reference.median, 4)}</span> ({reference.count})</span>
+  </p>;
 }

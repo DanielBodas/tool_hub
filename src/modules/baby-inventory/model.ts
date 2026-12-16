@@ -4,11 +4,43 @@ export type Offer = {
   packs: number; unitsPerPack: number; freeUnits: number; price: number; shipping: number;
   gift: string; terms: string; regular: boolean; bought: boolean; boughtUnits?: number;
 };
-export type Inventory = { products: Product[]; offers: Offer[]; revision: string | null };
+export type Inventory = { products: Product[]; offers: Offer[]; shops?: string[]; revision: string | null };
 export const TOOL_ID = "baby-inventory";
-export const emptyInventory: Inventory = { products: [], offers: [], revision: null };
+export const emptyInventory: Inventory = { products: [], offers: [], shops: [], revision: null };
 export const productName = (p: Product) => [p.name, p.size && (p.category === "Pañales" ? "Talla " + p.size : p.size)].filter(Boolean).join(" · ");
 export const units = (offer: Pick<Offer, "packs" | "unitsPerPack" | "freeUnits">) => offer.packs * offer.unitsPerPack + offer.freeUnits;
+const cleanShop = (name: string) => name.trim().replace(/\s+/g, " ").normalize("NFC");
+const shopKey = (name: string) => cleanShop(name).toLocaleLowerCase("es");
+export const MAX_SAVED_SHOPS = 250;
+
+export function shopOptions({ shops = [], offers }: Pick<Inventory, "shops" | "offers">) {
+  const names = new Map<string, string>();
+  for (const raw of [...shops, ...offers.map(offer => offer.shop)]) {
+    const name = cleanShop(raw);
+    if (name && !names.has(shopKey(name))) names.set(shopKey(name), name);
+  }
+  return [...names.values()].sort((a, b) => a.localeCompare(b, "es"));
+}
+
+export function registerShop(shops: string[], input: string) {
+  const name = cleanShop(input);
+  const existing = shops.find(shop => shopKey(shop) === shopKey(name));
+  if (existing) return { name: existing, shops };
+  if (!name || name.length > 90 || shops.length >= MAX_SAVED_SHOPS) return null;
+  return { name, shops: [...shops, name] };
+}
+
+export function calculatorHistory(offers: Offer[], productId: string) {
+  let latest: Offer | null = null;
+  let best: Offer | null = null;
+  for (const offer of offers) {
+    if (offer.productId !== productId) continue;
+    latest = offer; // The newest entry can have an earlier offer date.
+    if (!best || unitCost(offer) <= unitCost(best)) best = offer;
+  }
+  return best && latest ? { best, latest } : null;
+}
+
 export function stockStatus({ stock, minimum }: Pick<Product, "stock" | "minimum">) {
   return stock === 0 ? "Sin stock" : stock <= minimum ? "Reponer" : null;
 }
@@ -106,6 +138,14 @@ function url(v: unknown) {
 }
 export function validInventory(v: unknown): v is Inventory {
   if (!object(v) || !(v.revision === null || id(v.revision)) || !Array.isArray(v.products) || !Array.isArray(v.offers) || v.products.length > 250 || v.offers.length > 2500) return false;
+  if (v.shops !== undefined) {
+    if (!Array.isArray(v.shops) || v.shops.length > MAX_SAVED_SHOPS) return false;
+    const keys = new Set<string>();
+    for (const name of v.shops) {
+      if (typeof name !== "string" || !str(name, 90, true) || name !== cleanShop(name) || keys.has(shopKey(name))) return false;
+      keys.add(shopKey(name));
+    }
+  }
   const products = new Set<string>();
   for (const p of v.products) {
     if (!object(p) || !id(p.id) || products.has(p.id) || !str(p.category, 40, true) || !str(p.name, 90, true) ||

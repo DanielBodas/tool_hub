@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { activity, estimate, priceHistory, quickUnitPrice, removeOffer, removeProduct, stockStatus, undoPurchase, unitCost, units, validInventory } from "../src/modules/baby-inventory/model.ts";
+import { activity, calculatorHistory, estimate, priceHistory, quickUnitPrice, registerShop, removeOffer, removeProduct, shopOptions, stockStatus, undoPurchase, unitCost, units, validInventory } from "../src/modules/baby-inventory/model.ts";
 
 const a = { id:"offer", productId:"item", shop:"Tienda", url:"", date:"2026-12-08", until:"2026-12-15", packs:2, unitsPerPack:45, freeUnits:10, price:1800, shipping:200, gift:"Toallitas", terms:"", regular:false, bought:false };
 const normal = { ...a, id:"normal", regular:true, date:"2026-12-01", packs:1, unitsPerPack:40, freeUnits:0, price:1000, shipping:0 };
@@ -111,4 +111,25 @@ test("chart uses individual product's chronological unit prices and a 12-point d
   assert.equal(history.entries[0].date,"2026-12-02");
   assert.equal(history.entries.at(-1).cents,20);
   assert.equal(priceHistory([],"item").best,null);
+});
+
+test("choose from registered shops and prior offers without duplicates", () => {
+  const saved = registerShop([], "  Tienda    Norte  ");
+  assert.deepEqual(saved, {name:"Tienda Norte",shops:["Tienda Norte"]});
+  assert.equal(registerShop(saved.shops, "tienda norte").shops, saved.shops);
+  assert.equal(registerShop([], "  "), null);
+  assert.deepEqual(shopOptions({...workspace, shops:saved.shops}), ["Tienda","Tienda Norte"]);
+  assert.deepEqual(shopOptions({...workspace, shops:["tienda"]}), ["tienda"]);
+  assert.equal(validInventory({...workspace,shops:saved.shops}), true);
+  assert.equal(validInventory({...workspace,shops:["Tienda","tienda"]}), false);
+  assert.equal(validInventory({...workspace,shops:[""],}), false);
+  assert.equal(validInventory({...workspace,shops:"Tienda"}), false);
+});
+
+test("calculator takes the global saved best and the last entry for the selected product", () => {
+  const olderBest = {...a, date:"2025-01-01"};
+  const newestEntered = {...normal, date:"2024-12-01"};
+  const other = {...newestEntered, productId:"other", price:0};
+  assert.deepEqual(calculatorHistory([olderBest, newestEntered, other], "item"), {best:olderBest, latest:newestEntered});
+  assert.equal(calculatorHistory([other], "item"), null);
 });
