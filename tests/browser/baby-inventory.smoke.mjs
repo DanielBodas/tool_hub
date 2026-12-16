@@ -367,7 +367,7 @@ try {
   await expect(page.getByRole("region",{name:"Mejor precio por tienda"})).toContainText("0,185");
   await page.getByRole("button",{name:"Ofertas",exact:true}).click();
   await page.getByRole("button",{name:"Nueva oferta",exact:true}).click();
-  await firstOfferForm.getByLabel("Producto",{exact:true}).selectOption({label:"+ Nuevo producto"});
+  await firstOfferForm.getByRole("combobox",{name:"Producto",exact:true}).selectOption({label:"+ Nuevo producto"});
   await firstOfferForm.getByLabel("Nombre del nuevo producto").fill("Champú demo");
   await firstOfferForm.getByLabel("Tienda o web").selectOption({label:"Tienda A"});
   await firstOfferForm.getByLabel("Precio total (€)").fill("3,00");
@@ -377,7 +377,7 @@ try {
   const next = await (await page.request.get(api)).json();
   assert.equal(next.products.find(p => p.name === "Champú demo").stock,0);
   await page.getByRole("button",{name:"Nueva oferta",exact:true}).click();
-  await expect(firstOfferForm.getByLabel("Producto",{exact:true}).locator("option").filter({hasText:"Champú demo"})).toHaveCount(1);
+  await expect(firstOfferForm.getByRole("combobox",{name:"Producto",exact:true}).locator("option").filter({hasText:"Champú demo"})).toHaveCount(1);
   await firstOfferForm.getByRole("button",{name:"Volver sin guardar"}).click();
   assert.deepEqual(errors, []);
   console.log("Mobile smoke: private access, dashboard, stock, price comparison, purchase and reload.");
