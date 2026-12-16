@@ -30,6 +30,22 @@ export function registerShop(shops: string[], input: string) {
   return { name, shops: [...shops, name] };
 }
 
+export function pricesByShop(offers: Offer[], productId: string) {
+  const grouped = new Map<string, { shop: string; best: number; date: string; count: number }>();
+  for (const offer of offers) {
+    if (offer.productId !== productId) continue;
+    const key = shopKey(offer.shop);
+    const previous = grouped.get(key);
+    const cents = unitCost(offer);
+    if (!previous || cents < previous.best || (cents === previous.best && offer.date > previous.date)) {
+      grouped.set(key, { shop: cleanShop(offer.shop), best: cents, date: offer.date, count: (previous?.count ?? 0) + 1 });
+    } else {
+      previous.count += 1;
+    }
+  }
+  return [...grouped.values()].sort((a, b) => a.best - b.best || a.shop.localeCompare(b.shop, "es"));
+}
+
 export function calculatorHistory(offers: Offer[], productId: string) {
   let latest: Offer | null = null;
   let best: Offer | null = null;

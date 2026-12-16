@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { activity, calculatorHistory, estimate, priceHistory, quickUnitPrice, registerShop, removeOffer, removeProduct, shopOptions, stockStatus, undoPurchase, unitCost, units, validInventory } from "../src/modules/baby-inventory/model.ts";
+import { activity, calculatorHistory, estimate, priceHistory, pricesByShop, quickUnitPrice, registerShop, removeOffer, removeProduct, shopOptions, stockStatus, undoPurchase, unitCost, units, validInventory } from "../src/modules/baby-inventory/model.ts";
+
+import { rebaseStock, setStock } from "../src/modules/baby-inventory/stockBuffer.ts";
 
 const a = { id:"offer", productId:"item", shop:"Tienda", url:"", date:"2026-12-08", until:"2026-12-15", packs:2, unitsPerPack:45, freeUnits:10, price:1800, shipping:200, gift:"Toallitas", terms:"", regular:false, bought:false };
 const normal = { ...a, id:"normal", regular:true, date:"2026-12-01", packs:1, unitsPerPack:40, freeUnits:0, price:1000, shipping:0 };
@@ -132,4 +134,18 @@ test("calculator takes the global saved best and the last entry for the selected
   const other = {...newestEntered, productId:"other", price:0};
   assert.deepEqual(calculatorHistory([olderBest, newestEntered, other], "item"), {best:olderBest, latest:newestEntered});
   assert.equal(calculatorHistory([other], "item"), null);
+});
+
+test("group recorded low prices by shop without mixing products", () => {
+  const values = [normal, {...a, shop:"  TIENDA  "}, {...a, id:"new",shop:"Tienda B",price:3000}, {...a, productId:"other",price:0,shipping:0}];
+  assert.deepEqual(pricesByShop(values,"item"), [{shop:"TIENDA",best:20,date:a.date,count:2},{shop:"Tienda B",best:32,date:a.date,count:1}]);
+});
+test("stock snapshots keep queued taps and never change other data", () => {
+  const next = setStock(workspace, "item", 23);
+  assert.equal(next.products[0].stock, 23);
+  assert.equal(workspace.products[0].stock, 20);
+  assert.equal(setStock(workspace, "item", -1), null);
+  const saved = {...setStock(workspace, "item", 21), revision:"persisted"};
+  assert.deepEqual(rebaseStock(saved, next), {...next, revision:"persisted"});
+  assert.equal(rebaseStock(saved, null), saved);
 });

@@ -38,7 +38,8 @@ export async function PUT(request: Request) {
     const filter = { _id: key, revision: data.revision };
     const snapshot = { products: data.products, offers: data.offers, ...(data.shops === undefined ? {} : { shops: data.shops }), revision };
     const result = await collection.updateOne(filter, { $set: snapshot }, { upsert: data.revision === null });
-    if (result.modifiedCount + result.upsertedCount !== 1) return conflict();
+    const wrote = result.modifiedCount === 1 || (data.revision === null && result.upsertedCount === 1);
+    if (!wrote) return conflict();
     return reply(snapshot);
   } catch (error) {
     if (error instanceof SyntaxError) return reply({ error: "Datos no válidos." }, 400);
