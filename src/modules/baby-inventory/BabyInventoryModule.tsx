@@ -132,9 +132,9 @@ export function BabyInventoryModule() {
           <Calculator size={18} aria-hidden="true" /><span className="hidden min-[360px]:inline">Calcular</span>
         </button>
       </div>
-      {calculatorOpen && <PriceCalculator canRecord={!loading && !loadFailed && !saving} onClose={closeCalculator} onRecord={amounts => {
+      {calculatorOpen && <PriceCalculator products={activeProducts} offers={inventory.offers} canRecord={!loading && !loadFailed && !saving} onClose={closeCalculator} onRecord={(amounts, productId) => {
         setCalculatorOpen(false);
-        if (activeProducts.length) open({ kind: "offer", amounts });
+        if (activeProducts.length) open({ kind: "offer", amounts, productId });
         else open({ kind: "product", nextOffer: amounts });
       }} />}
     </>}
@@ -393,7 +393,7 @@ function OfferRow({ offer, product, offers, expanded, onToggle, onEdit, onRemove
   const name = productName(product);
   const PurchaseIcon = offer.bought ? RotateCcw : ShoppingBag;
   return <article>
-    <button type="button" className={`grid min-h-14 w-full min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 rounded-xl px-2.5 py-1 text-left hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:px-3 ${expanded ? "bg-muted/35" : ""}`}
+    <button type="button" className={`grid min-h-12 w-full min-w-0 grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-1.5 rounded-lg px-2.5 py-1 text-left hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary sm:px-3 ${expanded ? "bg-muted/35" : ""}`}
       aria-expanded={expanded} aria-controls={detailsId} aria-label={`Ver oferta: ${offer.shop}, ${name}, ${euros(unitCost(offer), 4)} por unidad`} onClick={onToggle}>
       <span className="min-w-0">
         <span className="flex items-center gap-1">
@@ -404,7 +404,7 @@ function OfferRow({ offer, product, offers, expanded, onToggle, onEdit, onRemove
           <span className="truncate">{offer.shop}</span><span aria-hidden="true">·</span><time dateTime={offer.date} className="shrink-0 tabular-nums">{dateLabel(offer.date)}</time>
         </span>
       </span>
-      <span className="whitespace-nowrap rounded-lg bg-primary/10 px-2 py-1 text-right text-primary">
+      <span className="whitespace-nowrap text-right text-primary">
         <strong className="text-sm font-black tabular-nums">{euros(unitCost(offer), 4)}</strong><span className="ml-0.5 text-[10px] font-semibold">/ud.</span>
       </span>
       <ChevronDown size={16} aria-hidden="true" className={`shrink-0 text-muted-foreground ${expanded ? "rotate-180" : ""}`} />

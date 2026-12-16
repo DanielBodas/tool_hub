@@ -2,17 +2,28 @@
 
 import { ArrowRight, Calculator, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { euros, quickUnitPrice, type OfferAmounts } from "./model";
+import { estimate, euros, productName, quickUnitPrice, today, type Offer, type OfferAmounts, type Product } from "./model";
 
 const input = "mt-1 min-h-11 w-full min-w-0 rounded-xl border border-border bg-background px-3 text-base tabular-nums text-foreground";
 const label = "block min-w-0 text-sm font-semibold text-foreground";
 
-export function PriceCalculator({ onClose, onRecord, canRecord }: { onClose: () => void; onRecord: (amounts: OfferAmounts) => void; canRecord: boolean }) {
+type Props = {
+  onClose: () => void;
+  onRecord: (amounts: OfferAmounts, productId: string) => void;
+  canRecord: boolean;
+  products: Product[];
+  offers: Offer[];
+};
+
+export function PriceCalculator({ onClose, onRecord, canRecord, products, offers }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useRef<HTMLHeadingElement>(null);
   const [price, setPrice] = useState("");
   const [units, setUnits] = useState("");
+  const [picked, setPicked] = useState("");
+  const productId = products.some(p => p.id === picked) ? picked : products.length === 1 ? products[0].id : "";
   const result = quickUnitPrice(price, units);
+  const reference = result && productId ? estimate({ ...result.amounts, productId, date: today() }, offers) : null;
 
   useEffect(() => {
     const node = dialog.current;
@@ -56,24 +67,59 @@ export function PriceCalculator({ onClose, onRecord, canRecord }: { onClose: () 
         <button type="button" className="grid size-11 shrink-0 place-items-center rounded-xl border border-border bg-background" onClick={onClose} aria-label="Cerrar calculadora"><X size={18} aria-hidden="true" /></button>
       </header>
       <div className="min-h-0 space-y-3 overflow-y-auto overscroll-contain p-3 sm:p-4">
-        <output aria-live="polite" className="flex min-h-[76px] flex-wrap items-end justify-between gap-2 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2.5">
-          <div><span className="block text-xs font-semibold text-muted-foreground">Precio por unidad</span>
-          <strong className="text-3xl font-black tabular-nums tracking-tight text-primary">{result ? euros(result.centsPerUnit, 4) : "—"}</strong></div>
-          {result && <span className="pb-0.5 text-sm text-muted-foreground">{euros(result.totalCents)} ÷ {result.totalUnits} ud.</span>}
-        </output>
         <div className="grid grid-cols-2 gap-2.5">
           <label className={label}>Precio total (€)<input className={input} inputMode="decimal" maxLength={10} value={price} onChange={event => setPrice(event.target.value)} placeholder="Ej. 20,00" /></label>
           <label className={label}>Unidades totales<input className={input} inputMode="numeric" maxLength={5} value={units} onChange={event => setUnits(event.target.value)} placeholder="Ej. 100" /></label>
         </div>
-        {!result && price && units && <p className="text-xs text-muted-foreground">Revisa el importe y las unidades. Usa números enteros para las cantidades.</p>}
+        {!result && price && units && <p className="text-xs text-muted-foreground">Usa un importe válido y entre 1 y 10.000 unidades.</p>}
+        <output aria-live="polite" className="flex min-h-[72px] flex-wrap items-end justify-between gap-x-3 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2">
+          <div><span className="block text-xs font-semibold text-muted-foreground">Precio por unidad</span>
+            <strong className="text-3xl font-black tabular-nums tracking-tight text-primary">{result ? euros(result.centsPerUnit, 4) : "—"}</strong>
+          </div>
+          {result && <span className="pb-0.5 text-xs tabular-nums text-muted-foreground">{euros(result.totalCents)} ÷ {result.totalUnits} ud.</span>}
+        </output>
+        {products.length > 0 && <section aria-label="Comparar con mi historial" className="space-y-2">
+          {products.length > 1 ? <label className="flex min-w-0 items-center gap-2 text-xs font-semibold text-muted-foreground">
+            <span className="shrink-0">Comparar con</span>
+            <select className="min-h-11 min-w-0 flex-1 truncate rounded-xl border border-border bg-background px-2 text-base text-foreground" value={productId} onChange={event => setPicked(event.target.value)}>
+              <option value="">Elige producto</option>
+              {products.map(p => <option key={p.id} value={p.id}>{productName(p)}</option>)}
+            </select>
+          </label> : <p className="truncate text-xs font-semibold text-muted-foreground">Historial · {productName(products[0])}</p>}
+          {result && productId && (reference
+            ? <HistoryComparison current={result.centsPerUnit} reference={reference} />
+            : <p className="text-xs text-muted-foreground">Sin precios anteriores de este producto en los últimos 180 días.</p>)}
+        </section>}
       </div>
-      <footer className="grid flex-none grid-cols-[auto_1fr] gap-2 border-t border-border bg-card p-3 sm:p-4">
-        <button type="button" className="min-h-11 rounded-xl border border-border px-3 text-sm font-bold" onClick={onClose}>Cerrar</button>
-        <button type="button" className="flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-2 text-sm font-bold text-primary-foreground disabled:opacity-45"
-          disabled={!result || !canRecord} onClick={() => { if (result) onRecord(result.amounts); }}>
+      <footer className="flex-none border-t border-border bg-card p-3 sm:p-4">
+        <button type="button" className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-2 text-sm font-bold text-primary-foreground disabled:opacity-45"
+          disabled={!result || !canRecord} onClick={() => { if (result) onRecord(result.amounts, productId); }}>
           Anotar oferta <ArrowRight size={16} className="shrink-0" aria-hidden="true" />
         </button>
       </footer>
     </div>
   </dialog>;
+}
+
+function HistoryComparison({current, reference}: {current: number; reference: NonNullable<ReturnType<typeof estimate>>}) {
+  const change = reference.change;
+  const lower = change !== null && change <= -1;
+  const higher = change !== null && change >= 1;
+  const tone = lower ? "text-emerald-700 dark:text-emerald-300" : higher ? "text-amber-800 dark:text-amber-300" : "text-muted-foreground";
+  const text = change === null ? "Referencia de 0 €" : lower || higher
+    ? `${Math.abs(Math.round(change)).toLocaleString("es-ES")}% ${lower ? "más barata" : "más cara"}`
+    : "Precio similar";
+  const scale = Math.max(current, reference.median, 0.0001);
+  return <div className="space-y-1.5 rounded-xl border border-border bg-muted/30 p-2.5">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+      <strong className={`text-sm ${tone}`}>{text}</strong>
+      <span className="text-[11px] text-muted-foreground">{reference.count} {reference.count === 1 ? "precio guardado" : "precios guardados"}</span>
+    </div>
+    {([["Esta oferta", current, "bg-primary"], [reference.regular ? "Precio habitual" : "Mediana guardada", reference.median, "bg-muted-foreground/60"]] as const).map(([label, amount, color]) =>
+      <div key={label} className="grid grid-cols-[7rem_minmax(0,1fr)_auto] items-center gap-1.5 text-[11px]">
+        <span className="text-muted-foreground">{label}</span>
+        <span aria-hidden="true" className="h-1.5 overflow-hidden rounded-full bg-muted"><span className={`block h-full rounded-full ${color}`} style={{ width: `${amount / scale * 100}%` }} /></span>
+        <strong className="tabular-nums">{euros(amount, 4)}</strong>
+      </div>)}
+  </div>;
 }

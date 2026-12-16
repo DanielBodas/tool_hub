@@ -104,6 +104,10 @@ try {
   await page.getByRole("button", { name: "Guardar oferta" }).click();
   await expect(page.getByText("Oferta guardada.")).toBeVisible();
   await fillCalculator();
+  await expect(calculator.getByRole("region", {name:"Comparar con mi historial"})).toContainText("20% más barata");
+  await expect(calculator.getByText("Mediana guardada", {exact:true})).toBeVisible();
+  await expect(calculator.getByText("0,25 €", {exact:true})).toBeVisible();
+  if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-comparison.png",fullPage:true});
   await calculator.getByRole("button", { name: "Anotar oferta" }).click();
   await expect(page.getByLabel("Precio total (€)")).toHaveValue("20");
   await expect(page.getByLabel("Unidades totales")).toHaveValue("100");
@@ -119,7 +123,7 @@ try {
   const rowB = page.getByRole("button", { name: /^Ver oferta: Tienda B,/ });
   const rowA = page.getByRole("button", { name: /^Ver oferta: Tienda A,/ });
   await expect(rowB).toHaveAttribute("aria-expanded", "false");
-  assert.ok((await rowB.boundingBox()).height <= 60);
+  assert.ok((await rowB.boundingBox()).height <= 50);
   await expect(offer.getByRole("button", {name:"Registrar compra"})).toHaveCount(0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-offers.png",fullPage:true});
@@ -175,6 +179,15 @@ try {
     await page.getByRole("button", {name:"Guardar producto"}).click();
     await expect(page.getByRole("heading", {name,exact:true})).toBeVisible();
   }
+  await fillCalculator();
+  const chooser = calculator.getByRole("combobox", {name:"Comparar con"});
+  await chooser.selectOption({label:"Toallitas"});
+  await expect(calculator.getByText(/Sin precios anteriores/)).toBeVisible();
+  await chooser.selectOption({label:"Pañales"});
+  await expect(calculator.getByText(/Precio similar|más barata/)).toBeVisible();
+  await calculator.getByRole("button", {name:"Anotar oferta"}).click();
+  await expect(page.getByRole("combobox",{name:"Producto",exact:true}).locator("option:checked")).toHaveText("Pañales");
+  await page.getByRole("button", {name:"Volver sin guardar"}).click();
   await page.getByRole("button", {name:"Editar producto: Empapadores"}).click();
   await page.getByRole("button", {name:"Eliminar",exact:true}).click();
   await page.getByRole("button", {name:"Volver sin guardar"}).click();

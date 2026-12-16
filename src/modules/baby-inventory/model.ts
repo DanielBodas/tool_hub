@@ -68,7 +68,7 @@ export function activity(offer: Pick<Offer, "date" | "until">, now = today()) {
   return offer.until < now ? "Caducada" : "Vigente";
 }
 
-export function estimate(offer: Offer, offers: Offer[]) {
+export function estimate(offer: OfferAmounts & Pick<Offer, "date" | "productId"> & { id?: string }, offers: Offer[]) {
   const cutoff = Date.parse(offer.date) - 180 * 86400000;
   const seen = new Set<string>();
   const entries = offers.filter(o => {
