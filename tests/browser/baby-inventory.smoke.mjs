@@ -4,7 +4,7 @@ const origin = process.env.TEST_ORIGIN ?? "http://127.0.0.1:4300";
 const browser = process.env.BABY_WEBKIT ? await webkit.launch() :
   await chromium.launch({ executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, headless: true, args:["--no-sandbox"] });
 try {
-  const page = await browser.newPage({ viewport: { width: Number(process.env.BABY_VIEWPORT_WIDTH ?? 320), height: 680 }, isMobile: !process.env.BABY_DESKTOP, hasTouch: !process.env.BABY_DESKTOP, locale: "es-ES" });
+  const page = await browser.newPage({ viewport: { width: Number(process.env.BABY_VIEWPORT_WIDTH ?? 320), height: 680 }, isMobile: !process.env.BABY_DESKTOP, hasTouch: !process.env.BABY_DESKTOP, locale: "es-ES", colorScheme: process.env.BABY_DARK ? "dark" : "light" });
   const errors = [];
   page.on("pageerror", e => errors.push(e.message));
   const path = origin + "/tools/baby-inventory";
@@ -186,7 +186,7 @@ try {
   const detail = page.getByRole("dialog", { name: "Pañales" });
   const listRect = async () => page.getByLabel("Historial de ofertas").boundingBox();
   await expect(rowB).toHaveAttribute("aria-haspopup", "dialog");
-  assert.ok((await rowB.boundingBox()).height <= 50);
+  assert.ok((await rowB.boundingBox()).height <= 56);
   await expect(page.getByRole("button", {name:"Registrar compra"})).toHaveCount(0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-offers.png",fullPage:true});
@@ -340,29 +340,41 @@ try {
   await detail.getByRole("button", {name:"Cerrar oferta"}).click();
   await expect(deepRow).toBeFocused();
   assert.equal(await page.evaluate(() => scrollY), beforeScroll);
-  await page.getByRole("button",{name:"Importar historial"}).click();
-  const importer = page.getByRole("dialog",{name:"Importar historial"});
-  const table = "Modelo\tTienda\tUd\tPrecio\t€/Ud\tComentario\nHistórico de prueba\tTienda A\t100\t18,50\t0,185\tCheque de prueba\n\tTienda C\t20\t5,00";
-  await importer.getByLabel("Elegir archivo").setInputFiles({name:"historial.txt",mimeType:"text/plain",buffer:Buffer.from(table,"utf8")});
-  await expect(importer.getByText("Se omiten las filas incompletas: 3.")).toBeVisible();
-  await importer.getByRole("button",{name:"Importar 1 oferta"}).click();
-  await expect(page.getByText("1 oferta importada.")).toBeVisible();
+  await expect(page.getByRole("button",{name:/^Importar/})).toHaveCount(0);
   const batch = await (await page.request.get(api)).json();
-  const imported = batch.offers.find(o => o.historical);
-  assert.deepEqual([imported.date, imported.price, imported.unitsPerPack, imported.bought, imported.terms], ["",1850,100,false,"Cheque de prueba"]);
-  assert.equal(batch.products.find(p => p.id === imported.productId).stock,0);
-  await page.getByRole("button",{name:"Importar historial"}).click();
-  await importer.getByLabel("O pega tu tabla").fill(table);
-  await importer.getByRole("button",{name:"Importar 1 oferta"}).click();
-  await expect(importer.getByText("Estas ofertas ya están en el historial.")).toBeVisible();
-  await importer.getByRole("button",{name:"Cerrar importación"}).click();
-  await page.getByRole("button",{name:/^Ver oferta: Tienda A, Histórico de prueba/}).click();
-  const importedDetail = page.getByRole("dialog",{name:"Histórico de prueba"});
+  const longName = "Pañales de prueba con un nombre largo que debe leerse completo";
+  const historical = {...batch.offers[0], id:"legacy-undated", productId:"legacy-product", shop:"Tienda A", date:"", until:"", historical:true,
+    packs:1, unitsPerPack:100, freeUnits:0, shipping:0, price:1850, terms:"Cheque de prueba", bought:false, boughtUnits:undefined };
+  const draft = {...batch, products:[...batch.products,{ id:"legacy-product", name:longName, category:"Productos", size:"", stock:0, minimum:0 }], offers:[...batch.offers,historical]};
+  assert.equal((await page.request.put(api,{data:draft})).status(), 200);
+  await page.reload();
+  const assertFullName = async locator => {
+    await expect(locator).toBeVisible();
+    assert.ok(await locator.evaluate(el => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const box = el.getBoundingClientRect();
+      return [...range.getClientRects()].every(r => r.left >= box.left - 1 && r.right <= box.right + 1 && r.bottom <= box.bottom + 1);
+    }), "all lines of the product name fit their visible bounds");
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  };
+  await assertFullName(page.getByRole("button",{name:`Editar producto: ${longName}`}));
+  await expect(page.locator("article").filter({hasText:longName})).toContainText("Sin stock");
+  if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-stock-long.png",fullPage:true});
+  await page.getByRole("button",{name:"Ofertas",exact:true}).click();
+  const legacyRow = page.getByRole("button",{name:/^Ver oferta: Tienda A, Pañales de prueba/});
+  await assertFullName(legacyRow.getByText(longName,{exact:true}));
+  if (process.env.BABY_SCREENSHOTS) {
+    await legacyRow.scrollIntoViewIfNeeded();
+    await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-offer-long.png"});
+  }
+  await legacyRow.click();
+  const importedDetail = page.getByRole("dialog",{name:longName});
   await expect(importedDetail.getByText("Cheque de prueba")).toBeVisible();
   await expect(importedDetail.getByText(/Sin fecha/)).toBeVisible();
   await importedDetail.getByRole("button",{name:"Cerrar oferta"}).click();
   await page.getByRole("button",{name:"Gráficas",exact:true}).click();
-  await page.getByRole("combobox",{name:"Producto de la gráfica"}).selectOption({label:"Histórico de prueba"});
+  await page.getByRole("combobox",{name:"Producto de la gráfica"}).selectOption({label:longName});
   await expect(page.getByText(/Estas ofertas no tienen fecha/)).toBeVisible();
   await expect(page.getByRole("region",{name:"Mejor precio por tienda"})).toContainText("0,185");
   await page.getByRole("button",{name:"Ofertas",exact:true}).click();
