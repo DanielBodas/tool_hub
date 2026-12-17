@@ -183,6 +183,7 @@ try {
   await expect(page.getByText("0,20 € / ud.", {exact:true})).toBeVisible();
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-form.png",fullPage:true});
+  const secondDate = await date.inputValue();
   await page.getByRole("button", { name: "Guardar oferta" }).click();
   const rowB = page.getByRole("button", { name: /^Ver oferta: Tienda B,/ });
   const rowA = page.getByRole("button", { name: /^Ver oferta: Tienda A,/ });
@@ -198,6 +199,13 @@ try {
   await expect(page.getByRole("button", {name:"Registrar compra"})).toHaveCount(0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-offers.png",fullPage:true});
+  const days = offerList.locator(".baby-offer-day");
+  await expect(days).toHaveCount(2);
+  assert.deepEqual(await days.locator("h2 time").evaluateAll(nodes => nodes.map(node => node.dateTime)),
+    [secondDate, firstDate]);
+  await expect(days.first()).toContainText("Tienda B");
+  await expect(days.last()).toContainText("Tienda A");
+  await expect(offerList.locator("article time")).toHaveCount(0);
   const initialRect = await listRect();
   await rowB.focus();
   await page.keyboard.press("Enter");
@@ -402,6 +410,9 @@ try {
   assert.equal((await page.request.put(api,{data:{...finalSaved,offers:[...finalSaved.offers,...extra]}})).status(), 200);
   await page.reload();
   await page.getByRole("button",{name:"Ofertas",exact:true}).click();
+  const repeatedDate = page.locator(".baby-offer-day").filter({has:page.locator(`h2 time[datetime="${finalSaved.offers[0].date}"]`)});
+  await expect(repeatedDate.locator("h2")).toHaveCount(1);
+  await expect(repeatedDate.locator("article")).toHaveCount(25);
   const deepRow = page.getByRole("button",{name:/^Ver oferta: Tienda adicional 1,/});
   await deepRow.scrollIntoViewIfNeeded();
   const beforeScroll = await page.evaluate(() => scrollY);

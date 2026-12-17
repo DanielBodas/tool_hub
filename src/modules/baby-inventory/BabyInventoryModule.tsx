@@ -389,10 +389,7 @@ export function BabyInventoryModule() {
           {offeredProducts.map(product => <option key={product.id} value={product.id}>{productName(product)}</option>)}
         </select>
       </label>}
-      {visibleOffers.length > 0 && <div className="baby-panel baby-offer-ledger" role="group" aria-label="Historial de ofertas">
-        <div className="baby-offer-labels" aria-hidden="true"><span>Producto</span><span>€/ud.</span></div>
-        {visibleOffers.map(offer => <OfferRow key={offer.id} offer={offer} product={productById.get(offer.productId)!} onOpen={() => setDetailOffer(offer.id)} />)}
-      </div>}
+      {visibleOffers.length > 0 && <OfferHistory offers={visibleOffers} products={productById} onOpen={setDetailOffer} />}
     </>}
   </section>;
 }
@@ -617,20 +614,39 @@ function comparisonText(ref: NonNullable<ReturnType<typeof estimate>>) {
   return `${Math.abs(Math.round(ref.change))}% ${ref.change < 0 ? "menos" : "más"} frente a ${base} · ${n}`;
 }
 
+function OfferHistory({ offers, products, onOpen }: { offers: Offer[]; products: ReadonlyMap<string, Product>; onOpen: (id: string) => void }) {
+  const dates = new Map<string, Offer[]>();
+  for (const offer of offers) {
+    const group = dates.get(offer.date);
+    if (group) group.push(offer);
+    else dates.set(offer.date, [offer]);
+  }
+
+  return <div className="baby-offer-ledger" role="group" aria-label="Historial de ofertas">
+    <div className="baby-offer-labels" aria-hidden="true"><span>Producto</span><span>€/ud.</span></div>
+    {[...dates].map(([date, group]) => <section key={date} className="baby-offer-day">
+      <h2 className="baby-offer-day-heading">
+        {date ? <time dateTime={date}>{dateLabel(date)}</time> : "Sin fecha"}
+      </h2>
+      <div className="baby-offer-day-rows">
+        {group.map(offer => <OfferRow key={offer.id} offer={offer} product={products.get(offer.productId)!} onOpen={() => onOpen(offer.id)} />)}
+      </div>
+    </section>)}
+  </div>;
+}
+
 function OfferRow({ offer, product, onOpen }: { offer: Offer; product: Product; onOpen: () => void }) {
   const name = productName(product);
   return <article>
     <button type="button" id={`baby-offer-${offer.id}`} data-return-focus={`offer-${offer.id}`}
       className="baby-offer-row"
-      aria-haspopup="dialog" aria-label={`Ver oferta: ${offer.shop}, ${name}, ${euros(unitCost(offer), 4)} por unidad${offer.bought ? ", compra registrada" : ""}`} onClick={onOpen}>
+      aria-haspopup="dialog" aria-label={`Ver oferta: ${offer.shop}, ${name}, ${euros(unitCost(offer), 4)} por unidad, ${dateLabel(offer.date)}${offer.bought ? ", compra registrada" : ""}`} onClick={onOpen}>
       <span className="baby-offer-info">
         <span className="baby-offer-title">
           <span className="min-w-0 wrap-anywhere">{name}</span>
           {offer.bought && <Check size={14} className="shrink-0 text-emerald-700 dark:text-emerald-300" aria-hidden="true" />}
         </span>
-        <span className="baby-offer-meta">
-          {offer.shop}{' · '}<time dateTime={offer.date || undefined} className="whitespace-nowrap tabular-nums">{dateLabel(offer.date)}</time>
-        </span>
+        <span className="baby-offer-meta">{offer.shop}</span>
       </span>
       <strong className="baby-offer-price">{euros(unitCost(offer), 4)}</strong>
       <ChevronRight size={12} aria-hidden="true" className="baby-offer-arrow" />

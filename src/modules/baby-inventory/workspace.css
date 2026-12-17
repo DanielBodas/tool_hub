@@ -122,25 +122,40 @@
   z-index: 1;
   min-height: var(--offer-heading-height);
   padding-block: .22rem;
-  border-radius: .95rem .95rem 0 0;
   border-bottom: 1px solid var(--border);
-  background: var(--card);
+  background: var(--background);
   color: var(--muted-foreground);
   font-size: .6875rem;
   font-weight: 620;
   line-height: 1.2;
 }
 .baby-offer-labels span:last-child { text-align: right; }
-.baby-offer-ledger article + article { border-top: 1px solid var(--border); }
-.baby-offer-ledger article:last-child .baby-offer-row { border-radius: 0 0 .95rem .95rem; }
+.baby-offer-day { padding-top: .42rem; }
+.baby-offer-day-heading {
+  display: flex;
+  align-items: center;
+  gap: .55rem;
+  padding-inline: var(--offer-pad);
+  margin-bottom: .28rem;
+  color: var(--muted-foreground);
+  font-size: .6875rem;
+  font-weight: 650;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+.baby-offer-day-heading::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+.baby-offer-day-rows { background: var(--card); border-radius: .7rem; }
+.baby-offer-day-rows article + article .baby-offer-row { border-top: 1px solid var(--border); }
+.baby-offer-day-rows article:first-child .baby-offer-row { border-start-start-radius: .7rem; border-start-end-radius: .7rem; }
+.baby-offer-day-rows article:last-child .baby-offer-row { border-end-start-radius: .7rem; border-end-end-radius: .7rem; }
 .baby-offer-row {
   width: 100%;
-  min-height: 3.125rem;
-  padding-block: .4rem;
+  min-height: 2.75rem;
+  padding-block: .32rem;
   scroll-margin-top: var(--offer-heading-height);
   text-align: left;
 }
-.baby-offer-row:hover { background: var(--background); }
+.baby-offer-row:hover { background: var(--baby-accent); }
 .baby-offer-row:focus-visible { outline-offset: -2px; }
 .baby-offer-info { display: grid; gap: .15rem; min-width: 0; }
 .baby-offer-title { display: flex; align-items: baseline; gap: .3rem; min-width: 0; font-size: .875rem; font-weight: 710; line-height: 1.2; }
