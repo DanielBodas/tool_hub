@@ -22,6 +22,8 @@ try {
   await expect(page.getByRole("heading", { name:"Inventario y ofertas de bebé", exact:true })).toBeVisible();
   await page.goto(path);
   await expect(page.getByRole("button",{name:"Añadir producto"})).toHaveCount(1);
+  await expect(page.getByRole("button",{name:"Gráficas"})).toHaveCount(0);
+  await page.getByRole("button",{name:"Ofertas",exact:true}).click();
   await page.getByRole("button",{name:"Gráficas"}).click();
   await expect(page.getByText("Aún no hay precios para mostrar")).toBeVisible();
   await expect(page.getByRole("button",{name:"Nueva oferta"})).toHaveCount(1);
@@ -163,7 +165,7 @@ try {
   await page.getByRole("button", { name: "Guardar oferta" }).click();
   await expect(page.getByText("Oferta guardada.")).toBeVisible();
   await fillCalculator();
-  await expect(calculator.getByRole("region", {name:"Comparar con mi historial"})).toContainText("20% más barata");
+  await expect(calculator.getByRole("region", {name:"Comparar con mis ofertas"})).toContainText("20% más barata");
   await expect(calculator.getByText("Mediana guardada", {exact:true})).toBeVisible();
   await expect(calculator.getByText("0,25 €", {exact:true})).toBeVisible();
   await expect(calculator.locator("dl > div").filter({hasText:"Mejor precio"})).toContainText("0,25");
@@ -186,7 +188,7 @@ try {
   const detail = page.getByRole("dialog", { name: "Pañales" });
   const listRect = async () => page.getByLabel("Historial de ofertas").boundingBox();
   await expect(rowB).toHaveAttribute("aria-haspopup", "dialog");
-  assert.ok((await rowB.boundingBox()).height <= 56);
+  assert.ok((await rowB.boundingBox()).height <= 58);
   await expect(page.getByRole("button", {name:"Registrar compra"})).toHaveCount(0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-offers.png",fullPage:true});
@@ -255,6 +257,11 @@ try {
     await page.getByRole("button", {name:"Guardar producto"}).click();
     await expect(page.getByRole("heading", {name,exact:true})).toBeVisible();
   }
+  const stockFilter = page.getByRole("button",{name:/^Para reponer/});
+  await stockFilter.click();
+  await expect(stockFilter).toHaveAttribute("aria-pressed","true");
+  await expect(page.getByRole("heading",{name:"Toallitas"})).toBeVisible();
+  await page.getByRole("button",{name:/^Todos/}).click();
   await fillCalculator();
   const chooser = calculator.getByRole("combobox", {name:"Comparar con"});
   const blankCalc = await calculator.boundingBox();
@@ -334,6 +341,10 @@ try {
   await deepRow.scrollIntoViewIfNeeded();
   const beforeScroll = await page.evaluate(() => scrollY);
   assert.ok(beforeScroll > 0);
+  if (!process.env.BABY_DESKTOP) {
+    const dock = await page.getByRole("navigation",{name:"Compras de bebé"}).boundingBox();
+    assert.ok(dock.y >= 0 && dock.y + dock.height <= 680, "navigation stays within the mobile viewport");
+  }
   await deepRow.click();
   await expect(detail).toBeVisible();
   assert.equal(await page.evaluate(() => scrollY), beforeScroll);
@@ -360,7 +371,10 @@ try {
   };
   await assertFullName(page.getByRole("button",{name:`Editar producto: ${longName}`}));
   await expect(page.locator("article").filter({hasText:longName})).toContainText("Sin stock");
-  if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-stock-long.png",fullPage:true});
+  if (process.env.BABY_SCREENSHOTS) {
+    await page.getByRole("button",{name:`Editar producto: ${longName}`}).click({trial:true});
+    await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-stock-long.png",fullPage:true});
+  }
   await page.getByRole("button",{name:"Ofertas",exact:true}).click();
   const legacyRow = page.getByRole("button",{name:/^Ver oferta: Tienda A, Pañales de prueba/});
   await assertFullName(legacyRow.getByText(longName,{exact:true}));
@@ -368,6 +382,12 @@ try {
     await legacyRow.scrollIntoViewIfNeeded();
     await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-offer-long.png"});
   }
+  const offersFilter = page.getByRole("combobox",{name:"Filtrar ofertas por producto"});
+  await offersFilter.selectOption("legacy-product");
+  await launch.click();
+  await expect(calculator.getByRole("combobox",{name:"Comparar con"})).toHaveValue("legacy-product");
+  await calculator.getByRole("button",{name:"Cerrar calculadora"}).click();
+  await expect(page.getByLabel("Historial de ofertas").locator("article")).toHaveCount(1);
   await legacyRow.click();
   const importedDetail = page.getByRole("dialog",{name:longName});
   await expect(importedDetail.getByText("Cheque de prueba")).toBeVisible();
@@ -385,6 +405,7 @@ try {
   await firstOfferForm.getByLabel("Precio total (€)").fill("3,00");
   await firstOfferForm.getByLabel("Unidades totales").fill("1");
   await firstOfferForm.getByRole("button",{name:"Guardar oferta"}).click();
+  await expect(page.getByRole("combobox",{name:"Filtrar ofertas por producto"})).toHaveValue("");
   await expect(page.getByRole("button",{name:/^Ver oferta: Tienda A, Champú demo/})).toBeVisible();
   const next = await (await page.request.get(api)).json();
   assert.equal(next.products.find(p => p.name === "Champú demo").stock,0);

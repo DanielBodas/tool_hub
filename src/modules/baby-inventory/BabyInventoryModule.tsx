@@ -1,7 +1,8 @@
 "use client";
 
+import "./workspace.css";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { BarChart3, Bell, BellPlus, Calculator, Check, ChevronRight, CircleAlert, Minus, Package, Pencil, Plus, RotateCcw, ShoppingBag, Store, Tag, Trash2 } from "lucide-react";
+import { BarChart3, Bell, BellPlus, Calculator, Check, ChevronRight, CircleAlert, House, Minus, Pencil, Plus, RotateCcw, ShoppingBag, Store, Tag, Trash2 } from "lucide-react";
 import { dateLabel, emptyInventory, estimate, euros, namedProduct, productName, registerShop, removeOffer, removeProduct, shopOptions, stockStatus, today, total, undoPurchase, unitCost, units, type Inventory, type Offer, type OfferAmounts, type Product } from "./model";
 
 import { BabyDialog } from "./BabyDialog";
@@ -41,6 +42,8 @@ export function BabyInventoryModule() {
   const [loadVersion, setLoadVersion] = useState(0);
   const [loadFailed, setLoadFailed] = useState(false);
   const [tab, setTab] = useState<"stock" | "offers" | "charts">("stock");
+  const [lowOnly, setLowOnly] = useState(false);
+  const [offerFilter, setOfferFilter] = useState("");
   const [calculatorOpen, setCalculatorOpen] = useState(false);
   const calculatorButton = useRef<HTMLButtonElement>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -100,7 +103,7 @@ export function BabyInventoryModule() {
       if (target.key) {
         const button = Array.from(document.querySelectorAll<HTMLButtonElement>("[data-return-focus]"))
           .find(node => node.dataset.returnFocus === target.key);
-        (button ?? document.querySelector<HTMLButtonElement>(tab === "offers" ? '[data-return-focus="new-offer"]' : '[data-return-focus="new-product"]'))?.focus({ preventScroll: true });
+        (button ?? document.querySelector<HTMLButtonElement>(tab !== "stock" ? '[data-return-focus="new-offer"]' : '[data-return-focus="new-product"]'))?.focus({ preventScroll: true });
       }
     });
     return () => cancelAnimationFrame(frame);
@@ -123,7 +126,7 @@ export function BabyInventoryModule() {
     if (lock.current) return;
     setEditor(null); setError(""); returnToList();
   }
-  async function save(next: Inventory, message: string, nextTab?: "stock" | "offers") {
+  async function save(next: Inventory, message: string, nextTab?: typeof tab, onSaved?: () => void) {
     if (lock.current || stockRequest.current || queued.current || stockOutOfSync) return;
     lock.current = true; setSaving(true); setError(""); setNotice("");
     try {
@@ -131,6 +134,7 @@ export function BabyInventoryModule() {
       confirmed.current = visible.current = result;
       setInventory(result); setNotice(message); setEditor(null);
       if (nextTab) setTab(nextTab);
+      onSaved?.();
       if (editor) returnToList(nextTab ?? tab);
     } catch (e) {
       setError(e instanceof Error && e.message !== "Failed to fetch" ? e.message : "No se pudo conectar. Inténtalo otra vez.");
@@ -215,25 +219,49 @@ export function BabyInventoryModule() {
     requestAnimationFrame(() => calculatorButton.current?.focus({ preventScroll: true }));
   };
 
-  return <section className="mx-auto w-full min-w-0 max-w-2xl space-y-2 pb-6 sm:space-y-3" aria-busy={saving || loading}>
-    <>
-      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 pt-2">
-        <nav className="grid grid-cols-3 gap-0.5 rounded-xl border border-border bg-muted/50 p-0.5" aria-label="Compras de bebé">
-          {([["stock", Package, "Inventario"], ["offers", Tag, "Ofertas"], ["charts", BarChart3, "Gráficas"]] as const).map(([id, Icon, text]) =>
-            <button key={id} type="button" aria-pressed={tab === id} onClick={() => { setTab(id); setDetailOffer(null); setQuantityEditing(null); if (!stockOutOfSync) setError(""); setNotice(""); }}
-              className={`flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-lg px-1 text-[11px] leading-tight font-bold sm:flex-row sm:gap-2 sm:text-sm ${tab === id ? "bg-card text-primary shadow-sm" : "text-muted-foreground"}`}>
-              <Icon size={15} className="shrink-0" aria-hidden="true" />{text}
-            </button>)}
-        </nav>
-        <button ref={calculatorButton} data-return-focus="calculator" className={`${secondary} w-11 border-primary/25 bg-primary/5 px-2 text-primary min-[360px]:w-auto`} type="button" onClick={() => setCalculatorOpen(true)} aria-haspopup="dialog" aria-label="Calculadora de precio unitario">
-          <Calculator size={18} aria-hidden="true" /><span className="hidden min-[360px]:inline">Calcular</span>
-        </button>
+  const lowCount = activeProducts.filter(p => stockStatus(p)).length;
+  const stockRows = lowOnly ? activeProducts.filter(p => stockStatus(p)) : activeProducts;
+  const offeredProducts = inventory.products.filter(p => offers.some(offer => offer.productId === p.id));
+  const activeOfferFilter = offeredProducts.some(p => p.id === offerFilter) ? offerFilter : "";
+  const visibleOffers = activeOfferFilter ? offers.filter(offer => offer.productId === activeOfferFilter) : offers;
+  function show(next: typeof tab) {
+    if (tab === next) return;
+    setTab(next);
+    setDetailOffer(null);
+    setQuantityEditing(null);
+    if (!stockOutOfSync) setError("");
+    setNotice("");
+    requestAnimationFrame(() => window.scrollTo({top: 0, behavior: "instant"}));
+  }
+
+  return <section className="baby-workspace mx-auto w-full min-w-0 max-w-2xl space-y-3" aria-busy={saving || loading}>
+    <nav className="baby-dock" aria-label="Compras de bebé">
+      <button type="button" aria-pressed={tab === "stock"} onClick={() => show("stock")}><House size={18} aria-hidden="true" />Inventario</button>
+      <button type="button" aria-pressed={tab !== "stock"} onClick={() => show("offers")}><Tag size={18} aria-hidden="true" />Ofertas</button>
+      <button ref={calculatorButton} className="baby-dock-calc" data-return-focus="calculator" type="button" onClick={() => setCalculatorOpen(true)} aria-haspopup="dialog" aria-label="Calculadora de precio unitario">
+        <Calculator size={18} aria-hidden="true" />Calcular
+      </button>
+    </nav>
+    <header className="baby-heading">
+      <div className="min-w-0">
+        <h1>{tab === "stock" ? "Lo que tienes" : "Tus ofertas"}</h1>
+        <p>{tab === "stock" ? activeProducts.length ? `${activeProducts.length} ${activeProducts.length === 1 ? "producto" : "productos"} · ${lowCount ? `${lowCount} para reponer` : "Nada que reponer"}` : "Lleva la cuenta de lo que hay en casa."
+          : "Guarda y compara precios por unidad."}</p>
       </div>
-      {calculatorOpen && <PriceCalculator products={activeProducts} offers={inventory.offers} canRecord={!loading && !loadFailed && !writesBlocked} onClose={closeCalculator} onRecord={(amounts, productId) => {
-        setCalculatorOpen(false);
-        open({ kind: "offer", amounts, productId }, "calculator");
-      }} />}
-    </>
+      {tab !== "stock" && <button className={`${primary} shrink-0`} disabled={loading || loadFailed || writesBlocked} data-return-focus="new-offer" onClick={newOffer}><Plus size={16} aria-hidden="true" />Nueva oferta</button>}
+      {tab === "stock" && activeProducts.length > 0 && <button className={`${primary} shrink-0`} disabled={writesBlocked} data-return-focus="new-product" aria-label="Añadir producto" onClick={() => open({ kind: "product" })}><Plus size={16} aria-hidden="true" /><span className="hidden min-[360px]:inline">Añadir producto</span><span className="min-[360px]:hidden">Añadir</span></button>}
+    </header>
+    {tab !== "stock" && <div className="flex items-center justify-between gap-1">
+      <div role="group" aria-label="Vistas de ofertas" className="baby-panel flex gap-0.5 p-0.5">
+        <button type="button" className="baby-choice" aria-pressed={tab === "offers"} onClick={() => show("offers")}>Historial</button>
+        <button type="button" className="baby-choice" aria-pressed={tab === "charts"} onClick={() => show("charts")}><BarChart3 size={15} aria-hidden="true" />Gráficas</button>
+      </div>
+      <button type="button" className="baby-choice" disabled={loading || loadFailed || writesBlocked} data-return-focus="shops" onClick={() => open({ kind: "shops" })}><Store size={16} aria-hidden="true" />Tiendas</button>
+    </div>}
+    {calculatorOpen && <PriceCalculator products={activeProducts} offers={inventory.offers} initialProductId={tab === "stock" ? "" : activeOfferFilter} canRecord={!loading && !loadFailed && !writesBlocked} onClose={closeCalculator} onRecord={(amounts, productId) => {
+      setCalculatorOpen(false);
+      open({ kind: "offer", amounts, productId }, "calculator");
+    }} />}
     {error && !editor && <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
       {error}
       {stockOutOfSync && <button type="button" className={`${secondary} mt-2`} onClick={() => { setError(""); setLoading(true); setLoadVersion(v => v + 1); }}>Recargar stock</button>}
@@ -245,7 +273,7 @@ export function BabyInventoryModule() {
       onEdit={() => actOnOffer({ kind: "offer", item: selectedOffer }, selectedOffer.id)}
       onRemove={() => actOnOffer({ kind: "removeOffer", item: selectedOffer }, selectedOffer.id)}
       onPurchase={() => actOnOffer({ kind: selectedOffer.bought ? "undo" : "purchase", item: selectedOffer }, selectedOffer.id)} />}
-    <div role="status" className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+12px)] z-40 flex justify-center px-3">
+    <div role="status" className="baby-toast pointer-events-none fixed inset-x-0 z-30 flex justify-center px-3">
       {notice && <p className="flex items-center gap-2 rounded-full border border-border bg-card px-3 py-2 text-sm font-medium shadow-md"><Check size={16} className="shrink-0 text-primary" aria-hidden="true" />{notice}</p>}
     </div>
     {editor?.kind === "product" && <NameRegistry key={editor.item?.id ?? "new-product"} kind="product" initial={editor.item?.name}
@@ -262,7 +290,7 @@ export function BabyInventoryModule() {
       const registered = registerShop(inventory.shops ?? [], name);
       if (!registered) { setError("Usa un nombre válido. Puedes guardar hasta 250 tiendas."); return; }
       if (registered.shops === inventory.shops) { setError("Esa tienda ya está guardada."); return; }
-      void save({ ...inventory, shops: registered.shops }, "Tienda guardada.", "offers");
+      void save({ ...inventory, shops: registered.shops }, "Tienda guardada.", tab);
     }} />}
     {editor?.kind === "alert" && <StockAlertDialog product={editor.item} saving={saving} error={error} onClose={closeEditor} onSave={minimum => {
       if (!Number.isInteger(minimum) || minimum < 0 || minimum > 1000000) { setError("Revisa el mínimo de unidades."); return; }
@@ -280,7 +308,9 @@ export function BabyInventoryModule() {
         const nextOffer = { ...offer, shop: registered?.name ?? offer.shop, productId: product?.id ?? offer.productId };
         const offers = editor.item ? inventory.offers.map(o => o.id === offer.id ? nextOffer : o) : [...inventory.offers, nextOffer];
         const products = product ? [...inventory.products, product] : inventory.products;
-        void save({ ...inventory, products, offers, ...(registered ? { shops: registered.shops } : {}) }, "Oferta guardada.", "offers");
+        void save({ ...inventory, products, offers, ...(registered ? { shops: registered.shops } : {}) }, "Oferta guardada.", "offers", () => {
+          if (activeOfferFilter && activeOfferFilter !== nextOffer.productId) setOfferFilter("");
+        });
       }} />}
     {editor?.kind === "removeOffer" && <DeleteDialog kind="oferta" title={productName(productById.get(editor.item.productId)!)}
       metadata={`${editor.item.shop} · ${dateLabel(editor.item.date)}`} saving={saving} error={error} onClose={closeEditor}
@@ -328,29 +358,33 @@ export function BabyInventoryModule() {
     {loading ? <p role="status" className="p-3 text-sm text-muted-foreground">Cargando tus datos…</p> : loadFailed ? <div className={`${surface} ${compactForm}`}>
       <p role="alert">No se pudo cargar el inventario.</p><button className={secondary} onClick={() => { setLoading(true); setLoadFailed(false); setLoadVersion(v => v + 1); }}>Reintentar</button>
     </div> : tab === "stock" ? <>
-      {activeProducts.length > 0 ? <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-bold">Lo que tienes<span className="sr-only" aria-live="polite">{stockPending ? " · Guardando stock" : ""}</span></h2>
-        <button className={primary} disabled={writesBlocked} data-return-focus="new-product" onClick={() => open({ kind: "product" })}><Plus size={16} aria-hidden="true" />Añadir producto</button>
-      </div> : <InventoryEmpty mode="stock" action={<button className={primary} disabled={writesBlocked} data-return-focus="new-product" onClick={() => open({ kind: "product" })}><Plus size={16} aria-hidden="true" />Añadir producto</button>} />}
-      {activeProducts.length > 0 && <div className={`${surface} divide-y divide-border`}>
-        {activeProducts.map(product => <StockRow key={product.id} product={product} blocked={saving || stockRecovering || stockOutOfSync} editBlocked={writesBlocked}
-          quantityRef={node => { if (node) stockButtons.current.set(product.id, node); else stockButtons.current.delete(product.id); }}
-          onAdjust={value => changeStock(product.id, value, true)}
-          onQuantity={() => setQuantityEditing(product.id)}
-          onEdit={() => open({ kind: "product", item: product })}
-          onAlert={() => open({ kind: "alert", item: product })} />)}
-      </div>}
-    </> : tab === "charts" ? <OfferCharts offers={inventory.offers} products={inventory.products} onNewOffer={newOffer} busy={writesBlocked} /> : <>
-      <div className="flex items-center justify-between gap-2">
-        <button type="button" className={secondary} disabled={writesBlocked} data-return-focus="shops" onClick={() => open({ kind: "shops" })}><Store size={16} aria-hidden="true" />Tiendas</button>
-        <button type="button" className={primary} disabled={writesBlocked} data-return-focus="new-offer" onClick={newOffer}><Plus size={16} aria-hidden="true" />Nueva oferta</button>
-      </div>
-      {offers.length === 0 && <div className={`${surface} flex items-center gap-3 p-3`}>
-        <Tag size={20} className="shrink-0 text-primary" aria-hidden="true" />
-        <p className="text-sm text-muted-foreground"><strong className="block text-foreground">Aún no hay ofertas</strong>Guarda un precio para compararlo la próxima vez.</p>
-      </div>}
-      {offers.length > 0 && <div className={`${surface} divide-y divide-border`} aria-label="Historial de ofertas">
-        {offers.map(offer => <OfferRow key={offer.id} offer={offer} product={productById.get(offer.productId)!} onOpen={() => setDetailOffer(offer.id)} />)}
+      <span className="sr-only" aria-live="polite">{stockPending ? "Guardando stock" : ""}</span>
+      {activeProducts.length === 0 ? <InventoryEmpty mode="stock" action={<button className={primary} disabled={writesBlocked} data-return-focus="new-product" onClick={() => open({ kind: "product" })}><Plus size={16} aria-hidden="true" />Añadir producto</button>} /> : <>
+        <div role="group" aria-label="Filtrar inventario" className="flex gap-0.5">
+          <button type="button" className="baby-choice" aria-pressed={!lowOnly} onClick={() => setLowOnly(false)}>Todos <span className="baby-tally">{activeProducts.length}</span></button>
+          <button type="button" className="baby-choice" aria-pressed={lowOnly} onClick={() => setLowOnly(true)}>Para reponer <span className="baby-tally">{lowCount}</span></button>
+        </div>
+        {stockRows.length === 0 ? <p className="baby-panel p-4 text-sm text-muted-foreground"><Check size={16} className="mr-1 inline text-primary" aria-hidden="true" />No tienes productos por reponer.</p> :
+          <div className="baby-panel">
+            {stockRows.map(product => <StockRow key={product.id} product={product} blocked={saving || stockRecovering || stockOutOfSync} editBlocked={writesBlocked}
+              quantityRef={node => { if (node) stockButtons.current.set(product.id, node); else stockButtons.current.delete(product.id); }}
+              onAdjust={value => changeStock(product.id, value, true)}
+              onQuantity={() => setQuantityEditing(product.id)}
+              onEdit={() => open({ kind: "product", item: product })}
+              onAlert={() => open({ kind: "alert", item: product })} />)}
+          </div>}
+      </>}
+    </> : tab === "charts" ? <OfferCharts offers={inventory.offers} products={inventory.products} initialProductId={activeOfferFilter} /> : <>
+      {!offers.length && <InventoryEmpty mode="offers" />}
+      {offeredProducts.length > 1 && <label className="flex min-w-0 items-center gap-2 text-sm font-semibold text-muted-foreground">
+        <span className="shrink-0">Producto</span>
+        <select aria-label="Filtrar ofertas por producto" className={field} value={activeOfferFilter} onChange={event => setOfferFilter(event.target.value)}>
+          <option value="">Todos los productos</option>
+          {offeredProducts.map(product => <option key={product.id} value={product.id}>{productName(product)}</option>)}
+        </select>
+      </label>}
+      {visibleOffers.length > 0 && <div className="baby-panel divide-y divide-border" aria-label="Historial de ofertas">
+        {visibleOffers.map(offer => <OfferRow key={offer.id} offer={offer} product={productById.get(offer.productId)!} onOpen={() => setDetailOffer(offer.id)} />)}
       </div>}
     </>}
   </section>;
@@ -362,30 +396,27 @@ function StockRow({ product, blocked, editBlocked, quantityRef, onAdjust, onQuan
 }) {
   const name = productName(product);
   const status = stockStatus(product);
-  const step = "grid size-11 shrink-0 place-items-center text-foreground hover:bg-muted active:bg-border disabled:opacity-35";
   const AlertIcon = product.minimum ? Bell : BellPlus;
   const alertLabel = product.minimum ? "Modificar aviso de stock" : "Añadir aviso de stock";
-  const stockColor = status === "Sin stock" ? "text-red-700 dark:text-red-300" :
-    status ? "text-amber-800 dark:text-amber-300" : "text-muted-foreground";
-  return <article className="min-w-0 px-3 py-1.5">
-    <h3 className="min-w-0" aria-label={name}>
-      <button type="button" className="block min-h-9 w-full rounded-md text-left text-sm font-bold leading-snug text-foreground wrap-anywhere hover:underline focus-visible:outline-2 focus-visible:outline-primary"
-        disabled={editBlocked} data-return-focus={`stock-edit-${product.id}`} aria-haspopup="dialog" aria-label={`Editar producto: ${name}`} onClick={onEdit}>{name}</button>
+  return <article className="baby-stock-row">
+    <h3 aria-label={name}>
+      <button type="button" className="baby-product-title baby-stock-title rounded-md hover:underline"
+        disabled={editBlocked} data-return-focus={`stock-edit-${product.id}`} aria-haspopup="dialog" aria-label={`Editar producto: ${name}`} onClick={onEdit}>
+        <ProductIcon product={product} /><span className="min-w-0">{name}</span>
+      </button>
     </h3>
-    <div className="flex min-w-0 items-center justify-between gap-1.5">
-      <span className={`flex min-w-0 items-center gap-1 text-xs font-semibold ${stockColor}`}>
-        {status && <CircleAlert size={14} className="shrink-0" aria-hidden="true" />}{status ?? "En casa"}
-      </span>
+    <div className="baby-stock-meta">
+      {status ? <span className="baby-stock-badge" data-tone={product.stock ? "low" : "empty"}><CircleAlert size={13} className="shrink-0" aria-hidden="true" />{status}</span>
+        : <span className="pl-1 text-xs text-muted-foreground">En casa</span>}
       <div className="flex shrink-0 items-center gap-1">
-        <button type="button" className={`grid size-11 shrink-0 place-items-center rounded-xl text-amber-800 hover:bg-amber-500/15 disabled:opacity-40 dark:text-amber-300 ${product.minimum ? "bg-amber-500/12" : ""}`}
-          disabled={editBlocked} data-return-focus={`stock-alert-${product.id}`} aria-haspopup="dialog" title={alertLabel} aria-label={`${alertLabel}: ${name}`} onClick={onAlert}>
-          <AlertIcon size={18} aria-hidden="true" />
+        <button type="button" className="baby-bell grid size-11 shrink-0 place-items-center rounded-xl hover:bg-muted disabled:opacity-40"
+          data-enabled={!!product.minimum} disabled={editBlocked} data-return-focus={`stock-alert-${product.id}`} aria-haspopup="dialog" title={alertLabel} aria-label={`${alertLabel}: ${name}`} onClick={onAlert}>
+          <AlertIcon size={17} aria-hidden="true" />
         </button>
-        <div className="flex items-center overflow-hidden rounded-xl border border-border bg-muted/40" role="group" aria-label={`Unidades en casa: ${name}`}>
-          <button type="button" className={step} disabled={blocked || !product.stock} onClick={() => onAdjust(-1)} aria-label={`Restar una unidad: ${name}`}><Minus size={16} aria-hidden="true" /></button>
-          <button type="button" className="grid min-h-11 w-[3.1rem] shrink-0 place-items-center border-x border-border bg-card px-1 text-base font-black tabular-nums text-foreground hover:bg-muted"
-            disabled={blocked} ref={quantityRef} onClick={onQuantity} aria-haspopup="dialog" aria-label={`Cambiar cantidad: ${name}`}><span className={product.stock >= 100000 ? "text-xs" : ""}>{product.stock}</span></button>
-          <button type="button" className={step} disabled={blocked || product.stock >= 1000000} onClick={() => onAdjust(1)} aria-label={`Sumar una unidad: ${name}`}><Plus size={16} aria-hidden="true" /></button>
+        <div className="baby-stepper" role="group" aria-label={`Unidades en casa: ${name}`}>
+          <button type="button" disabled={blocked || !product.stock} onClick={() => onAdjust(-1)} aria-label={`Restar una unidad: ${name}`}><Minus size={16} aria-hidden="true" /></button>
+          <button type="button" disabled={blocked} ref={quantityRef} onClick={onQuantity} aria-haspopup="dialog" aria-label={`Cambiar cantidad: ${name}`}><span className={product.stock >= 100000 ? "text-xs" : ""}>{product.stock}</span></button>
+          <button type="button" disabled={blocked || product.stock >= 1000000} onClick={() => onAdjust(1)} aria-label={`Sumar una unidad: ${name}`}><Plus size={16} aria-hidden="true" /></button>
         </div>
       </div>
     </div>
@@ -526,7 +557,7 @@ function OfferForm({ item, amounts, productId, products, shops, saving, error, o
       onSave({ ...offer, id: item?.id || crypto.randomUUID() }, isNewShop, isNewProduct ? asText(data, "productName") : undefined);
     }}>
       <EditorError error={error} />
-      <div className="grid grid-cols-[minmax(0,1.08fr)_minmax(0,0.92fr)] gap-2">
+      <div className="grid gap-2">
         <Field title="Fecha">
           <span className="flex min-h-11 w-full min-w-0 items-center rounded-xl border border-border bg-background px-2 focus-within:ring-2 focus-within:ring-ring">
             <input className="block h-11 w-0 min-w-0 max-w-full flex-1 appearance-none rounded-md border-0 bg-transparent p-0 text-left text-base text-foreground outline-none [&::-webkit-date-and-time-value]:text-left"
@@ -583,10 +614,10 @@ function OfferRow({ offer, product, onOpen }: { offer: Offer; product: Product; 
   const name = productName(product);
   return <article>
     <button type="button" id={`baby-offer-${offer.id}`} data-return-focus={`offer-${offer.id}`}
-      className="block min-h-12 w-full min-w-0 rounded-lg px-3 py-1.5 text-left hover:bg-muted/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+      className="baby-offer-row rounded-lg"
       aria-haspopup="dialog" aria-label={`Ver oferta: ${offer.shop}, ${name}, ${euros(unitCost(offer), 4)} por unidad${offer.bought ? ", compra registrada" : ""}`} onClick={onOpen}>
       <span className="flex items-start justify-between gap-2">
-        <span className="min-w-0 text-sm font-bold leading-snug text-foreground wrap-anywhere">{name}</span>
+        <span className="baby-product-title">{name}</span>
         <span className="flex shrink-0 items-center gap-1">
           {offer.bought && <Check size={14} className="text-emerald-700 dark:text-emerald-300" aria-hidden="true" />}
           <ChevronRight size={16} aria-hidden="true" className="text-muted-foreground" />
@@ -596,8 +627,8 @@ function OfferRow({ offer, product, onOpen }: { offer: Offer; product: Product; 
         <span className="min-w-0 text-xs leading-snug text-muted-foreground wrap-anywhere">
           {offer.shop}{' · '}<time dateTime={offer.date || undefined} className="whitespace-nowrap tabular-nums">{dateLabel(offer.date)}</time>
         </span>
-        <span className="shrink-0 whitespace-nowrap text-right leading-none text-foreground">
-          <strong className="text-sm font-bold tabular-nums">{euros(unitCost(offer), 4)}</strong><span className="ml-1 text-[11px] text-muted-foreground">/ud.</span>
+        <span className="baby-offer-price shrink-0 text-right leading-none">
+          <strong className="text-sm font-bold tabular-nums">{euros(unitCost(offer), 4)}</strong><span className="ml-1 text-[10px]">/ud.</span>
         </span>
       </span>
     </button>

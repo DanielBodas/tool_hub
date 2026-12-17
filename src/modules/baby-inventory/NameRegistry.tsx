@@ -30,7 +30,7 @@ export function NameRegistry({ kind, initial, names = [], saving, error, onSave,
       event.preventDefault();
       onSave(String(new FormData(event.currentTarget).get("name") ?? ""));
     }}>
-      <label className="block rounded-xl border border-primary/15 bg-primary/5 p-2.5">
+      <label className="baby-dialog-label block">
         <span className="text-sm font-bold">{label}</span>
         <input name="name" className="mt-1 block min-h-11 w-full rounded-lg border border-border bg-background px-2.5 text-base" required maxLength={90} defaultValue={initial} placeholder={example} />
         {initial === undefined && <span className="mt-1.5 block text-xs text-muted-foreground">{help}</span>}
