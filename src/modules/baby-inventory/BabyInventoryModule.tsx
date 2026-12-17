@@ -43,6 +43,7 @@ export function BabyInventoryModule() {
   const [loadFailed, setLoadFailed] = useState(false);
   const [tab, setTab] = useState<"stock" | "offers" | "charts">("stock");
   const [lowOnly, setLowOnly] = useState(false);
+  const [keptLowIds, setKeptLowIds] = useState<ReadonlySet<string>>(() => new Set());
   const [offerFilter, setOfferFilter] = useState("");
   const [calculatorOpen, setCalculatorOpen] = useState(false);
   const calculatorButton = useRef<HTMLButtonElement>(null);
@@ -189,6 +190,10 @@ export function BabyInventoryModule() {
     const next = setStock(visible.current, productId, relative ? latest.stock + value : value);
     if (!next) return false;
     if (next === visible.current) return true;
+    // A row being adjusted must not slide out from under a second tap.
+    if (lowOnly && stockStatus(latest)) {
+      setKeptLowIds(ids => ids.has(productId) ? ids : new Set([...ids, productId]));
+    }
     visible.current = next;
     queued.current = next;
     setInventory(next);
@@ -220,13 +225,14 @@ export function BabyInventoryModule() {
   };
 
   const lowCount = activeProducts.filter(p => stockStatus(p)).length;
-  const stockRows = lowOnly ? activeProducts.filter(p => stockStatus(p)) : activeProducts;
+  const stockRows = lowOnly ? activeProducts.filter(p => stockStatus(p) || keptLowIds.has(p.id)) : activeProducts;
   const offeredProducts = inventory.products.filter(p => offers.some(offer => offer.productId === p.id));
   const activeOfferFilter = offeredProducts.some(p => p.id === offerFilter) ? offerFilter : "";
   const visibleOffers = activeOfferFilter ? offers.filter(offer => offer.productId === activeOfferFilter) : offers;
   function show(next: typeof tab) {
     if (tab === next) return;
     setTab(next);
+    setKeptLowIds(new Set());
     setDetailOffer(null);
     setQuantityEditing(null);
     if (!stockOutOfSync) setError("");
@@ -361,12 +367,12 @@ export function BabyInventoryModule() {
       <span className="sr-only" aria-live="polite">{stockPending ? "Guardando stock" : ""}</span>
       {activeProducts.length === 0 ? <InventoryEmpty mode="stock" action={<button className={primary} disabled={writesBlocked} data-return-focus="new-product" onClick={() => open({ kind: "product" })}><Plus size={16} aria-hidden="true" />Añadir producto</button>} /> : <>
         <div role="group" aria-label="Filtrar inventario" className="flex gap-0.5">
-          <button type="button" className="baby-choice" aria-pressed={!lowOnly} onClick={() => setLowOnly(false)}>Todos <span className="baby-tally">{activeProducts.length}</span></button>
+          <button type="button" className="baby-choice" aria-pressed={!lowOnly} onClick={() => { setLowOnly(false); setKeptLowIds(new Set()); }}>Todos <span className="baby-tally">{activeProducts.length}</span></button>
           <button type="button" className="baby-choice" aria-pressed={lowOnly} onClick={() => setLowOnly(true)}>Para reponer <span className="baby-tally">{lowCount}</span></button>
         </div>
         {stockRows.length === 0 ? <p className="baby-panel p-4 text-sm text-muted-foreground"><Check size={16} className="mr-1 inline text-primary" aria-hidden="true" />No tienes productos por reponer.</p> :
           <div className="baby-stock-list" role="group" aria-label="Productos en inventario">
-            {stockRows.map(product => <StockRow key={product.id} product={product} blocked={saving || stockRecovering || stockOutOfSync} editBlocked={writesBlocked}
+            {stockRows.map(product => <StockRow key={product.id} product={product} keptInRestock={lowOnly && keptLowIds.has(product.id)} blocked={saving || stockRecovering || stockOutOfSync} editBlocked={writesBlocked}
               quantityRef={node => { if (node) stockButtons.current.set(product.id, node); else stockButtons.current.delete(product.id); }}
               onAdjust={value => changeStock(product.id, value, true)}
               onQuantity={() => setQuantityEditing(product.id)}
@@ -391,8 +397,8 @@ export function BabyInventoryModule() {
   </section>;
 }
 
-function StockRow({ product, blocked, editBlocked, quantityRef, onAdjust, onQuantity, onEdit, onAlert }: {
-  product: Product; blocked: boolean; editBlocked: boolean; quantityRef: (node: HTMLButtonElement | null) => void;
+function StockRow({ product, keptInRestock, blocked, editBlocked, quantityRef, onAdjust, onQuantity, onEdit, onAlert }: {
+  product: Product; keptInRestock: boolean; blocked: boolean; editBlocked: boolean; quantityRef: (node: HTMLButtonElement | null) => void;
   onAdjust: (change: number) => void; onQuantity: () => void; onEdit: () => void; onAlert: () => void;
 }) {
   const name = productName(product);
@@ -419,6 +425,7 @@ function StockRow({ product, blocked, editBlocked, quantityRef, onAdjust, onQuan
         <button type="button" disabled={blocked || product.stock >= 1000000} onClick={() => onAdjust(1)} aria-label={`Sumar una unidad: ${name}`}><Plus size={16} aria-hidden="true" /></button>
       </div>
       {status && <span className="baby-stock-badge" data-tone={product.stock ? "low" : "empty"}><CircleAlert size={13} className="shrink-0" aria-hidden="true" />{status}</span>}
+      {!status && keptInRestock && <span className="baby-stock-badge bg-muted text-muted-foreground"><Check size={13} className="shrink-0" aria-hidden="true" />Repuesto</span>}
     </div>
   </article>;
 }

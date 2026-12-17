@@ -263,10 +263,69 @@ try {
     await page.getByRole("button", {name:"Guardar producto"}).click();
     await expect(page.getByRole("heading", {name,exact:true})).toBeVisible();
   }
+  // Crossing the minimum in the filtered list must not move another + under the same finger.
+  const snapshot = await (await page.request.get(api)).json();
+  const firstProduct = snapshot.products[0];
+  const secondProduct = snapshot.products.find(product => product.name === "Toallitas");
+  assert.equal(firstProduct.name, "Pañales");
+  assert.equal((await page.request.put(api, { data: { ...snapshot, products: snapshot.products.map(product =>
+    product.id === firstProduct.id ? { ...product, stock: 5, minimum: 5 } :
+    product.id === secondProduct.id ? { ...product, stock: 2, minimum: 2 } : product
+  ) }})).status(), 200);
+  await page.reload();
   const stockFilter = page.getByRole("button",{name:/^Para reponer/});
   await stockFilter.click();
   await expect(stockFilter).toHaveAttribute("aria-pressed","true");
-  await expect(page.getByRole("heading",{name:"Toallitas"})).toBeVisible();
+  const filteredPlus = page.getByRole("button", {name:"Sumar una unidad: Pañales"});
+  const filteredQuantity = page.getByRole("button", {name:"Cambiar cantidad: Pañales"});
+  const nextPlus = page.getByRole("button", {name:"Sumar una unidad: Toallitas"});
+  await filteredPlus.scrollIntoViewIfNeeded();
+  await filteredPlus.focus();
+  const firstPosition = await filteredPlus.boundingBox();
+  const nextPosition = await nextPlus.boundingBox();
+  const tap = async () => {
+    const { x, y, width, height } = firstPosition;
+    if (process.env.BABY_DESKTOP) await page.mouse.click(x + width / 2, y + height / 2);
+    else await page.touchscreen.tap(x + width / 2, y + height / 2);
+  };
+  let releaseFiltered;
+  let filteredWrites = 0;
+  const filteredGate = new Promise(resolve => { releaseFiltered = resolve; });
+  const slowFiltered = async route => {
+    if (route.request().method() === "PUT" && ++filteredWrites === 1) await filteredGate;
+    await route.continue();
+  };
+  await page.route(api, slowFiltered);
+  try {
+    await tap();
+    await expect.poll(() => filteredWrites).toBe(1);
+    await expect(filteredQuantity).toHaveText("6", {timeout: 2000});
+    await expect(productRow.getByText("Repuesto", {exact:true})).toBeVisible();
+    assert.deepEqual(await filteredPlus.boundingBox(), firstPosition);
+    assert.deepEqual(await nextPlus.boundingBox(), nextPosition);
+    await tap();
+    await expect(filteredQuantity).toHaveText("7");
+    const stillSaving = await (await page.request.get(api)).json();
+    assert.equal(stillSaving.products.find(product => product.id === firstProduct.id).stock, 5);
+  } finally { releaseFiltered(); }
+  await expect.poll(async () => {
+    const { products } = await (await page.request.get(api)).json();
+    return [firstProduct.id, secondProduct.id].map(id => products.find(product => product.id === id).stock);
+  }).toEqual([7, 2]);
+  await page.unroute(api, slowFiltered);
+  assert.deepEqual(await nextPlus.boundingBox(), nextPosition);
+  const filteredMinus = page.getByRole("button", {name:"Restar una unidad: Pañales"});
+  await filteredMinus.press("Enter");
+  await filteredMinus.press("Enter");
+  await expect(filteredQuantity).toHaveText("5");
+  await filteredPlus.press("Enter");
+  await expect(filteredQuantity).toHaveText("6");
+  await expect(filteredPlus).toBeFocused();
+  await expect.poll(async () => (await (await page.request.get(api)).json()).products[0].stock).toBe(6);
+  await page.getByRole("button",{name:/^Todos/}).click();
+  await stockFilter.click();
+  await expect(filteredPlus).toHaveCount(0);
+  await expect(nextPlus).toBeVisible();
   await page.getByRole("button",{name:/^Todos/}).click();
   await fillCalculator();
   const chooser = calculator.getByRole("combobox", {name:"Comparar con"});
