@@ -254,11 +254,11 @@ export function BabyInventoryModule() {
         <p>{tab === "stock" ? activeProducts.length ? `${activeProducts.length} ${activeProducts.length === 1 ? "producto" : "productos"} · ${lowCount ? `${lowCount} para reponer` : "Nada que reponer"}` : "Lleva la cuenta de lo que hay en casa."
           : "Guarda y compara precios por unidad."}</p>
       </div>
-      {tab !== "stock" && <button className={`${primary} shrink-0`} disabled={loading || loadFailed || writesBlocked} data-return-focus="new-offer" onClick={newOffer}><Plus size={16} aria-hidden="true" />Nueva oferta</button>}
-      {tab === "stock" && activeProducts.length > 0 && <button className={`${primary} shrink-0`} disabled={writesBlocked} data-return-focus="new-product" aria-label="Añadir producto" onClick={() => open({ kind: "product" })}><Plus size={16} aria-hidden="true" /><span className="hidden min-[360px]:inline">Añadir producto</span><span className="min-[360px]:hidden">Añadir</span></button>}
+      {tab !== "stock" && <button className={`${primary} baby-quick-action shrink-0`} disabled={loading || loadFailed || writesBlocked} data-return-focus="new-offer" onClick={newOffer}><Plus size={16} aria-hidden="true" />Nueva oferta</button>}
+      {tab === "stock" && activeProducts.length > 0 && <button className={`${primary} baby-quick-action shrink-0`} disabled={writesBlocked} data-return-focus="new-product" aria-label="Añadir producto" onClick={() => open({ kind: "product" })}><Plus size={16} aria-hidden="true" /><span className="hidden min-[360px]:inline">Añadir producto</span><span className="min-[360px]:hidden">Añadir</span></button>}
     </header>
     {tab !== "stock" && <div className="flex items-center justify-between gap-1">
-      <div role="group" aria-label="Vistas de ofertas" className="baby-panel flex gap-0.5 p-0.5">
+      <div role="group" aria-label="Vistas de ofertas" className="baby-view-switch flex gap-0.5 p-0.5">
         <button type="button" className="baby-choice" aria-pressed={tab === "offers"} onClick={() => show("offers")}>Historial</button>
         <button type="button" className="baby-choice" aria-pressed={tab === "charts"} onClick={() => show("charts")}><BarChart3 size={15} aria-hidden="true" />Gráficas</button>
       </div>
@@ -563,7 +563,7 @@ function OfferForm({ item, amounts, productId, products, shops, saving, error, o
       <EditorError error={error} />
       <div className="grid gap-2">
         <Field title="Fecha">
-          <span className="flex min-h-11 w-full min-w-0 items-center rounded-xl border border-border bg-background px-2 focus-within:ring-2 focus-within:ring-ring">
+          <span className="baby-date-field flex min-h-11 w-full min-w-0 items-center rounded-xl border border-border bg-background px-2 focus-within:ring-2 focus-within:ring-ring">
             <input className="block h-11 w-0 min-w-0 max-w-full flex-1 appearance-none rounded-md border-0 bg-transparent p-0 text-left text-base text-foreground outline-none [&::-webkit-date-and-time-value]:text-left"
               name="date" type="date" required={!item?.historical} defaultValue={item ? item.date : today()} />
           </span>
@@ -622,8 +622,8 @@ function OfferHistory({ offers, products, onOpen }: { offers: Offer[]; products:
     else dates.set(offer.date, [offer]);
   }
 
-  return <div className="baby-offer-ledger" role="group" aria-label="Historial de ofertas">
-    <div className="baby-offer-labels" aria-hidden="true"><span>Producto</span><span>€/ud.</span></div>
+  return <div className="baby-offer-feed" role="group" aria-label="Historial de ofertas">
+    <div className="baby-offer-caption" aria-hidden="true"><span>Ofertas guardadas</span><span className="tabular-nums">{offers.length}</span></div>
     {[...dates].map(([date, group]) => <section key={date} className="baby-offer-day">
       <h2 className="baby-offer-day-heading">
         {date ? <time dateTime={date}>{dateLabel(date)}</time> : "Sin fecha"}
@@ -646,10 +646,12 @@ function OfferRow({ offer, product, onOpen }: { offer: Offer; product: Product; 
           <span className="min-w-0 wrap-anywhere">{name}</span>
           {offer.bought && <Check size={14} className="shrink-0 text-emerald-700 dark:text-emerald-300" aria-hidden="true" />}
         </span>
-        <span className="baby-offer-meta">{offer.shop}</span>
+        <span className="baby-offer-meta">
+          <span className="baby-offer-price"><strong>{euros(unitCost(offer), 4)}</strong><span>/ud.</span></span>
+          <span className="baby-offer-shop">{offer.shop}</span>
+        </span>
       </span>
-      <strong className="baby-offer-price">{euros(unitCost(offer), 4)}</strong>
-      <ChevronRight size={12} aria-hidden="true" className="baby-offer-arrow" />
+      <span className="baby-offer-arrow" aria-hidden="true"><ChevronRight size={15} /></span>
     </button>
   </article>;
 }

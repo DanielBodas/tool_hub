@@ -192,10 +192,13 @@ try {
   await expect(rowB).toHaveAttribute("aria-haspopup", "dialog");
   assert.ok((await rowB.boundingBox()).height <= 58);
   const offerList = page.getByRole("group",{name:"Historial de ofertas"});
-  await expect(offerList).toContainText("€/ud.");
-  const priceA = await rowA.locator("strong").boundingBox();
-  const priceB = await rowB.locator("strong").boundingBox();
-  assert.ok(Math.abs((priceA.x + priceA.width) - (priceB.x + priceB.width)) < 1, "prices share the same right edge");
+  await expect(offerList.getByText("Ofertas guardadas", {exact:true})).toBeVisible();
+  for (const row of [rowA, rowB]) {
+    const title = await row.getByText("Pañales", {exact:true}).boundingBox();
+    const price = await row.locator(".baby-offer-price").boundingBox();
+    await expect(row.locator(".baby-offer-price")).toContainText("/ud.");
+    assert.ok(price.y > title.y && Math.abs(price.x - title.x) < 1, "unit price lives under the name, not in a table column");
+  }
   await expect(page.getByRole("button", {name:"Registrar compra"})).toHaveCount(0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-offers.png",fullPage:true});
@@ -417,17 +420,12 @@ try {
   await deepRow.scrollIntoViewIfNeeded();
   const beforeScroll = await page.evaluate(() => scrollY);
   assert.ok(beforeScroll > 0);
-  const labels = page.locator(".baby-offer-labels");
-  await expect(labels).toContainText("Producto");
-  await expect(labels).toContainText("€/ud.");
+  const labels = page.locator(".baby-offer-caption");
+  await expect(labels).toContainText("Ofertas guardadas");
   const heading = await labels.boundingBox();
   const appHeader = await page.getByTestId("app-header").boundingBox();
   assert.ok(Math.abs(heading.y - (appHeader.y + appHeader.height)) <= 1, "offer labels stay beneath the app bar when scrolling");
   assert.ok(heading.height <= 27, "offer labels take less than one data row");
-  const price = await deepRow.locator(".baby-offer-price").boundingBox();
-  const priceLabel = await labels.getByText("€/ud.", {exact:true}).boundingBox();
-  assert.ok(Math.abs(price.x + price.width - priceLabel.x - priceLabel.width) <= 1, "unit label aligns with the price column");
-
   if (!process.env.BABY_DESKTOP) {
     const dock = await page.getByRole("navigation",{name:"Compras de bebé"}).boundingBox();
     assert.ok(dock.y >= 0 && dock.y + dock.height <= 680, "navigation stays within the mobile viewport");
