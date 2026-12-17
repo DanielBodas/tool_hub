@@ -1,20 +1,15 @@
-/* Only this tool opts into these surfaces and accent colors. */
+/* Inherit ToolHub's neutral surfaces and blue brand. Keep state colors local. */
 .baby-workspace {
-  --primary: #176957;
-  --primary-foreground: #fff;
-  --ring: #88bbab;
-  --background: #f7f9f7;
-  --card: #fff;
-  --foreground: #182b25;
-  --muted: #edf2ef;
-  --muted-foreground: #53665e;
-  --border: #dce5df;
-  --baby-accent: #dff3ea;
+  --ring: #88aaf4;
+  --muted-foreground: #526078;
+  --border: #dce3ed;
+  --baby-accent: #eaf1ff;
+  --baby-active-ink: #1d4ed8;
   --baby-warning: #fff3da;
   --baby-warning-ink: #81500a;
   --baby-empty: #faeae7;
   --baby-empty-ink: #a2352f;
-  --baby-shadow: 0 2px 6px #182b2508;
+  --baby-shadow: 0 2px 6px #0f172a0a;
   color: var(--foreground);
   letter-spacing: normal;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
@@ -23,16 +18,14 @@
 }
 @media (prefers-color-scheme: dark) {
   .baby-workspace {
-    --primary: #8cdbc1;
-    --primary-foreground: #102a22;
-    --ring: #519583;
-    --background: #15241f;
-    --card: #182a24;
-    --foreground: #eef7f1;
-    --muted: #21382f;
-    --muted-foreground: #aec4b8;
-    --border: #324b40;
-    --baby-accent: #24463b;
+    --primary: #77a6ff;
+    --primary-foreground: #0b1428;
+    --ring: #6a94e5;
+    --background: #0e1626;
+    --muted-foreground: #b4bfd2;
+    --border: #344156;
+    --baby-accent: #223457;
+    --baby-active-ink: #b8d5ff;
     --baby-warning: #3b2f19;
     --baby-warning-ink: #ffd594;
     --baby-empty: #412925;
@@ -55,7 +48,7 @@
   background: var(--card);
   border: 1px solid var(--border);
   border-radius: 1.2rem;
-  box-shadow: 0 9px 28px #14271e2a;
+  box-shadow: 0 9px 28px #0f172a28;
 }
 .baby-dock button {
   min-height: 3rem;
@@ -71,7 +64,7 @@
   font-weight: 720;
   line-height: 1.15;
 }
-.baby-dock button[aria-pressed=true] { background: var(--baby-accent); color: var(--primary); }
+.baby-dock button[aria-pressed=true] { background: var(--baby-accent); color: var(--baby-active-ink); }
 .baby-dock .baby-dock-calc { background: var(--primary); color: var(--primary-foreground); }
 .baby-heading { padding-block: 1rem .5rem; display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
 .baby-heading h1 { font-size: clamp(1.47rem, 5.3vw, 2rem); font-weight: 760; letter-spacing: -.045em; line-height: 1.06; }
@@ -88,7 +81,7 @@
   font-weight: 675;
   color: var(--muted-foreground);
 }
-.baby-choice[aria-pressed=true] { background: var(--baby-accent); color: var(--primary); }
+.baby-choice[aria-pressed=true] { background: var(--baby-accent); color: var(--baby-active-ink); }
 .baby-choice:hover:not([aria-pressed=true]) { background: var(--muted); }
 .baby-tally { font-size: .72rem; color: inherit; opacity: .9; font-variant-numeric: tabular-nums; }
 .baby-stock-row { padding: .55rem .65rem .6rem; }
@@ -111,13 +104,13 @@
 .baby-offer-row { padding: .425rem .7rem; display: grid; min-height: 3.25rem; gap: .12rem; width: 100%; text-align: left; }
 .baby-offer-row:hover { background: var(--background); }
 .baby-offer-row .baby-product-title { font-size: .9rem; }
-.baby-offer-price { font-variant-numeric: tabular-nums; color: var(--primary); white-space: nowrap; border-radius: .35rem; padding-inline: .28rem; background: var(--baby-accent); }
+.baby-offer-price { font-variant-numeric: tabular-nums; color: var(--foreground); white-space: nowrap; border-radius: .35rem; padding-inline: .28rem; background: var(--muted); }
 .baby-dialog { box-shadow: 0 24px 70px #0005; }
 .baby-dialog header { background: var(--card); }
 .baby-dialog footer { background: var(--background); }
 .baby-dialog-label { border-radius: .9rem; padding: .6rem; background: var(--background); }
 .baby-price-output { background: var(--baby-accent); border-radius: .9rem; text-align: center; padding: .45rem .5rem; }
-.baby-price-output strong { color: var(--primary); font-size: clamp(1.6rem, 6vw, 2.05rem); font-weight: 770; letter-spacing: -.055em; font-variant-numeric: tabular-nums; }
+.baby-price-output strong { color: var(--baby-active-ink); font-size: clamp(1.6rem, 6vw, 2.05rem); font-weight: 770; letter-spacing: -.055em; font-variant-numeric: tabular-nums; }
 .baby-toast { bottom: calc(4.65rem + env(safe-area-inset-bottom, 0px)); }
 @media (min-width: 640px) {
   .baby-workspace { padding-bottom: 2rem; }
