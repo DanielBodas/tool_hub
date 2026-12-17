@@ -365,7 +365,7 @@ export function BabyInventoryModule() {
           <button type="button" className="baby-choice" aria-pressed={lowOnly} onClick={() => setLowOnly(true)}>Para reponer <span className="baby-tally">{lowCount}</span></button>
         </div>
         {stockRows.length === 0 ? <p className="baby-panel p-4 text-sm text-muted-foreground"><Check size={16} className="mr-1 inline text-primary" aria-hidden="true" />No tienes productos por reponer.</p> :
-          <div className="baby-panel">
+          <div className="baby-stock-list" role="group" aria-label="Productos en inventario">
             {stockRows.map(product => <StockRow key={product.id} product={product} blocked={saving || stockRecovering || stockOutOfSync} editBlocked={writesBlocked}
               quantityRef={node => { if (node) stockButtons.current.set(product.id, node); else stockButtons.current.delete(product.id); }}
               onAdjust={value => changeStock(product.id, value, true)}
@@ -383,7 +383,8 @@ export function BabyInventoryModule() {
           {offeredProducts.map(product => <option key={product.id} value={product.id}>{productName(product)}</option>)}
         </select>
       </label>}
-      {visibleOffers.length > 0 && <div className="baby-panel divide-y divide-border" aria-label="Historial de ofertas">
+      {visibleOffers.length > 0 && <div className="baby-panel baby-offer-ledger" role="group" aria-label="Historial de ofertas">
+        <div className="baby-offer-labels" aria-hidden="true"><span>Producto y tienda</span><span>Por unidad</span></div>
         {visibleOffers.map(offer => <OfferRow key={offer.id} offer={offer} product={productById.get(offer.productId)!} onOpen={() => setDetailOffer(offer.id)} />)}
       </div>}
     </>}
@@ -398,27 +399,26 @@ function StockRow({ product, blocked, editBlocked, quantityRef, onAdjust, onQuan
   const status = stockStatus(product);
   const AlertIcon = product.minimum ? Bell : BellPlus;
   const alertLabel = product.minimum ? "Modificar aviso de stock" : "Añadir aviso de stock";
-  return <article className="baby-stock-row">
-    <h3 aria-label={name}>
-      <button type="button" className="baby-product-title baby-stock-title rounded-md hover:underline"
-        disabled={editBlocked} data-return-focus={`stock-edit-${product.id}`} aria-haspopup="dialog" aria-label={`Editar producto: ${name}`} onClick={onEdit}>
-        <ProductIcon product={product} /><span className="min-w-0">{name}</span>
-      </button>
-    </h3>
-    <div className="baby-stock-meta">
-      {status ? <span className="baby-stock-badge" data-tone={product.stock ? "low" : "empty"}><CircleAlert size={13} className="shrink-0" aria-hidden="true" />{status}</span>
-        : <span className="pl-1 text-xs text-muted-foreground">En casa</span>}
-      <div className="flex shrink-0 items-center gap-1">
-        <button type="button" className="baby-bell grid size-11 shrink-0 place-items-center rounded-xl hover:bg-muted disabled:opacity-40"
-          data-enabled={!!product.minimum} disabled={editBlocked} data-return-focus={`stock-alert-${product.id}`} aria-haspopup="dialog" title={alertLabel} aria-label={`${alertLabel}: ${name}`} onClick={onAlert}>
-          <AlertIcon size={17} aria-hidden="true" />
+  return <article className="baby-panel baby-stock-row">
+    <div className="baby-stock-head">
+      <h3 className="min-w-0" aria-label={name}>
+        <button type="button" className="baby-product-title baby-stock-title rounded-md hover:underline"
+          disabled={editBlocked} data-return-focus={`stock-edit-${product.id}`} aria-haspopup="dialog" aria-label={`Editar producto: ${name}`} onClick={onEdit}>
+          <ProductIcon product={product} /><span className="min-w-0">{name}</span>
         </button>
-        <div className="baby-stepper" role="group" aria-label={`Unidades en casa: ${name}`}>
-          <button type="button" disabled={blocked || !product.stock} onClick={() => onAdjust(-1)} aria-label={`Restar una unidad: ${name}`}><Minus size={16} aria-hidden="true" /></button>
-          <button type="button" disabled={blocked} ref={quantityRef} onClick={onQuantity} aria-haspopup="dialog" aria-label={`Cambiar cantidad: ${name}`}><span className={product.stock >= 100000 ? "text-xs" : ""}>{product.stock}</span></button>
-          <button type="button" disabled={blocked || product.stock >= 1000000} onClick={() => onAdjust(1)} aria-label={`Sumar una unidad: ${name}`}><Plus size={16} aria-hidden="true" /></button>
-        </div>
+      </h3>
+      <button type="button" className="baby-bell grid size-11 shrink-0 place-items-center rounded-xl hover:bg-muted disabled:opacity-40"
+        data-enabled={!!product.minimum} disabled={editBlocked} data-return-focus={`stock-alert-${product.id}`} aria-haspopup="dialog" title={alertLabel} aria-label={`${alertLabel}: ${name}`} onClick={onAlert}>
+        <AlertIcon size={17} aria-hidden="true" />
+      </button>
+    </div>
+    <div className="baby-stock-meta">
+      <div className="baby-stepper" role="group" aria-label={`Unidades en casa: ${name}`}>
+        <button type="button" disabled={blocked || !product.stock} onClick={() => onAdjust(-1)} aria-label={`Restar una unidad: ${name}`}><Minus size={16} aria-hidden="true" /></button>
+        <button type="button" disabled={blocked} ref={quantityRef} onClick={onQuantity} aria-haspopup="dialog" aria-label={`Cambiar cantidad: ${name}`}><span className={product.stock >= 100000 ? "text-xs" : ""}>{product.stock}</span></button>
+        <button type="button" disabled={blocked || product.stock >= 1000000} onClick={() => onAdjust(1)} aria-label={`Sumar una unidad: ${name}`}><Plus size={16} aria-hidden="true" /></button>
       </div>
+      {status && <span className="baby-stock-badge" data-tone={product.stock ? "low" : "empty"}><CircleAlert size={13} className="shrink-0" aria-hidden="true" />{status}</span>}
     </div>
   </article>;
 }
@@ -614,23 +614,17 @@ function OfferRow({ offer, product, onOpen }: { offer: Offer; product: Product; 
   const name = productName(product);
   return <article>
     <button type="button" id={`baby-offer-${offer.id}`} data-return-focus={`offer-${offer.id}`}
-      className="baby-offer-row rounded-lg"
+      className="baby-offer-row"
       aria-haspopup="dialog" aria-label={`Ver oferta: ${offer.shop}, ${name}, ${euros(unitCost(offer), 4)} por unidad${offer.bought ? ", compra registrada" : ""}`} onClick={onOpen}>
-      <span className="flex items-start justify-between gap-2">
-        <span className="baby-product-title">{name}</span>
-        <span className="flex shrink-0 items-center gap-1">
-          {offer.bought && <Check size={14} className="text-emerald-700 dark:text-emerald-300" aria-hidden="true" />}
-          <ChevronRight size={16} aria-hidden="true" className="text-muted-foreground" />
-        </span>
+      <span className="baby-offer-title">
+        <span className="min-w-0 wrap-anywhere">{name}</span>
+        {offer.bought && <Check size={14} className="shrink-0 text-emerald-700 dark:text-emerald-300" aria-hidden="true" />}
       </span>
-      <span className="mt-0.5 flex items-baseline justify-between gap-2">
-        <span className="min-w-0 text-xs leading-snug text-muted-foreground wrap-anywhere">
-          {offer.shop}{' · '}<time dateTime={offer.date || undefined} className="whitespace-nowrap tabular-nums">{dateLabel(offer.date)}</time>
-        </span>
-        <span className="baby-offer-price shrink-0 text-right leading-none">
-          <strong className="text-sm font-bold tabular-nums">{euros(unitCost(offer), 4)}</strong><span className="ml-1 text-[10px]">/ud.</span>
-        </span>
+      <span className="baby-offer-meta">
+        {offer.shop}{' · '}<time dateTime={offer.date || undefined} className="whitespace-nowrap tabular-nums">{dateLabel(offer.date)}</time>
       </span>
+      <strong className="baby-offer-price">{euros(unitCost(offer), 4)}</strong>
+      <ChevronRight size={14} aria-hidden="true" className="baby-offer-arrow" />
     </button>
   </article>;
 }

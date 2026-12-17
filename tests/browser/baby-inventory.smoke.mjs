@@ -70,6 +70,7 @@ try {
   const quantityButton = page.getByRole("button", {name:/Cambiar cantidad/});
   const exact = page.getByRole("dialog", {name:"Cambiar cantidad"});
   const productRow = page.locator("article").filter({hasText:"Pañales"});
+  await expect(page.getByRole("group",{name:"Productos en inventario"}).getByRole("heading",{name:"Pañales"})).toBeVisible();
   const quantityHeight = (await productRow.boundingBox()).height;
   await quantityButton.click();
   await expect(exact).toBeVisible();
@@ -189,6 +190,11 @@ try {
   const listRect = async () => page.getByLabel("Historial de ofertas").boundingBox();
   await expect(rowB).toHaveAttribute("aria-haspopup", "dialog");
   assert.ok((await rowB.boundingBox()).height <= 58);
+  const offerList = page.getByRole("group",{name:"Historial de ofertas"});
+  await expect(offerList).toContainText("Por unidad");
+  const priceA = await rowA.locator("strong").boundingBox();
+  const priceB = await rowB.locator("strong").boundingBox();
+  assert.ok(Math.abs((priceA.x + priceA.width) - (priceB.x + priceB.width)) < 1, "prices share the same right edge");
   await expect(page.getByRole("button", {name:"Registrar compra"})).toHaveCount(0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-offers.png",fullPage:true});
