@@ -191,7 +191,7 @@ try {
   await expect(rowB).toHaveAttribute("aria-haspopup", "dialog");
   assert.ok((await rowB.boundingBox()).height <= 58);
   const offerList = page.getByRole("group",{name:"Historial de ofertas"});
-  await expect(offerList).toContainText("Por unidad");
+  await expect(offerList).toContainText("€/ud.");
   const priceA = await rowA.locator("strong").boundingBox();
   const priceB = await rowB.locator("strong").boundingBox();
   assert.ok(Math.abs((priceA.x + priceA.width) - (priceB.x + priceB.width)) < 1, "prices share the same right edge");
@@ -406,6 +406,17 @@ try {
   await deepRow.scrollIntoViewIfNeeded();
   const beforeScroll = await page.evaluate(() => scrollY);
   assert.ok(beforeScroll > 0);
+  const labels = page.locator(".baby-offer-labels");
+  await expect(labels).toContainText("Producto");
+  await expect(labels).toContainText("€/ud.");
+  const heading = await labels.boundingBox();
+  const appHeader = await page.getByTestId("app-header").boundingBox();
+  assert.ok(Math.abs(heading.y - (appHeader.y + appHeader.height)) <= 1, "offer labels stay beneath the app bar when scrolling");
+  assert.ok(heading.height <= 27, "offer labels take less than one data row");
+  const price = await deepRow.locator(".baby-offer-price").boundingBox();
+  const priceLabel = await labels.getByText("€/ud.", {exact:true}).boundingBox();
+  assert.ok(Math.abs(price.x + price.width - priceLabel.x - priceLabel.width) <= 1, "unit label aligns with the price column");
+
   if (!process.env.BABY_DESKTOP) {
     const dock = await page.getByRole("navigation",{name:"Compras de bebé"}).boundingBox();
     assert.ok(dock.y >= 0 && dock.y + dock.height <= 680, "navigation stays within the mobile viewport");

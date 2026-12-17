@@ -46,10 +46,10 @@ export function BabyDialog({ title, icon, subtitle, closeLabel, onClose, childre
     className="baby-dialog fixed inset-x-0 bottom-auto m-0 mx-auto w-[calc(100%-24px)] max-w-md -translate-y-1/2 overflow-hidden rounded-2xl border border-border bg-card p-0 text-foreground shadow-2xl backdrop:bg-black/50"
     style={{ top: "var(--baby-dialog-center, 50%)", maxHeight: available }}>
     <div className="flex min-h-0 flex-col" style={{ maxHeight: available, height: fixed ? `min(28rem, ${available})` : undefined }}>
-      <header className="flex flex-none items-center gap-2.5 border-b border-border px-3 py-2 sm:px-4">
+      <header className="flex flex-none items-center gap-2 border-b border-border px-3 py-1 sm:px-4">
         {icon}
         <div className="min-w-0 flex-1">
-          <h2 id={id} ref={heading} tabIndex={-1} className="wrap-anywhere text-lg font-bold leading-tight tracking-tight outline-none">{title}</h2>
+          <h2 id={id} ref={heading} tabIndex={-1} className="wrap-anywhere text-base font-semibold leading-tight tracking-tight outline-none">{title}</h2>
           {subtitle && <p className="mt-0.5 wrap-anywhere text-xs text-muted-foreground">{subtitle}</p>}
         </div>
         <button type="button" className="grid size-11 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted" onClick={onClose} disabled={closeDisabled} aria-label={closeLabel}><X size={19} aria-hidden="true" /></button>

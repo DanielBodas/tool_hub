@@ -390,7 +390,7 @@ export function BabyInventoryModule() {
         </select>
       </label>}
       {visibleOffers.length > 0 && <div className="baby-panel baby-offer-ledger" role="group" aria-label="Historial de ofertas">
-        <div className="baby-offer-labels" aria-hidden="true"><span>Producto y tienda</span><span>Por unidad</span></div>
+        <div className="baby-offer-labels" aria-hidden="true"><span>Producto</span><span>€/ud.</span></div>
         {visibleOffers.map(offer => <OfferRow key={offer.id} offer={offer} product={productById.get(offer.productId)!} onOpen={() => setDetailOffer(offer.id)} />)}
       </div>}
     </>}
@@ -623,15 +623,17 @@ function OfferRow({ offer, product, onOpen }: { offer: Offer; product: Product; 
     <button type="button" id={`baby-offer-${offer.id}`} data-return-focus={`offer-${offer.id}`}
       className="baby-offer-row"
       aria-haspopup="dialog" aria-label={`Ver oferta: ${offer.shop}, ${name}, ${euros(unitCost(offer), 4)} por unidad${offer.bought ? ", compra registrada" : ""}`} onClick={onOpen}>
-      <span className="baby-offer-title">
-        <span className="min-w-0 wrap-anywhere">{name}</span>
-        {offer.bought && <Check size={14} className="shrink-0 text-emerald-700 dark:text-emerald-300" aria-hidden="true" />}
-      </span>
-      <span className="baby-offer-meta">
-        {offer.shop}{' · '}<time dateTime={offer.date || undefined} className="whitespace-nowrap tabular-nums">{dateLabel(offer.date)}</time>
+      <span className="baby-offer-info">
+        <span className="baby-offer-title">
+          <span className="min-w-0 wrap-anywhere">{name}</span>
+          {offer.bought && <Check size={14} className="shrink-0 text-emerald-700 dark:text-emerald-300" aria-hidden="true" />}
+        </span>
+        <span className="baby-offer-meta">
+          {offer.shop}{' · '}<time dateTime={offer.date || undefined} className="whitespace-nowrap tabular-nums">{dateLabel(offer.date)}</time>
+        </span>
       </span>
       <strong className="baby-offer-price">{euros(unitCost(offer), 4)}</strong>
-      <ChevronRight size={14} aria-hidden="true" className="baby-offer-arrow" />
+      <ChevronRight size={12} aria-hidden="true" className="baby-offer-arrow" />
     </button>
   </article>;
 }

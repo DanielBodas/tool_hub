@@ -36,7 +36,7 @@ export function OfferCharts({ offers, products, initialProductId }: { offers: Of
       </select>
     </label>
     <section className="baby-panel space-y-3 p-3" aria-labelledby={id}>
-    <h2 id={id} className="flex items-center gap-1.5 text-sm font-bold"><Activity size={16} className="text-primary" aria-hidden="true" />Evolución del precio por unidad</h2>
+    <h2 id={id} className="baby-section-caption"><Activity size={14} aria-hidden="true" />Evolución del precio por unidad</h2>
     <dl className="grid grid-cols-2 divide-x divide-border rounded-xl bg-muted/50 py-1.5 text-center">
       <div><dt className="text-xs text-muted-foreground">Último por fecha</dt><dd className="font-black tabular-nums text-primary">{latest ? euros(latest.cents, 4) : "—"}</dd></div>
       <div><dt className="flex items-center justify-center gap-1 text-xs text-muted-foreground"><Trophy size={14} className="text-primary" aria-hidden="true" />Mejor guardado</dt><dd className="font-black tabular-nums">{euros(best, 4)}</dd></div>
@@ -69,7 +69,7 @@ function ShopChart({ shops }: { shops: ReturnType<typeof pricesByShop> }) {
   if (!shops.length) return null;
   const max = shops.at(-1)!.best;
   return <section aria-labelledby={id} className="baby-panel space-y-3 p-3">
-    <h2 id={id} className="flex items-center gap-1.5 text-sm font-bold"><Store size={16} className="text-primary" aria-hidden="true" />Mejor precio por tienda</h2>
+    <h2 id={id} className="baby-section-caption"><Store size={14} aria-hidden="true" />Mejor precio por tienda</h2>
     <p className="text-xs text-muted-foreground">Precios registrados por ti, no precios actuales.</p>
     <ul className="space-y-2.5">
       {shops.slice(0, 5).map((shop, index) => <li key={shop.shop} className="space-y-0.5">

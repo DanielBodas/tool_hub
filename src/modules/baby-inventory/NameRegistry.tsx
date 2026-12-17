@@ -38,7 +38,7 @@ export function NameRegistry({ kind, initial, names = [], saving, error, onSave,
       {error && <p role="alert" className="text-sm font-medium text-destructive">{error}</p>}
     </form>
     {initial === undefined && names.length > 0 && <div className="mt-3 space-y-1">
-      <h3 className="text-xs font-bold text-muted-foreground">{group} disponibles <span className="tabular-nums">· {names.length}</span></h3>
+      <h3 className="baby-section-caption">{group} disponibles <span className="tabular-nums">· {names.length}</span></h3>
       <ul aria-label={`${group} disponibles`} className="max-h-32 divide-y divide-border overflow-y-auto overscroll-contain rounded-xl border border-border">
         {names.map((name, index) => <li key={`${name}-${index}`} className="flex min-h-9 items-center gap-2 px-2.5 py-0.5 text-sm font-medium"><Icon size={14} className="shrink-0 text-muted-foreground" aria-hidden="true" /><span className="min-w-0 wrap-anywhere">{name}</span></li>)}
       </ul>
