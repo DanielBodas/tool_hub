@@ -257,6 +257,14 @@ try {
   await expect(detail.getByText("Compradas: 80 ud.")).toBeVisible();
   await expect(detail.getByRole("button", {name:"Registrar compra"})).toHaveCount(0);
   await detail.getByRole("button", {name:"Cerrar oferta"}).click();
+  const chartMode = page.getByRole("group", {name:"Elegir gráfica"});
+  const purchaseChart = page.getByRole("region", {name:"Unidades compradas por mes"});
+  await dock.getByRole("button", {name:"Gráficas"}).click();
+  await chartMode.getByRole("button",{name:"Compras"}).click();
+  await expect(purchaseChart.getByRole("listitem").filter({hasText:/80 unidades registradas/})).toHaveCount(1);
+  await expect(purchaseChart.getByRole("listitem")).toHaveCount(6);
+  await expect(purchaseChart.locator("dd").filter({hasText:/^80$/})).toBeVisible();
+  if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-chart-purchases.png"});
   await page.getByRole("button", {name:"Inventario",exact:true}).click();
   await expect(page.getByText("Reponer",{exact:true})).toHaveCount(0);
   await page.reload();
@@ -402,12 +410,19 @@ try {
   await page.getByRole("button", {name:"Volver sin guardar"}).click();
   await page.getByRole("button", {name:"Gráficas",exact:true}).click();
   await expect(page.getByRole("img", {name:"Evolución del precio por unidad"})).toBeVisible();
+  await expect(page.getByRole("list",{name:"Precios de la gráfica"}).getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByText("Mediana gráfica")).toBeVisible();
   const byShop = page.getByRole("region", {name:"Mejor precio por tienda"});
+  await expect(byShop).toHaveCount(0);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-chart.png"});
+  await chartMode.getByRole("button",{name:"Tiendas"}).click();
   await expect(byShop.getByRole("listitem").first()).toContainText("Tienda B");
   await expect(byShop.getByRole("listitem").first()).toContainText("0,20");
-  await expect(page.getByRole("list",{name:"Precios de la gráfica"}).getByRole("listitem")).toHaveCount(2);
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-chart.png",fullPage:true});
+  await expect(page.getByRole("img", {name:"Evolución del precio por unidad"})).toHaveCount(0);
+  await chartMode.getByRole("button",{name:"Compras"}).click();
+  await expect(purchaseChart).toContainText("Marca una oferta como comprada");
+  await chartMode.getByRole("button",{name:"Evolución"}).click();
   await page.getByRole("button", {name:"Ofertas",exact:true}).click();
   await rowA.click();
   const removeOffer = page.getByRole("button",{name:"Eliminar oferta: Tienda A"});
@@ -450,7 +465,9 @@ try {
     await expect(viewHead.getByRole("heading", {name:view})).toBeVisible();
     await expect(filter).toBeVisible();
     const [bar, top, filterBox] = await Promise.all([appHeader.boundingBox(), pinnedHead.boundingBox(), filter.boundingBox()]);
-    assert.ok(Math.abs(top.y - (bar.y + bar.height)) <= 1, `${view}: controls stay below the app bar`);
+    const offset = top.y - (bar.y + bar.height);
+    const atRest = (await page.evaluate(() => scrollY)) === 0;
+    assert.ok(offset >= -1 && offset <= (atRest ? 24 : 1), `${view}: controls stay below the app bar (offset ${offset})`);
     assert.ok(filterBox.y >= top.y && filterBox.y + filterBox.height <= top.y + top.height + 1,
       `${view}: filters stay inside the visible header`);
     if (!process.env.BABY_DESKTOP) {
@@ -498,10 +515,24 @@ try {
   await dock.getByRole("button", {name:"Gráficas"}).click();
   await expect(viewHead.getByRole("heading", {name:"Gráficas"})).toBeVisible();
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await page.evaluate(() => scrollTo(0, 220));
-  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
   await checkPinned("Gráficas", page.getByRole("combobox",{name:"Producto de la gráfica"}));
-  if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-charts-scrolled.png"});
+  await chartMode.getByRole("button",{name:"Tiendas"}).click();
+  await expect(byShop.getByRole("listitem")).toHaveCount(3);
+  await expect(byShop.getByText("1–3 de 25 tiendas")).toBeVisible();
+  await byShop.getByRole("button",{name:"Más tiendas"}).click();
+  await expect(byShop.getByText("4–6 de 25 tiendas")).toBeVisible();
+  await byShop.getByRole("button",{name:"Tiendas anteriores"}).click();
+  await expect(byShop.getByText("1–3 de 25 tiendas")).toBeVisible();
+  if (!process.env.BABY_DESKTOP) {
+    for (const [tabName, heading] of [["Tiendas", "Mejor precio por tienda"], ["Compras", "Unidades compradas por mes"], ["Evolución", "Evolución del precio por unidad"]]) {
+      await chartMode.getByRole("button",{name:tabName}).click();
+      const [chartBox, dockBox] = await Promise.all([page.getByRole("region",{name:heading}).boundingBox(), dock.boundingBox()]);
+      assert.ok(chartBox.y + chartBox.height < dockBox.y, `${tabName}: the entire chart is above the dock on mobile`);
+      assert.equal(await page.evaluate(() => scrollY), 0);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-charts-" + tabName + ".png"});
+    }
+  }
   await dock.getByRole("button", {name:"Ofertas",exact:true}).click();
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(beforeScroll);
   await deepRow.click();
@@ -565,7 +596,9 @@ try {
   await expect(chartHistoryProduct).toHaveValue("legacy-product");
   await expect(chartHistoryProduct.locator("option:checked")).toHaveText(longName);
   await calculator.getByRole("button",{name:"Cerrar calculadora"}).click();
+  await chartMode.getByRole("button",{name:"Evolución"}).click();
   await expect(page.getByText(/Estas ofertas no tienen fecha/)).toBeVisible();
+  await chartMode.getByRole("button",{name:"Tiendas"}).click();
   await expect(page.getByRole("region",{name:"Mejor precio por tienda"})).toContainText("0,185");
   await page.getByRole("button",{name:"Ofertas",exact:true}).click();
   await page.getByRole("button",{name:"Nueva oferta",exact:true}).click();

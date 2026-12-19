@@ -1,81 +1,149 @@
 "use client";
 
-import { useId } from "react";
-import { Trophy } from "lucide-react";
-import { BabyMetricPair, BabySectionHeading } from "./BabyControls";
+import { useId, useState } from "react";
+import { ChevronLeft, ChevronRight, LineChart, ShoppingBag, Store } from "lucide-react";
+import { BabySectionHeading, BabySegments } from "./BabyControls";
 import { InventoryEmpty } from "./InventoryVisuals";
-import { dateLabel, euros, priceHistory, pricesByShop, type Offer } from "./model";
+import { dateLabel, euros, historyMedian, priceHistory, pricesByShop, purchaseHistory, type Offer } from "./model";
 
-export function OfferCharts({ offers, productId }: { offers: Offer[]; productId: string }) {
+const tabs = [
+  { id: "prices", title: "Evolución", icon: LineChart },
+  { id: "shops", title: "Tiendas", icon: Store },
+  { id: "purchases", title: "Compras", icon: ShoppingBag },
+] as const;
+export type ChartView = typeof tabs[number]["id"];
+const number = new Intl.NumberFormat("es-ES");
+const monthName = new Intl.DateTimeFormat("es-ES", { month: "short", timeZone: "UTC" });
+const fullMonth = new Intl.DateTimeFormat("es-ES", { month: "long", year: "numeric", timeZone: "UTC" });
+
+export function OfferCharts({ offers, productId, view, onChange }: {
+  offers: Offer[]; productId: string; view: ChartView; onChange: (view: ChartView) => void;
+}) {
+  if (!productId) return <><BabySectionHeading>Precios guardados</BabySectionHeading><InventoryEmpty mode="charts" /></>;
+  return <div className="baby-insights">
+    <BabySegments label="Elegir gráfica">
+      {tabs.map(({ id, title, icon: Icon }) => <button key={id} type="button" className="baby-choice"
+        aria-pressed={view === id} onClick={() => onChange(id)}><Icon size={16} aria-hidden="true" />{title}</button>)}
+    </BabySegments>
+    {view === "prices" ? <PriceTrend history={priceHistory(offers, productId)} />
+      : view === "shops" ? <ShopChart key={productId} shops={pricesByShop(offers, productId)} />
+      : <PurchaseChart data={purchaseHistory(offers, productId)} />}
+  </div>;
+}
+
+function ChartPanel({ title, note, children }: { title: string; note: string; children: React.ReactNode }) {
   const id = useId();
-  const { entries, count, best, undated } = priceHistory(offers, productId);
-  const latest = entries.at(-1);
-  const shops = pricesByShop(offers, productId);
-  if (!productId || best === null) return <><BabySectionHeading>Precios guardados</BabySectionHeading><InventoryEmpty mode="charts" /></>;
+  return <section aria-labelledby={id} className="baby-panel baby-insight-card">
+    <div><h2 id={id}>{title}</h2><p className="baby-insight-note">{note}</p></div>
+    {children}
+  </section>;
+}
 
-  const high = Math.max(...entries.map(p => p.cents));
-  const low = Math.min(...entries.map(p => p.cents));
-  const dateStart = Date.parse(entries[0]?.date ?? "");
-  const dateEnd = Date.parse(latest?.date ?? "");
-  const x = (entry: (typeof entries)[number], index: number) => dateEnd > dateStart
-    ? 56 + 248 * (Date.parse(entry.date) - dateStart) / (dateEnd - dateStart)
-    : entries.length > 1 ? 56 + 248 * index / (entries.length - 1) : 180;
+function ChartStat({ label, value, primary = false }: { label: string; value: string; primary?: boolean }) {
+  return <div><dt>{label}</dt><dd className={primary ? "text-primary" : ""}>{value}</dd></div>;
+}
+
+function PriceTrend({ history }: { history: ReturnType<typeof priceHistory> }) {
+  const { entries, count, best, undated } = history;
+  const latest = entries.at(-1);
+  const median = historyMedian(entries);
+  const dated = entries.length;
+  const high = dated ? Math.max(...entries.map(p => p.cents)) : 0;
+  const low = dated ? Math.min(...entries.map(p => p.cents)) : 0;
+  const start = Date.parse(entries[0]?.date ?? "");
+  const end = Date.parse(latest?.date ?? "");
+  const x = (entry: (typeof entries)[number], index: number) => end > start
+    ? 56 + 248 * (Date.parse(entry.date) - start) / (end - start)
+    : dated > 1 ? 56 + 248 * index / (dated - 1) : 180;
   const y = (price: number) => high > low ? 111 - 84 * (price - low) / (high - low) : 69;
   const points = entries.map((entry, index) => ({ ...entry, x: x(entry, index), y: y(entry.cents) }));
   const guides = high === low ? [high] : [high, low];
+  const note = !dated ? "El mínimo incluye precios sin fecha."
+    : `€ por unidad · ${count > dated ? `últimos ${dated} de ${count}` : `${dated} ${dated === 1 ? "precio" : "precios"}`}`;
 
-  return <div className="space-y-3">
-    <section className="baby-chart-section" aria-labelledby={id}>
-    <BabySectionHeading id={id}>Evolución del precio por unidad</BabySectionHeading>
-    <div className="baby-panel baby-chart-card space-y-3">
-    <BabyMetricPair>
-      <div className="baby-metric"><dt className="text-xs text-muted-foreground">Último por fecha</dt><dd className="font-black tabular-nums text-primary">{latest ? euros(latest.cents, 4) : "—"}</dd></div>
-      <div className="baby-metric"><dt className="flex items-center justify-center gap-1 text-xs text-muted-foreground"><Trophy size={14} className="text-primary" aria-hidden="true" />Mejor guardado</dt><dd className="font-black tabular-nums">{euros(best, 4)}</dd></div>
-    </BabyMetricPair>
-    {!latest ? <p className="text-center text-xs text-muted-foreground">Estas ofertas no tienen fecha. Sus precios sí cuentan por tienda.</p> : entries.length === 1 ? <p className="text-center text-xs text-muted-foreground">Solo hay un precio guardado para este producto.</p> : <>
-      <svg viewBox="0 0 320 145" role="img" aria-label="Evolución del precio por unidad" className="mx-auto block w-full max-w-[520px] overflow-hidden rounded-xl bg-background">
+  return <ChartPanel title="Evolución del precio por unidad" note={note}>
+    <dl className="baby-insight-stats">
+      <ChartStat label="Último por fecha" value={latest ? euros(latest.cents, 4) : "—"} primary />
+      <ChartStat label="Mediana gráfica" value={median !== null ? euros(median, 4) : "—"} />
+      <ChartStat label="Mínimo histórico" value={best !== null ? euros(best, 4) : "—"} />
+    </dl>
+    {!latest ? <p className="baby-insight-note">Estas ofertas no tienen fecha. Sus precios sí cuentan por tienda.</p>
+      : dated === 1 ? <p className="baby-insight-note">Solo hay un precio guardado con fecha para este producto.</p> : <>
+      <svg viewBox="0 0 320 145" role="img" aria-label="Evolución del precio por unidad" className="baby-trend">
         {guides.map(price => <g key={price}>
           <line x1="52" x2="312" y1={y(price)} y2={y(price)} stroke="currentColor" opacity=".17" />
           <text x="50" y={y(price) + 3} textAnchor="end" className="fill-muted-foreground text-[11px]">{euros(price, 4)}</text>
         </g>)}
         <polygon points={` ${points[0].x},117 ${points.map(p => `${p.x},${p.y}`).join(" ")} ${points.at(-1)!.x},117`} className="fill-primary/10" />
+        {median !== null && high > low && <line x1="52" x2="312" y1={y(median)} y2={y(median)} strokeDasharray="4 3" className="stroke-muted-foreground" opacity=".65" />}
         <polyline points={points.map(p => `${p.x},${p.y}`).join(" ")} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" className="text-primary" />
         {points.map((p, index) => <circle key={p.id} cx={p.x} cy={p.y} r={index === points.length - 1 ? 4 : 2.7} className="fill-primary">
           <title>{dateLabel(p.date)} · {p.shop}: {euros(p.cents, 4)} / ud.</title>
         </circle>)}
         <text x="56" y="138" className="fill-muted-foreground text-[11px]">{dateLabel(entries[0].date)}</text>
-        {dateEnd !== dateStart && <text x="304" y="138" textAnchor="end" className="fill-muted-foreground text-[11px]">{dateLabel(latest.date)}</text>}
+        {end !== start && <text x="304" y="138" textAnchor="end" className="fill-muted-foreground text-[11px]">{dateLabel(latest.date)}</text>}
       </svg>
       <ul className="sr-only" aria-label="Precios de la gráfica">{entries.map(p => <li key={p.id}>{dateLabel(p.date)}, {p.shop}, {euros(p.cents, 4)} por unidad</li>)}</ul>
-      {count > entries.length && <p className="text-center text-xs text-muted-foreground">Últimos {entries.length} de {count} precios guardados.</p>}
     </>}
-    {undated > 0 && latest && <p className="text-xs text-muted-foreground">{undated} {undated === 1 ? "oferta sin fecha, fuera" : "ofertas sin fecha, fuera"} de la evolución.</p>}
-    </div>
-    </section>
-    <ShopChart shops={shops} />
-  </div>;
+    {latest && (undated > 0 || (dated > 1 && high > low)) && <p className="baby-insight-note">
+      {dated > 1 && high > low && "Línea discontinua: mediana."} {undated > 0 && `${undated} sin fecha, fuera de la gráfica.`}
+    </p>}
+  </ChartPanel>;
 }
 
 function ShopChart({ shops }: { shops: ReturnType<typeof pricesByShop> }) {
-  const id = useId();
-  if (!shops.length) return null;
-  const max = shops.at(-1)!.best;
-  return <section aria-labelledby={id} className="baby-chart-section">
-    <BabySectionHeading id={id}>Mejor precio por tienda</BabySectionHeading>
-    <div className="baby-panel baby-chart-card space-y-3">
-    <p className="text-xs text-muted-foreground">Precios registrados por ti, no precios actuales.</p>
-    <ul className="space-y-2.5">
-      {shops.slice(0, 5).map((shop, index) => <li key={shop.shop} className="space-y-0.5">
-        <div className="flex items-baseline justify-between gap-2 text-sm"><span className="min-w-0 wrap-anywhere font-semibold" title={shop.shop}>{shop.shop}</span><strong className="shrink-0 tabular-nums">{euros(shop.best, 4)} / ud.</strong></div>
-        <div className="h-1.5 rounded-full bg-muted" aria-hidden="true"><div className={`h-full rounded-full ${index === 0 ? "bg-primary" : "bg-primary/45"}`}
-          style={{ width: `${max ? shop.best / max * 100 : 0}%` }} /></div>
-        <p className="flex justify-between gap-2 text-[11px] text-muted-foreground">
-          <time dateTime={shop.date || undefined}>{dateLabel(shop.date)}</time>
-          <span>{shop.count} {shop.count === 1 ? "oferta registrada" : "ofertas registradas"}</span>
-        </p>
-      </li>)}
+  const [page, setPage] = useState(0);
+  const pageSize = 3;
+  const pages = Math.ceil(shops.length / pageSize);
+  const current = Math.min(page, Math.max(0, pages - 1));
+  const cheapest = shops[0]?.best ?? 0;
+  const max = shops.at(-1)?.best ?? 0;
+  return <ChartPanel title="Mejor precio por tienda" note="Precios guardados por ti, no precios actuales.">
+    <ul className="baby-chart-shops">
+      {shops.slice(current * pageSize, (current + 1) * pageSize).map((shop, index) => {
+        const first = index === 0 && current === 0;
+        const delta = cheapest > 0 ? Math.round((shop.best / cheapest - 1) * 100) : null;
+        return <li key={shop.shop}>
+          <div className="flex items-baseline justify-between gap-2 text-sm"><span className="min-w-0 wrap-anywhere font-semibold">{shop.shop}</span><strong className="shrink-0 tabular-nums">{euros(shop.best, 4)} / ud.</strong></div>
+          <div className="baby-chart-track" aria-hidden="true"><div className={first ? "bg-primary" : "bg-primary/45"}
+            style={{ width: `${max ? shop.best / max * 100 : 0}%` }} /></div>
+          <p className="flex flex-wrap justify-between gap-x-2 text-[11px] text-muted-foreground">
+            <time dateTime={shop.date || undefined}>{dateLabel(shop.date)}</time>
+            <span>{first ? "Mejor registrado" : delta && delta > 0 ? `+${delta}% vs. mínimo` : `${shop.count} ${shop.count === 1 ? "precio" : "precios"}`}</span>
+          </p>
+        </li>;
+      })}
     </ul>
-    {shops.length > 5 && <p className="text-xs text-muted-foreground">Las 5 tiendas más baratas de {shops.length} registradas.</p>}
-    </div>
-  </section>;
+    {pages > 1 && <div className="baby-chart-pagination">
+      <button className="baby-icon-button" type="button" aria-label="Tiendas anteriores" disabled={current === 0} onClick={() => setPage(current - 1)}><ChevronLeft size={17} aria-hidden="true" /></button>
+      <p className="baby-insight-note" aria-live="polite">{current * pageSize + 1}–{Math.min((current + 1) * pageSize, shops.length)} de {shops.length} tiendas</p>
+      <button className="baby-icon-button" type="button" aria-label="Más tiendas" disabled={current + 1 >= pages} onClick={() => setPage(current + 1)}><ChevronRight size={17} aria-hidden="true" /></button>
+    </div>}
+  </ChartPanel>;
+}
+
+function PurchaseChart({ data }: { data: ReturnType<typeof purchaseHistory> }) {
+  const { months, count, knownUnits, unknownUnits, undated } = data;
+  const max = Math.max(...months.map(m => m.units));
+  const hasRecentPurchases = months.some(m => m.purchases);
+  return <ChartPanel title="Unidades compradas por mes" note="Últimos 6 meses · según la fecha de la oferta">
+    <dl className="baby-insight-stats">
+      <ChartStat label="Compras totales" value={number.format(count)} />
+      <ChartStat label="Unidades registradas" value={knownUnits === 0 && unknownUnits ? "—" : number.format(knownUnits)} primary />
+    </dl>
+    {hasRecentPurchases ? <ul className="baby-purchase-chart" aria-label="Compras de los últimos seis meses">
+      {months.map(({ month, units, unknown }) => {
+        const date = new Date(`${month}-01T00:00:00Z`);
+        return <li key={month} className="baby-purchase-column">
+          <span className="sr-only">{fullMonth.format(date)}: {number.format(units)} unidades registradas{unknown ? `, ${unknown} sin cantidad` : ""}</span>
+          <span aria-hidden="true" className="baby-purchase-amount">{units ? number.format(units) : unknown ? "?" : "0"}</span>
+          <span aria-hidden="true" className="baby-purchase-track"><span style={{ height: units && max ? `max(4px, ${units / max * 100}%)` : "0" }} /></span>
+          <time dateTime={month} aria-hidden="true">{monthName.format(date).replace(/\.$/, "")}</time>
+        </li>;
+      })}
+    </ul> : <p className="baby-insight-note">{count ? "No hay compras fechadas en estos seis meses." : "Marca una oferta como comprada para verla aquí."}</p>}
+    {(undated > 0 || unknownUnits > 0) && <p className="baby-insight-note">
+      {undated > 0 && `${undated} sin fecha no aparecen por mes.`} {unknownUnits > 0 && `${unknownUnits} sin cantidad no suman unidades.`}
+    </p>}
+  </ChartPanel>;
 }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { activity, calculatorHistory, estimate, namedProduct, priceHistory, pricesByShop, quickUnitPrice, registerShop, removeOffer, removeProduct, shopOptions, stockStatus, undoPurchase, unitCost, units, validInventory } from "../src/modules/baby-inventory/model.ts";
+import { activity, calculatorHistory, estimate, historyMedian, namedProduct, priceHistory, pricesByShop, purchaseHistory, quickUnitPrice, registerShop, removeOffer, removeProduct, shopOptions, stockStatus, undoPurchase, unitCost, units, validInventory } from "../src/modules/baby-inventory/model.ts";
 
 import { rebaseStock, setStock } from "../src/modules/baby-inventory/stockBuffer.ts";
 
@@ -164,4 +164,33 @@ test("existing undated offers remain valid and are excluded only from dated comp
   assert.equal(priceHistory(saved.offers,"item").entries.length,0);
   assert.equal(priceHistory(saved.offers,"item").best,20);
   assert.equal(estimate({...a,id:"today"},saved.offers),null);
+});
+
+
+test("chart median uses only rendered prices, even sample and a free offer", () => {
+  const values = [{cents: 25}, {cents: 0}, {cents: 20}, {cents: 30}];
+  assert.equal(historyMedian(values), 22.5);
+  assert.equal(historyMedian(values.slice(0, 3)), 20);
+  assert.equal(historyMedian([]), null);
+  assert.equal(values[0].cents, 25);
+});
+
+test("monthly purchases use actual quantities, exclude undone and unrelated offers", () => {
+  const snapshot = purchaseHistory([
+    {...a, bought:true, boughtUnits:80, date:"2025-12-10"},
+    {...a, bought:true, boughtUnits:5, date:"2026-01-03"},
+    {...a, bought:true, date:"2026-01-04"},
+    {...a, bought:true, boughtUnits:10, date:""},
+    {...a, bought:true, boughtUnits:50, date:"2025-08-03"},
+    {...a, bought:false, date:"2026-01-03"},
+    {...a, productId:"other", bought:true, boughtUnits:20, date:"2026-01-05"},
+  ], a.productId, "2026-01-05");
+  assert.deepEqual(snapshot.months.map(month => month.month), ["2025-08","2025-09","2025-10","2025-11","2025-12","2026-01"]);
+  assert.deepEqual(snapshot.months.at(-1), {month:"2026-01", units:5, purchases:2, unknown:1});
+  assert.equal(snapshot.months.at(-2).units, 80);
+  assert.equal(snapshot.count, 5);
+  assert.equal(snapshot.undated, 1);
+  assert.equal(snapshot.unknownUnits, 1);
+  assert.equal(snapshot.knownUnits, 145);
+  assert.equal(purchaseHistory([], a.productId, "2026-02-01").count, 0);
 });

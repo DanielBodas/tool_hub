@@ -106,6 +106,42 @@ export function priceHistory(offers: Offer[], productId: string) {
   };
 }
 
+export function historyMedian(entries: { cents: number }[]) {
+  const values = entries.map(entry => entry.cents).sort((a, b) => a - b);
+  const mid = Math.floor(values.length / 2);
+  if (!values.length) return null;
+  return values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2;
+}
+
+export function purchaseHistory(offers: Offer[], productId: string, now = today()) {
+  const [year, month] = now.split("-").map(Number);
+  const months = Array.from({ length: 6 }, (_, index) => ({
+    month: new Date(Date.UTC(year, month - 6 + index, 1)).toISOString().slice(0, 7),
+    units: 0,
+    purchases: 0,
+    unknown: 0,
+  }));
+  let count = 0;
+  let knownUnits = 0;
+  let unknownUnits = 0;
+  let undated = 0;
+  for (const offer of offers) {
+    if (!offer.bought || offer.productId !== productId) continue;
+    count++;
+    if (offer.boughtUnits === undefined) unknownUnits++;
+    else knownUnits += offer.boughtUnits;
+    if (!offer.date) undated++;
+    if (offer.date > now) continue;
+    const bucket = months.find(entry => entry.month === offer.date.slice(0, 7));
+    if (bucket) {
+      bucket.purchases++;
+      if (offer.boughtUnits === undefined) bucket.unknown++;
+      else bucket.units += offer.boughtUnits;
+    }
+  }
+  return { months, count, knownUnits, unknownUnits, undated };
+}
+
 export function undoPurchase(inventory: Inventory, offerId: string, withdraw: number): Inventory | null {
   const offer = inventory.offers.find(o => o.id === offerId);
   const product = inventory.products.find(p => p.id === offer?.productId);

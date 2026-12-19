@@ -10,7 +10,7 @@ import { BabyField as Field, BabyMetricPair, BabySectionHeading, BabySegments, B
 import { NameRegistry } from "./NameRegistry";
 import { rebaseStock, setStock } from "./stockBuffer";
 import { PriceCalculator } from "./PriceCalculator";
-import { OfferCharts } from "./OfferCharts";
+import { OfferCharts, type ChartView } from "./OfferCharts";
 import { InventoryEmpty, ProductIcon } from "./InventoryVisuals";
 
 const endpoint = "/api/baby-inventory";
@@ -47,6 +47,7 @@ export function BabyInventoryModule() {
   const [keptLowIds, setKeptLowIds] = useState<ReadonlySet<string>>(() => new Set());
   const [offerFilter, setOfferFilter] = useState("");
   const [chartFilter, setChartFilter] = useState("");
+  const [chartView, setChartView] = useState<ChartView>("prices");
   const [calculatorOpen, setCalculatorOpen] = useState(false);
   const calculatorButton = useRef<HTMLButtonElement>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -304,7 +305,7 @@ export function BabyInventoryModule() {
           {!chartProduct && <option value="">Sin precios</option>}
           {offeredProducts.map(product => <option key={product.id} value={product.id}>{productName(product)}</option>)}
         </BabySelector>}
-        {shopButton}
+        {tab === "offers" && shopButton}
       </>} />
     </div>
     {calculatorOpen && <PriceCalculator products={activeProducts} offers={inventory.offers} initialProductId={tab === "charts" ? chartProduct?.id : tab === "offers" ? activeOfferFilter : undefined} canRecord={!loading && !loadFailed && !writesBlocked} onClose={closeCalculator} onRecord={(amounts, productId) => {
@@ -416,7 +417,7 @@ export function BabyInventoryModule() {
               onEdit={() => open({ kind: "product", item: product })}
               onAlert={() => open({ kind: "alert", item: product })} />)}
           </div>}
-    </> : tab === "charts" ? <OfferCharts offers={inventory.offers} productId={chartProduct?.id ?? ""} /> : <>
+    </> : tab === "charts" ? <OfferCharts offers={inventory.offers} productId={chartProduct?.id ?? ""} view={chartView} onChange={setChartView} /> : <>
       {!offers.length && <><BabySectionHeading count={0}>Ofertas guardadas</BabySectionHeading><InventoryEmpty mode="offers" /></>}
       {visibleOffers.length > 0 && <OfferHistory offers={visibleOffers} products={productById} onOpen={setDetailOffer} />}
     </>}
