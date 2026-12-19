@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import { Activity, Store, Trophy } from "lucide-react";
+import { BabyMetricPair, BabySelector } from "./BabyControls";
 import { InventoryEmpty } from "./InventoryVisuals";
 import { dateLabel, euros, priceHistory, pricesByShop, productName, type Offer, type Product } from "./model";
 
@@ -28,19 +29,15 @@ export function OfferCharts({ offers, products, initialProductId }: { offers: Of
   const guides = high === low ? [high] : [high, low];
 
   return <div className="space-y-3">
-    <label className="baby-panel flex items-center gap-2 px-3">
-      <span className="shrink-0 text-xs font-semibold text-muted-foreground" aria-hidden="true">Producto</span>
-      <span className="sr-only">Producto de la gráfica</span>
-      <select value={current.id} onChange={event => setPicked(event.target.value)} className="min-h-11 w-full min-w-0 truncate bg-card px-1 text-base font-semibold">
-        {options.map(p => <option key={p.id} value={p.id}>{productName(p)}</option>)}
-      </select>
-    </label>
+    <BabySelector label="Producto" aria-label="Producto de la gráfica" value={current.id} onChange={event => setPicked(event.target.value)}>
+      {options.map(p => <option key={p.id} value={p.id}>{productName(p)}</option>)}
+    </BabySelector>
     <section className="baby-panel space-y-3 p-3" aria-labelledby={id}>
     <h2 id={id} className="baby-section-caption"><Activity size={14} aria-hidden="true" />Evolución del precio por unidad</h2>
-    <dl className="grid grid-cols-2 divide-x divide-border rounded-xl bg-muted/50 py-1.5 text-center">
-      <div><dt className="text-xs text-muted-foreground">Último por fecha</dt><dd className="font-black tabular-nums text-primary">{latest ? euros(latest.cents, 4) : "—"}</dd></div>
-      <div><dt className="flex items-center justify-center gap-1 text-xs text-muted-foreground"><Trophy size={14} className="text-primary" aria-hidden="true" />Mejor guardado</dt><dd className="font-black tabular-nums">{euros(best, 4)}</dd></div>
-    </dl>
+    <BabyMetricPair>
+      <div className="baby-metric"><dt className="text-xs text-muted-foreground">Último por fecha</dt><dd className="font-black tabular-nums text-primary">{latest ? euros(latest.cents, 4) : "—"}</dd></div>
+      <div className="baby-metric"><dt className="flex items-center justify-center gap-1 text-xs text-muted-foreground"><Trophy size={14} className="text-primary" aria-hidden="true" />Mejor guardado</dt><dd className="font-black tabular-nums">{euros(best, 4)}</dd></div>
+    </BabyMetricPair>
     {!latest ? <p className="text-center text-xs text-muted-foreground">Estas ofertas no tienen fecha. Sus precios sí cuentan por tienda.</p> : entries.length === 1 ? <p className="text-center text-xs text-muted-foreground">Solo hay un precio guardado para este producto.</p> : <>
       <svg viewBox="0 0 320 145" role="img" aria-label="Evolución del precio por unidad" className="mx-auto block w-full max-w-[520px] overflow-hidden rounded-xl bg-background">
         {guides.map(price => <g key={price}>

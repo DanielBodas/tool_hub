@@ -2,10 +2,11 @@
 
 import "./workspace.css";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { BarChart3, Bell, BellPlus, Calculator, Check, ChevronRight, CircleAlert, House, Minus, Pencil, Plus, RotateCcw, ShoppingBag, Store, Tag, Trash2 } from "lucide-react";
+import { BarChart3, Bell, BellPlus, Calculator, Check, ChevronRight, CircleAlert, House, Minus, Package, Pencil, Plus, RotateCcw, ShoppingBag, Store, Tag, Trash2 } from "lucide-react";
 import { dateLabel, emptyInventory, estimate, euros, namedProduct, productName, registerShop, removeOffer, removeProduct, shopOptions, stockStatus, today, total, undoPurchase, unitCost, units, type Inventory, type Offer, type OfferAmounts, type Product } from "./model";
 
 import { BabyDialog } from "./BabyDialog";
+import { BabyField as Field, BabyMetricPair, BabySegments, BabySelector, babyInput as field, babyPrimary as primary, babySecondary as secondary } from "./BabyControls";
 import { NameRegistry } from "./NameRegistry";
 import { rebaseStock, setStock } from "./stockBuffer";
 import { PriceCalculator } from "./PriceCalculator";
@@ -19,15 +20,10 @@ async function persist(next: Inventory, signal?: AbortSignal): Promise<Inventory
   if (!response.ok) throw new Error(result.error || "No se pudo guardar.");
   return result;
 }
-const field = "min-h-11 w-full min-w-0 rounded-xl border border-border bg-background px-3 py-2 text-base text-foreground";
-const primary = "inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-primary px-3 text-sm font-bold text-primary-foreground hover:opacity-90 disabled:opacity-50";
-const secondary = "inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl border border-border bg-background px-3 text-sm font-semibold text-foreground hover:bg-muted disabled:opacity-50";
 const compactForm = "space-y-2 p-3";
-const surface = "rounded-2xl border border-border bg-card";
-const label = "flex min-w-0 flex-col justify-end gap-1 text-sm font-semibold";
+const surface = "baby-panel";
 
 type Editor = { kind: "shops" } | { kind: "product"; item?: Product } | { kind: "alert"; item: Product } | { kind: "offer"; item?: Offer; productId?: string; amounts?: OfferAmounts } | { kind: "purchase"; item: Offer } | { kind: "remove"; item: Product } | { kind: "undo" | "removeOffer"; item: Offer };
-function Field({ title, children }: { title: string; children: ReactNode }) { return <label className={label}><span>{title}</span>{children}</label>; }
 const asText = (data: FormData, key: string) => String(data.get(key) ?? "").trim();
 const asNumber = (data: FormData, key: string) => Number(asText(data, key).replace(",", "."));
 const cents = (data: FormData, key: string) => Math.round(asNumber(data, key) * 100);
@@ -37,6 +33,7 @@ const money = (name: string, value?: number, required = false) =>
   <input className={field} name={name} type="text" inputMode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" placeholder="0,00" defaultValue={value === undefined ? undefined : String(value / 100).replace(".", ",")} required={required} />;
 
 export function BabyInventoryModule() {
+  const purchaseFormId = useId();
   const [inventory, setInventory] = useState<Inventory>(emptyInventory);
   const [loading, setLoading] = useState(true);
   const [loadVersion, setLoadVersion] = useState(0);
@@ -250,19 +247,19 @@ export function BabyInventoryModule() {
     </nav>
     <header className="baby-heading">
       <div className="min-w-0">
-        <h1>{tab === "stock" ? "Lo que tienes" : "Tus ofertas"}</h1>
+        <h1>{tab === "stock" ? "Lo que tienes" : tab === "charts" ? "Gráficas de precios" : "Tus ofertas"}</h1>
         <p>{tab === "stock" ? activeProducts.length ? `${activeProducts.length} ${activeProducts.length === 1 ? "producto" : "productos"} · ${lowCount ? `${lowCount} para reponer` : "Nada que reponer"}` : "Lleva la cuenta de lo que hay en casa."
-          : "Guarda y compara precios por unidad."}</p>
+          : tab === "charts" ? "Compara los precios que has guardado." : "Guarda y compara precios por unidad."}</p>
       </div>
       {tab !== "stock" && <button className={`${primary} baby-quick-action shrink-0`} disabled={loading || loadFailed || writesBlocked} data-return-focus="new-offer" onClick={newOffer}><Plus size={16} aria-hidden="true" />Nueva oferta</button>}
       {tab === "stock" && activeProducts.length > 0 && <button className={`${primary} baby-quick-action shrink-0`} disabled={writesBlocked} data-return-focus="new-product" aria-label="Añadir producto" onClick={() => open({ kind: "product" })}><Plus size={16} aria-hidden="true" /><span className="hidden min-[360px]:inline">Añadir producto</span><span className="min-[360px]:hidden">Añadir</span></button>}
     </header>
     {tab !== "stock" && <div className="flex items-center justify-between gap-1">
-      <div role="group" aria-label="Vistas de ofertas" className="baby-view-switch flex gap-0.5 p-0.5">
+      <BabySegments label="Vistas de ofertas">
         <button type="button" className="baby-choice" aria-pressed={tab === "offers"} onClick={() => show("offers")}>Historial</button>
         <button type="button" className="baby-choice" aria-pressed={tab === "charts"} onClick={() => show("charts")}><BarChart3 size={15} aria-hidden="true" />Gráficas</button>
-      </div>
-      <button type="button" className="baby-choice" disabled={loading || loadFailed || writesBlocked} data-return-focus="shops" onClick={() => open({ kind: "shops" })}><Store size={16} aria-hidden="true" />Tiendas</button>
+      </BabySegments>
+      <button type="button" className="baby-choice baby-inline-action" disabled={loading || loadFailed || writesBlocked} data-return-focus="shops" onClick={() => open({ kind: "shops" })}><Store size={16} aria-hidden="true" />Tiendas</button>
     </div>}
     {calculatorOpen && <PriceCalculator products={activeProducts} offers={inventory.offers} initialProductId={tab === "stock" ? "" : activeOfferFilter} canRecord={!loading && !loadFailed && !writesBlocked} onClose={closeCalculator} onRecord={(amounts, productId) => {
       setCalculatorOpen(false);
@@ -335,18 +332,15 @@ export function BabyInventoryModule() {
       }}>
       Se quitará del inventario. Sus ofertas seguirán en el historial.
     </DeleteDialog>}
-    {editor?.kind === "undo" && <BabyDialog title="Deshacer compra" closeLabel="Volver sin guardar" onClose={closeEditor} closeDisabled={saving}>
-      <EditorError error={error} />
-      <UndoPurchaseForm product={productById.get(editor.item.productId)!} offer={editor.item} saving={saving} onConfirm={count => {
+    {editor?.kind === "undo" && <UndoPurchaseForm error={error} onClose={closeEditor} product={productById.get(editor.item.productId)!} offer={editor.item} saving={saving} onConfirm={count => {
         const next = undoPurchase(inventory, editor.item.id, count);
         if (!next) { setError("Revisa cuántas unidades debes quitar del inventario."); return; }
         void save(next, "Compra deshecha. La oferta sigue guardada.", "offers");
-      }} />
-    </BabyDialog>}
-    {editor?.kind === "purchase" && <BabyDialog title="Registrar compra" subtitle={`${productName(productById.get(editor.item.productId)!)} · ${editor.item.shop}`}
-      closeLabel="Volver sin guardar" onClose={closeEditor} closeDisabled={saving}>
-      <EditorError error={error} />
-      <form className="space-y-2" onSubmit={event => {
+      }} />}
+    {editor?.kind === "purchase" && <BabyDialog title="Registrar compra" icon={ShoppingBag} subtitle={`${productName(productById.get(editor.item.productId)!)} · ${editor.item.shop}`}
+      closeLabel="Volver sin guardar" onClose={closeEditor} closeDisabled={saving}
+      footer={<button form={purchaseFormId} type="submit" className={`${primary} w-full`} disabled={saving}>{saving ? "Guardando…" : "Registrar y sumar"}</button>}>
+      <form id={purchaseFormId} className="space-y-2" onSubmit={event => {
         event.preventDefault();
         const count = asNumber(new FormData(event.currentTarget), "purchased");
         const item = editor.item;
@@ -358,7 +352,7 @@ export function BabyInventoryModule() {
           offers: inventory.offers.map(o => o.id === item.id ? { ...o, bought: true, boughtUnits: count } : o) }, "Compra sumada al inventario.", "offers");
       }}>
         <Field title="Unidades recibidas">{number("purchased", units(editor.item), 1, 1000000, true)}</Field>
-        <button className={`${primary} w-full`} disabled={saving}>{saving ? "Guardando…" : "Registrar y sumar"}</button>
+        <EditorError error={error} />
       </form>
     </BabyDialog>}
     {loading ? <p role="status" className="p-3 text-sm text-muted-foreground">Cargando tus datos…</p> : loadFailed ? <div className={`${surface} ${compactForm}`}>
@@ -366,10 +360,10 @@ export function BabyInventoryModule() {
     </div> : tab === "stock" ? <>
       <span className="sr-only" aria-live="polite">{stockPending ? "Guardando stock" : ""}</span>
       {activeProducts.length === 0 ? <InventoryEmpty mode="stock" action={<button className={primary} disabled={writesBlocked} data-return-focus="new-product" onClick={() => open({ kind: "product" })}><Plus size={16} aria-hidden="true" />Añadir producto</button>} /> : <>
-        <div role="group" aria-label="Filtrar inventario" className="flex gap-0.5">
+        <BabySegments label="Filtrar inventario">
           <button type="button" className="baby-choice" aria-pressed={!lowOnly} onClick={() => { setLowOnly(false); setKeptLowIds(new Set()); }}>Todos <span className="baby-tally">{activeProducts.length}</span></button>
           <button type="button" className="baby-choice" aria-pressed={lowOnly} onClick={() => setLowOnly(true)}>Para reponer <span className="baby-tally">{lowCount}</span></button>
-        </div>
+        </BabySegments>
         {stockRows.length === 0 ? <p className="baby-panel p-4 text-sm text-muted-foreground"><Check size={16} className="mr-1 inline text-primary" aria-hidden="true" />No tienes productos por reponer.</p> :
           <div className="baby-stock-list" role="group" aria-label="Productos en inventario">
             {stockRows.map(product => <StockRow key={product.id} product={product} keptInRestock={lowOnly && keptLowIds.has(product.id)} blocked={saving || stockRecovering || stockOutOfSync} editBlocked={writesBlocked}
@@ -382,13 +376,10 @@ export function BabyInventoryModule() {
       </>}
     </> : tab === "charts" ? <OfferCharts offers={inventory.offers} products={inventory.products} initialProductId={activeOfferFilter} /> : <>
       {!offers.length && <InventoryEmpty mode="offers" />}
-      {offeredProducts.length > 1 && <label className="flex min-w-0 items-center gap-2 text-sm font-semibold text-muted-foreground">
-        <span className="shrink-0">Producto</span>
-        <select aria-label="Filtrar ofertas por producto" className={field} value={activeOfferFilter} onChange={event => setOfferFilter(event.target.value)}>
-          <option value="">Todos los productos</option>
-          {offeredProducts.map(product => <option key={product.id} value={product.id}>{productName(product)}</option>)}
-        </select>
-      </label>}
+      {offeredProducts.length > 1 && <BabySelector label="Producto" aria-label="Filtrar ofertas por producto" value={activeOfferFilter} onChange={event => setOfferFilter(event.target.value)}>
+        <option value="">Todos los productos</option>
+        {offeredProducts.map(product => <option key={product.id} value={product.id}>{productName(product)}</option>)}
+      </BabySelector>}
       {visibleOffers.length > 0 && <OfferHistory offers={visibleOffers} products={productById} onOpen={setDetailOffer} />}
     </>}
   </section>;
@@ -428,32 +419,36 @@ function StockRow({ product, keptInRestock, blocked, editBlocked, quantityRef, o
 }
 
 function QuantityDialog({ product, onClose, onSave }: { product: Product; onClose: () => void; onSave: (value: number) => void }) {
-  return <BabyDialog title="Cambiar cantidad" subtitle={productName(product)} icon={<ProductIcon product={product} />} closeLabel="Cancelar cantidad" onClose={onClose}>
-    <form className="space-y-2" onSubmit={event => {
+  const id = useId();
+  return <BabyDialog title="Cambiar cantidad" subtitle={productName(product)} icon={Package} closeLabel="Cancelar cantidad" onClose={onClose}
+    footer={<button form={id} type="submit" className={`${primary} w-full`}>Guardar cantidad</button>}>
+    <form id={id} className="space-y-2" onSubmit={event => {
       event.preventDefault();
       onSave(asNumber(new FormData(event.currentTarget), "stock"));
     }}>
       <Field title="Cantidad actual">{number("stock", product.stock, 0, 1000000, true)}</Field>
-      <button className={`${primary} w-full`}>Guardar cantidad</button>
     </form>
   </BabyDialog>;
 }
 
-function UndoPurchaseForm({ product, offer, saving, onConfirm }: { product: Product; offer: Offer; saving: boolean; onConfirm: (count: number) => void }) {
+function UndoPurchaseForm({ product, offer, saving, error, onClose, onConfirm }: { product: Product; offer: Offer; saving: boolean; error: string; onClose: () => void; onConfirm: (count: number) => void }) {
+  const id = useId();
   const recorded = offer.boughtUnits;
   const fullUndo = recorded !== undefined && recorded <= product.stock;
-  return <form className="space-y-2" onSubmit={event => {
+  return <BabyDialog title="Deshacer compra" subtitle={productName(product)} icon={RotateCcw} closeLabel="Volver sin guardar" onClose={onClose} closeDisabled={saving}
+    footer={<button form={id} type="submit" className={`${primary} w-full`} disabled={saving}>{saving ? "Guardando…" : "Confirmar"}</button>}>
+    <form id={id} className="space-y-2" onSubmit={event => {
     event.preventDefault();
     const raw = asText(new FormData(event.currentTarget), "withdraw");
     onConfirm(fullUndo ? recorded : raw ? Number(raw) : NaN);
   }}>
-    <p className="font-bold">{productName(product)}</p>
     {fullUndo ? <p className="text-sm text-muted-foreground">Se quitarán <strong>{recorded} unidades</strong> del inventario. La oferta seguirá guardada.</p> : <>
       <p className="text-sm text-muted-foreground">{recorded === undefined ? "No se guardó la cantidad de esta compra." : `Se anotaron ${recorded} unidades, pero ahora quedan ${product.stock}.`} Indica cuántas quieres quitar. Usa 0 para solo desmarcar la compra.</p>
       <Field title="Unidades a quitar">{number("withdraw", undefined, 0, Math.min(recorded ?? product.stock, product.stock), true)}</Field>
     </>}
-    <button className={primary} disabled={saving}>Confirmar</button>
-  </form>;
+    <EditorError error={error} />
+    </form>
+  </BabyDialog>;
 }
 
 function EditorError({ error }: { error: string }) {
@@ -465,7 +460,7 @@ function StockAlertDialog({ product, saving, error, onClose, onSave }: {
 }) {
   const id = useId();
   return <BabyDialog title="Aviso de stock" subtitle={productName(product)} closeLabel="Cerrar aviso" onClose={onClose} closeDisabled={saving}
-    icon={<span className="grid size-9 shrink-0 place-items-center rounded-xl bg-amber-500/12 text-amber-700 dark:text-amber-300"><Bell size={18} aria-hidden="true" /></span>}
+    icon={Bell} tone="amber"
     footer={<div className="flex gap-2">
       {product.minimum > 0 && <button type="button" className={secondary} disabled={saving} onClick={() => onSave(0)}>Quitar aviso</button>}
       <button type="submit" form={id} className={`${primary} flex-1`} disabled={saving}>{saving ? "Guardando…" : "Guardar aviso"}</button>
@@ -487,10 +482,10 @@ function DeleteDialog({ kind, title, metadata, saving, error, children, onClose,
   kind: "producto" | "oferta"; title: string; metadata?: string; saving: boolean; error: string; children: ReactNode; onClose: () => void; onConfirm: () => void;
 }) {
   return <BabyDialog title={`Eliminar ${kind}`} closeLabel="Volver sin guardar" onClose={onClose} closeDisabled={saving}
-    icon={<span className="grid size-9 shrink-0 place-items-center rounded-xl bg-rose-500/10 text-rose-700 dark:text-rose-300"><Trash2 size={17} aria-hidden="true" /></span>}
+    icon={Trash2} tone="danger"
     footer={<div className="grid grid-cols-2 gap-2">
       <button type="button" className={secondary} onClick={onClose} disabled={saving}>Cancelar</button>
-      <button type="button" className="min-h-11 rounded-xl bg-rose-700 px-2 text-sm font-bold text-white hover:bg-rose-800 disabled:opacity-50" onClick={onConfirm} disabled={saving}>{saving ? "Eliminando…" : "Eliminar"}</button>
+      <button type="button" className="baby-button baby-button-danger" onClick={onConfirm} disabled={saving}>{saving ? "Eliminando…" : "Eliminar"}</button>
     </div>}>
     <div className="space-y-2">
       <div className="rounded-xl border border-border bg-muted/40 px-2.5 py-2"><p className="wrap-anywhere text-sm font-bold">{title}</p>{metadata && <p className="wrap-anywhere text-xs text-muted-foreground">{metadata}</p>}</div>
@@ -543,7 +538,7 @@ function OfferForm({ item, amounts, productId, products, shops, saving, error, o
   const invalidPrice = !!shown && Number.isFinite(shown.price) && shown.price > 10000000;
 
   return <BabyDialog title={item ? "Editar oferta" : "Nueva oferta"} closeLabel="Volver sin guardar" onClose={onClose} closeDisabled={saving} fixed
-    icon={<span className="grid size-9 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Tag size={18} aria-hidden="true" /></span>}
+    icon={Tag}
     footer={<div className="flex items-center justify-between gap-2">
       <output className="min-w-0 px-1 text-[11px] font-medium text-muted-foreground" aria-live="polite">
         <span className="block">Precio por unidad</span>
@@ -644,7 +639,7 @@ function OfferRow({ offer, product, onOpen }: { offer: Offer; product: Product; 
       <span className="baby-offer-info">
         <span className="baby-offer-title">
           <span className="min-w-0 wrap-anywhere">{name}</span>
-          {offer.bought && <Check size={14} className="shrink-0 text-emerald-700 dark:text-emerald-300" aria-hidden="true" />}
+          {offer.bought && <Check size={14} className="shrink-0 baby-positive" aria-hidden="true" />}
         </span>
         <span className="baby-offer-meta">
           <span className="baby-offer-price"><strong>{euros(unitCost(offer), 4)}</strong><span>/ud.</span></span>
@@ -662,31 +657,31 @@ function OfferDetail({ offer, product, offers, disabled, onClose, onEdit, onRemo
   const ref = estimate(offer, offers);
   const PurchaseIcon = offer.bought ? RotateCcw : ShoppingBag;
   const canPurchase = offer.bought || !product.archived;
-  return <BabyDialog title={productName(product)} subtitle={`${offer.shop} · ${dateLabel(offer.date)}`} icon={<ProductIcon product={product} />}
+  return <BabyDialog title={productName(product)} subtitle={`${offer.shop} · ${dateLabel(offer.date)}`} icon={Tag}
     closeLabel="Cerrar oferta" onClose={onClose}
     footer={<div className="flex flex-wrap items-center gap-2">
       {canPurchase && <button type="button" className={`${primary} flex-1`} disabled={disabled} onClick={onPurchase}>
         <PurchaseIcon size={16} className="shrink-0" aria-hidden="true" />{offer.bought ? "Deshacer compra" : "Registrar compra"}
       </button>}
-      <button type="button" className={canPurchase ? "grid size-11 shrink-0 place-items-center rounded-lg border border-border text-muted-foreground hover:bg-muted" : `${secondary} flex-1`} disabled={disabled} onClick={onEdit}
+      <button type="button" className={canPurchase ? "baby-icon-button" : `${secondary} flex-1`} disabled={disabled} onClick={onEdit}
         aria-label={`Editar oferta: ${offer.shop}`} title="Editar oferta"><Pencil size={16} aria-hidden="true" />{!canPurchase && "Editar"}</button>
-      <button type="button" className="grid size-11 shrink-0 place-items-center rounded-lg border border-border text-muted-foreground hover:text-destructive" disabled={disabled}
+      <button type="button" className="baby-icon-button baby-icon-danger" disabled={disabled}
         onClick={onRemove} aria-label={`Eliminar oferta: ${offer.shop}`}><Trash2 size={16} aria-hidden="true" /></button>
     </div>}>
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-primary/8 px-3 py-2">
       <span className="text-xs font-semibold text-muted-foreground">Precio por unidad</span>
       <strong className="text-2xl font-black tabular-nums text-primary">{euros(unitCost(offer), 4)}</strong>
     </div>
-    <dl className="mt-2 grid grid-cols-2 divide-x divide-border rounded-xl border border-border bg-muted/25 text-center">
-      <div className="min-w-0 px-1 py-1.5"><dt className="text-xs text-muted-foreground">Precio total</dt><dd className="wrap-anywhere text-sm font-bold tabular-nums">{euros(total(offer))}</dd></div>
-      <div className="min-w-0 px-1 py-1.5"><dt className="text-xs text-muted-foreground">Unidades</dt><dd className="text-sm font-bold tabular-nums">{units(offer)}</dd></div>
-    </dl>
+    <div className="mt-2"><BabyMetricPair>
+      <div className="baby-metric"><dt className="text-xs text-muted-foreground">Precio total</dt><dd className="wrap-anywhere text-sm font-bold tabular-nums">{euros(total(offer))}</dd></div>
+      <div className="baby-metric"><dt className="text-xs text-muted-foreground">Unidades</dt><dd className="text-sm font-bold tabular-nums">{units(offer)}</dd></div>
+    </BabyMetricPair></div>
     {(offer.terms || offer.gift) && <div className="mt-2 rounded-xl border border-border bg-muted/25 px-2.5 py-1.5 text-xs">
       <p className="font-semibold">Comentario</p>
       <p className="wrap-anywhere text-muted-foreground">{[offer.terms, offer.gift].filter(Boolean).join(" · ")}</p>
     </div>}
     {(ref || offer.bought) && <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
-      {ref && <p className={`text-xs font-semibold ${(ref.change ?? 0) <= -1 ? "text-emerald-700 dark:text-emerald-300" : "text-muted-foreground"}`}>{comparisonText(ref).split(" · ")[0]}</p>}
+      {ref && <p className={`text-xs font-semibold ${(ref.change ?? 0) <= -1 ? "baby-positive" : "text-muted-foreground"}`}>{comparisonText(ref).split(" · ")[0]}</p>}
       {offer.bought && <p className="flex items-center gap-1 text-xs font-bold text-primary"><Check size={13} aria-hidden="true" />{offer.boughtUnits === undefined ? "Compra registrada" : `Compradas: ${offer.boughtUnits} ud.`}</p>}
     </div>}
   </BabyDialog>;

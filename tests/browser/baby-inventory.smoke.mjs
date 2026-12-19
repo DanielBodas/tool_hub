@@ -23,6 +23,12 @@ try {
   await page.goto(path);
   await expect(page.getByRole("button",{name:"Añadir producto"})).toHaveCount(1);
   await expect(page.getByRole("button",{name:"Gráficas"})).toHaveCount(0);
+  const stockSwitch = page.getByRole("group", {name:"Filtrar inventario"});
+  const segmentStyle = locator => locator.evaluate(el => {
+    const button = el.querySelector("button");
+    const style = getComputedStyle(button);
+    return [getComputedStyle(el).backgroundColor, style.borderRadius, style.minHeight];
+  });
   await page.getByRole("button",{name:"Ofertas",exact:true}).click();
   await page.getByRole("button",{name:"Gráficas"}).click();
   await expect(page.getByText("Aún no hay precios para mostrar")).toBeVisible();
@@ -67,6 +73,11 @@ try {
   if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-register.png",fullPage:true});
   await productRegister.getByRole("button", {name:"Guardar producto"}).click();
   await expect(page.getByText("Producto guardado.")).toBeVisible();
+  const stockSwitchStyle = await segmentStyle(stockSwitch);
+  const controlStyle = locator => locator.evaluate(el => {
+    const style = getComputedStyle(el);
+    return [style.minHeight, style.borderRadius, style.backgroundColor, style.fontSize];
+  });
   const quantityButton = page.getByRole("button", {name:/Cambiar cantidad/});
   const exact = page.getByRole("dialog", {name:"Cambiar cantidad"});
   const productRow = page.locator("article").filter({hasText:"Pañales"});
@@ -74,6 +85,8 @@ try {
   const quantityHeight = (await productRow.boundingBox()).height;
   await quantityButton.click();
   await expect(exact).toBeVisible();
+  await expect(exact.locator("footer").getByRole("button", {name:"Guardar cantidad"})).toBeVisible();
+  const quantityInputStyle = await controlStyle(exact.getByLabel("Cantidad actual"));
   assert.equal((await productRow.boundingBox()).height, quantityHeight);
   await exact.getByLabel("Cantidad actual").fill("10");
   await exact.getByRole("button", {name:"Guardar cantidad"}).click();
@@ -131,7 +144,9 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-stock.png",fullPage:true});
   await page.getByRole("button", {name:"Ofertas",exact:true}).click();
+  assert.deepEqual(await segmentStyle(page.getByRole("group", {name:"Vistas de ofertas"})), stockSwitchStyle);
   await page.getByRole("button", {name:"Tiendas",exact:true}).click();
+  assert.deepEqual(await controlStyle(page.getByLabel("Nombre de la tienda o web")), quantityInputStyle);
   await page.getByLabel("Nombre de la tienda o web").fill("Tienda A");
   await page.getByRole("button", {name:"Guardar tienda"}).click();
   await expect(page.getByText("Tienda guardada.")).toBeVisible();
@@ -225,6 +240,7 @@ try {
   await rowB.click();
   await detail.getByRole("button", { name: "Registrar compra" }).click();
   await expect(page.getByLabel("Unidades recibidas")).toHaveValue("100");
+  await expect(page.getByRole("dialog", {name:"Registrar compra"}).locator("footer").getByRole("button", {name:"Registrar y sumar"})).toBeVisible();
   await page.getByLabel("Unidades recibidas").fill("80");
   await page.getByRole("button", { name: "Registrar y sumar" }).click();
   await expect(rowB).toBeFocused();
@@ -468,6 +484,7 @@ try {
     await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-offer-long.png"});
   }
   const offersFilter = page.getByRole("combobox",{name:"Filtrar ofertas por producto"});
+  const historySelectStyle = await controlStyle(offersFilter);
   await offersFilter.selectOption("legacy-product");
   await launch.click();
   await expect(calculator.getByRole("combobox",{name:"Comparar con"})).toHaveValue("legacy-product");
@@ -479,7 +496,9 @@ try {
   await expect(importedDetail.getByText(/Sin fecha/)).toBeVisible();
   await importedDetail.getByRole("button",{name:"Cerrar oferta"}).click();
   await page.getByRole("button",{name:"Gráficas",exact:true}).click();
-  await page.getByRole("combobox",{name:"Producto de la gráfica"}).selectOption({label:longName});
+  const chartSelector = page.getByRole("combobox",{name:"Producto de la gráfica"});
+  assert.deepEqual(await controlStyle(chartSelector), historySelectStyle);
+  await chartSelector.selectOption({label:longName});
   await expect(page.getByText(/Estas ofertas no tienen fecha/)).toBeVisible();
   await expect(page.getByRole("region",{name:"Mejor precio por tienda"})).toContainText("0,185");
   await page.getByRole("button",{name:"Ofertas",exact:true}).click();

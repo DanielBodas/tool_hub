@@ -1,10 +1,10 @@
 "use client";
 
-import { X } from "lucide-react";
+import { X, type LucideIcon } from "lucide-react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
 
-export function BabyDialog({ title, icon, subtitle, closeLabel, onClose, children, footer, fixed = false, closeDisabled = false }: {
-  title: string; icon?: ReactNode; subtitle?: string; closeLabel: string; onClose: () => void;
+export function BabyDialog({ title, icon: Icon, tone = "blue", subtitle, closeLabel, onClose, children, footer, fixed = false, closeDisabled = false }: {
+  title: string; icon: LucideIcon; tone?: "blue" | "amber" | "danger"; subtitle?: string; closeLabel: string; onClose: () => void;
   children: ReactNode; footer?: ReactNode; fixed?: boolean; closeDisabled?: boolean;
 }) {
   const id = useId();
@@ -47,12 +47,12 @@ export function BabyDialog({ title, icon, subtitle, closeLabel, onClose, childre
     style={{ top: "var(--baby-dialog-center, 50%)", maxHeight: available }}>
     <div className="flex min-h-0 flex-col" style={{ maxHeight: available, height: fixed ? `min(28rem, ${available})` : undefined }}>
       <header className="flex flex-none items-center gap-2 border-b border-border px-3 py-1 sm:px-4">
-        {icon}
+        <span className="baby-dialog-icon" data-tone={tone}><Icon size={18} aria-hidden="true" /></span>
         <div className="min-w-0 flex-1">
           <h2 id={id} ref={heading} tabIndex={-1} className="wrap-anywhere text-base font-semibold leading-tight tracking-tight outline-none">{title}</h2>
           {subtitle && <p className="mt-0.5 wrap-anywhere text-xs text-muted-foreground">{subtitle}</p>}
         </div>
-        <button type="button" className="grid size-11 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-muted" onClick={onClose} disabled={closeDisabled} aria-label={closeLabel}><X size={19} aria-hidden="true" /></button>
+        <button type="button" className="baby-icon-button baby-dialog-close" onClick={onClose} disabled={closeDisabled} aria-label={closeLabel}><X size={19} aria-hidden="true" /></button>
       </header>
       <div className={`min-h-0 overflow-y-auto overscroll-contain p-3 sm:px-4 ${fixed ? "flex-1" : ""}`}>{children}</div>
       {footer && <footer className="flex-none border-t border-border bg-card px-3 py-2 sm:px-4">{footer}</footer>}
