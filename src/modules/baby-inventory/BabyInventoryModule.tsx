@@ -1,7 +1,7 @@
 "use client";
 
 import "./workspace.css";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { BarChart3, Bell, BellPlus, Calculator, Check, ChevronRight, CircleAlert, House, Minus, Package, Pencil, Plus, RotateCcw, ShoppingBag, Store, Tag, Trash2 } from "lucide-react";
 import { dateLabel, emptyInventory, estimate, euros, namedProduct, productName, registerShop, removeOffer, removeProduct, shopOptions, stockStatus, today, total, undoPurchase, unitCost, units, type Inventory, type Offer, type OfferAmounts, type Product } from "./model";
 
@@ -39,6 +39,10 @@ export function BabyInventoryModule() {
   const [loadVersion, setLoadVersion] = useState(0);
   const [loadFailed, setLoadFailed] = useState(false);
   const [tab, setTab] = useState<"stock" | "offers" | "charts">("stock");
+  const workspace = useRef<HTMLElement>(null);
+  const pinned = useRef<HTMLDivElement>(null);
+  const positions = useRef({ stock: 0, offers: 0, charts: 0 });
+  const switchPosition = useRef<number | null>(null);
   const [lowOnly, setLowOnly] = useState(false);
   const [keptLowIds, setKeptLowIds] = useState<ReadonlySet<string>>(() => new Set());
   const [offerFilter, setOfferFilter] = useState("");
@@ -65,6 +69,27 @@ export function BabyInventoryModule() {
   const pendingReturn = useRef<{ y: number; key: string | null } | null>(null);
   const stockButtons = useRef(new Map<string, HTMLButtonElement>());
 
+
+  useLayoutEffect(() => {
+    const head = pinned.current;
+    const root = workspace.current;
+    if (!head || !root) return;
+    const measure = () => root.style.setProperty("--baby-pinned-height", `${head.offsetHeight}px`);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(head);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    if (switchPosition.current === null) return;
+    const frame = requestAnimationFrame(() => {
+      const top = switchPosition.current;
+      if (top === null) return;
+      switchPosition.current = null;
+      window.scrollTo({ top, behavior: "instant" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [tab]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -241,16 +266,18 @@ export function BabyInventoryModule() {
     data-return-focus="shops" onClick={() => open({ kind: "shops" })}><Store size={16} aria-hidden="true" />Tiendas</button>;
   function show(next: typeof tab) {
     if (tab === next) return;
+    positions.current[tab] = window.scrollY;
+    switchPosition.current = positions.current[next];
     setTab(next);
     setKeptLowIds(new Set());
     setDetailOffer(null);
     setQuantityEditing(null);
     if (!stockOutOfSync) setError("");
     setNotice("");
-    requestAnimationFrame(() => window.scrollTo({top: 0, behavior: "instant"}));
   }
 
-  return <section className="baby-workspace mx-auto w-full min-w-0 max-w-2xl space-y-3" aria-busy={saving || loading}>
+  return <section ref={workspace} className="baby-workspace mx-auto w-full min-w-0 max-w-2xl space-y-3" aria-busy={saving || loading}>
+    <div ref={pinned} className="baby-pinned" data-testid="baby-pinned">
     <nav className="baby-dock" aria-label="Compras de bebé">
       <button type="button" aria-pressed={tab === "stock"} onClick={() => show("stock")}><House size={18} aria-hidden="true" />Inventario</button>
       <button type="button" aria-pressed={tab === "offers"} onClick={() => show("offers")}><Tag size={18} aria-hidden="true" />Ofertas</button>
@@ -279,6 +306,7 @@ export function BabyInventoryModule() {
         </BabySelector>}
         {shopButton}
       </>} />
+    </div>
     {calculatorOpen && <PriceCalculator products={activeProducts} offers={inventory.offers} initialProductId={tab === "stock" ? "" : activeOfferFilter} canRecord={!loading && !loadFailed && !writesBlocked} onClose={closeCalculator} onRecord={(amounts, productId) => {
       setCalculatorOpen(false);
       open({ kind: "offer", amounts, productId }, "calculator");
@@ -377,7 +405,7 @@ export function BabyInventoryModule() {
       <p role="alert">No se pudo cargar el inventario.</p><button className={secondary} onClick={() => { setLoading(true); setLoadFailed(false); setLoadVersion(v => v + 1); }}>Reintentar</button>
     </div> : tab === "stock" ? <>
       <span className="sr-only" aria-live="polite">{stockPending ? "Guardando stock" : ""}</span>
-      <BabySectionHeading count={stockRows.length}>{lowOnly ? "Productos para reponer" : "Productos en casa"}</BabySectionHeading>
+      <div className="baby-pinned-caption"><BabySectionHeading count={stockRows.length}>{lowOnly ? "Productos para reponer" : "Productos en casa"}</BabySectionHeading></div>
       {activeProducts.length === 0 ? <InventoryEmpty mode="stock" /> :
         stockRows.length === 0 ? <p className="baby-panel baby-empty-message text-sm text-muted-foreground"><Check size={16} className="mr-1 inline text-primary" aria-hidden="true" />No tienes productos por reponer.</p> :
           <div className="baby-stock-list" role="group" aria-label="Productos en inventario">
@@ -628,7 +656,7 @@ function OfferHistory({ offers, products, onOpen }: { offers: Offer[]; products:
   }
 
   return <div className="baby-offer-feed" role="group" aria-label="Historial de ofertas">
-    <div className="baby-offer-caption"><BabySectionHeading count={offers.length}>Ofertas guardadas</BabySectionHeading></div>
+    <div className="baby-offer-caption baby-pinned-caption"><BabySectionHeading count={offers.length}>Ofertas guardadas</BabySectionHeading></div>
     {[...dates].map(([date, group]) => <section key={date} className="baby-offer-day">
       <h3 className="baby-offer-day-heading">
         {date ? <time dateTime={date}>{dateLabel(date)}</time> : "Sin fecha"}

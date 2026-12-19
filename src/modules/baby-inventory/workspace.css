@@ -324,3 +324,41 @@
   .baby-view-tools > .baby-view-switch { flex: 0 1 17rem; }
   .baby-record, .baby-chart-card { padding-inline: .9rem; }
 }
+
+/* Let records move, not the controls that describe the current view. */
+.baby-workspace { overflow-anchor: none; }
+.baby-pinned {
+  position: sticky;
+  top: var(--app-header-height);
+  z-index: 12;
+  padding-block: .2rem .35rem;
+  background: var(--background);
+}
+.baby-pinned .baby-view-head .baby-heading { min-height: 3.25rem; padding-block: .25rem; }
+.baby-pinned .baby-view-tools { min-height: 3.375rem; padding-block: .12rem; }
+.baby-pinned-caption, .baby-chart-section > .baby-section-heading {
+  position: sticky;
+  top: calc(var(--app-header-height) + var(--baby-pinned-height, 0px));
+  z-index: 4;
+  border-radius: .55rem;
+  background: var(--background);
+}
+.baby-offer-caption.baby-pinned-caption { background: var(--card); }
+.baby-offer-day-heading {
+  position: sticky;
+  top: calc(var(--app-header-height) + var(--baby-pinned-height, 0px) + var(--offer-caption-height));
+  z-index: 3;
+  background: var(--background);
+  padding-block: .22rem;
+}
+.baby-chart-section { display: block; }
+.baby-chart-section > .baby-chart-card { margin-top: .35rem; }
+.baby-offer-row { scroll-margin-block: calc(var(--baby-pinned-height, 0px) + 2.8rem) 4.75rem; }
+.baby-stock-row :where(button) { scroll-margin-block: calc(var(--baby-pinned-height, 0px) + 1.55rem) 4.75rem; }
+@media (max-width: 639px) {
+  .baby-pinned .baby-heading p { display: none; }
+  .baby-pinned .baby-view-head { box-shadow: 0 3px 8px #0f172a10; }
+}
+@media (min-width: 640px) {
+  .baby-pinned .baby-dock { margin: 0 0 .45rem; }
+}

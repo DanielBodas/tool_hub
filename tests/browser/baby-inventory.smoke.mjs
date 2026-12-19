@@ -435,9 +435,34 @@ try {
   await page.getByRole("button", {name:"Cerrar tiendas"}).click();
   const finalSaved = await (await page.request.get(api)).json();
   const extra = Array.from({length: 24}, (_, index) => ({...finalSaved.offers[0], id:`mobile-extra-${index}`, shop:`Tienda adicional ${index}`}));
-  assert.equal((await page.request.put(api,{data:{...finalSaved,offers:[...finalSaved.offers,...extra]}})).status(), 200);
+  const stockSeed = Array.from({length: 16}, (_, index) => ({
+    ...finalSaved.products.find(product => !product.archived),
+    id:`mobile-stock-${index}`, name:`Producto de prueba ${index}`, stock:4, minimum:0,
+  }));
+  assert.equal((await page.request.put(api,{data:{...finalSaved,products:[...finalSaved.products,...stockSeed],offers:[...finalSaved.offers,...extra]}})).status(), 200);
   await page.reload();
-  await page.getByRole("button",{name:"Ofertas",exact:true}).click();
+  const appHeader = page.getByTestId("app-header");
+  const pinnedHead = workspace.getByTestId("baby-pinned");
+  async function checkPinned(view, filter, caption) {
+    await expect(viewHead.getByRole("heading", {name:view})).toBeVisible();
+    await expect(filter).toBeVisible();
+    const [bar, top, filterBox] = await Promise.all([appHeader.boundingBox(), pinnedHead.boundingBox(), filter.boundingBox()]);
+    assert.ok(Math.abs(top.y - (bar.y + bar.height)) <= 1, `${view}: controls stay below the app bar`);
+    assert.ok(filterBox.y >= top.y && filterBox.y + filterBox.height <= top.y + top.height + 1,
+      `${view}: filters stay inside the visible header`);
+    if (caption) {
+      const row = await caption.boundingBox();
+      assert.ok(Math.abs(row.y - (top.y + top.height)) <= 2, `${view}: list caption stays below the filters`);
+    }
+  }
+  await expect(page.getByRole("heading", {name:"Producto de prueba 15",exact:true})).toBeVisible();
+  await expect(page.getByTestId("startup-splash")).toBeHidden();
+  await page.evaluate(() => scrollTo(0, 460));
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(460);
+  await checkPinned("Inventario", page.getByRole("group", {name:"Filtrar inventario"}), page.locator(".baby-pinned-caption"));
+  if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-stock-scrolled.png"});
+  await dock.getByRole("button",{name:"Ofertas",exact:true}).click();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
   const repeatedDate = page.locator(".baby-offer-day").filter({has:page.locator(`h3 time[datetime="${finalSaved.offers[0].date}"]`)});
   await expect(repeatedDate.locator("h3")).toHaveCount(1);
   await expect(repeatedDate.locator("article")).toHaveCount(25);
@@ -446,15 +471,28 @@ try {
   const beforeScroll = await page.evaluate(() => scrollY);
   assert.ok(beforeScroll > 0);
   const labels = page.locator(".baby-offer-caption");
+  await checkPinned("Ofertas", page.getByRole("combobox",{name:"Filtrar ofertas por producto"}), labels);
   await expect(labels).toContainText("Ofertas guardadas");
   const heading = await labels.boundingBox();
-  const appHeader = await page.getByTestId("app-header").boundingBox();
-  assert.ok(Math.abs(heading.y - (appHeader.y + appHeader.height)) <= 1, "offer labels stay beneath the app bar when scrolling");
+  const dateHeading = await repeatedDate.locator("h3").boundingBox();
+  assert.ok(Math.abs(dateHeading.y - (heading.y + heading.height)) <= 2, "visible offers keep their date");
   assert.ok(heading.height <= 27, "offer labels take less than one data row");
+  if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-offers-scrolled.png"});
   if (!process.env.BABY_DESKTOP) {
-    const dock = await page.getByRole("navigation",{name:"Compras de bebé"}).boundingBox();
-    assert.ok(dock.y >= 0 && dock.y + dock.height <= 680, "navigation stays within the mobile viewport");
+    const dockRect = await dock.boundingBox();
+    assert.ok(dockRect.y >= 0 && dockRect.y + dockRect.height <= 680, "navigation stays within the mobile viewport");
   }
+  await dock.getByRole("button", {name:"Inventario"}).click();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(460);
+  await dock.getByRole("button", {name:"Gráficas"}).click();
+  await expect(viewHead.getByRole("heading", {name:"Gráficas"})).toBeVisible();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.evaluate(() => scrollTo(0, 220));
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  await checkPinned("Gráficas", page.getByRole("combobox",{name:"Producto de la gráfica"}));
+  if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-charts-scrolled.png"});
+  await dock.getByRole("button", {name:"Ofertas",exact:true}).click();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(beforeScroll);
   await deepRow.click();
   await expect(detail).toBeVisible();
   assert.equal(await page.evaluate(() => scrollY), beforeScroll);
