@@ -455,3 +455,4 @@
 .baby-purchase-amount { font-size: .66rem; font-weight: 710; line-height: 1; overflow-wrap: anywhere; align-self: end; font-variant-numeric: tabular-nums; }
 .baby-purchase-track { width: 62%; max-width: 2rem; justify-self: center; display: flex; align-items: flex-end; background: var(--baby-input); border-radius: .42rem; }
 .baby-purchase-track > span { width: 100%; border-radius: inherit; background: var(--primary); }
+.baby-insight-card .baby-selector > select { height: var(--baby-control-height); padding-block: 0; }

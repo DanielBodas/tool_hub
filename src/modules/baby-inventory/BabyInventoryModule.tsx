@@ -48,6 +48,7 @@ export function BabyInventoryModule() {
   const [offerFilter, setOfferFilter] = useState("");
   const [chartFilter, setChartFilter] = useState("");
   const [chartView, setChartView] = useState<ChartView>("prices");
+  const [trendShops, setTrendShops] = useState<Record<string, string>>({});
   const [calculatorOpen, setCalculatorOpen] = useState(false);
   const calculatorButton = useRef<HTMLButtonElement>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
@@ -417,7 +418,11 @@ export function BabyInventoryModule() {
               onEdit={() => open({ kind: "product", item: product })}
               onAlert={() => open({ kind: "alert", item: product })} />)}
           </div>}
-    </> : tab === "charts" ? <OfferCharts offers={inventory.offers} productId={chartProduct?.id ?? ""} view={chartView} onChange={setChartView} /> : <>
+    </> : tab === "charts" ? <OfferCharts offers={inventory.offers} productId={chartProduct?.id ?? ""} view={chartView} onChange={setChartView}
+      trendShop={chartProduct ? trendShops[chartProduct.id] ?? "" : ""}
+      onTrendShopChange={shop => {
+        if (chartProduct) setTrendShops(shops => ({ ...shops, [chartProduct.id]: shop }));
+      }} /> : <>
       {!offers.length && <><BabySectionHeading count={0}>Ofertas guardadas</BabySectionHeading><InventoryEmpty mode="offers" /></>}
       {visibleOffers.length > 0 && <OfferHistory offers={visibleOffers} products={productById} onOpen={setDetailOffer} />}
     </>}

@@ -95,8 +95,9 @@ export function removeOffer(inventory: Inventory, offerId: string): Inventory | 
   return { ...inventory, offers, products };
 }
 
-export function priceHistory(offers: Offer[], productId: string) {
-  const all = offers.filter(o => o.productId === productId);
+export function priceHistory(offers: Offer[], productId: string, shop = "") {
+  const filter = shopKey(shop);
+  const all = offers.filter(o => o.productId === productId && (!filter || shopKey(o.shop) === filter));
   const ordered = all.filter(o => o.date).sort((a, b) => a.date.localeCompare(b.date));
   return {
     entries: ordered.slice(-12).map(offer => ({ id: offer.id, date: offer.date, shop: offer.shop, cents: unitCost(offer) })),

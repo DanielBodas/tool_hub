@@ -2,9 +2,9 @@
 
 import { useId, useState } from "react";
 import { ChevronLeft, ChevronRight, LineChart, ShoppingBag, Store } from "lucide-react";
-import { BabySectionHeading, BabySegments } from "./BabyControls";
+import { BabySectionHeading, BabySegments, BabySelector } from "./BabyControls";
 import { InventoryEmpty } from "./InventoryVisuals";
-import { dateLabel, euros, historyMedian, priceHistory, pricesByShop, purchaseHistory, type Offer } from "./model";
+import { dateLabel, euros, historyMedian, priceHistory, pricesByShop, purchaseHistory, shopOptions, type Offer } from "./model";
 
 const tabs = [
   { id: "prices", title: "Evolución", icon: LineChart },
@@ -16,8 +16,9 @@ const number = new Intl.NumberFormat("es-ES");
 const monthName = new Intl.DateTimeFormat("es-ES", { month: "short", timeZone: "UTC" });
 const fullMonth = new Intl.DateTimeFormat("es-ES", { month: "long", year: "numeric", timeZone: "UTC" });
 
-export function OfferCharts({ offers, productId, view, onChange }: {
+export function OfferCharts({ offers, productId, view, onChange, trendShop, onTrendShopChange }: {
   offers: Offer[]; productId: string; view: ChartView; onChange: (view: ChartView) => void;
+  trendShop: string; onTrendShopChange: (shop: string) => void;
 }) {
   if (!productId) return <><BabySectionHeading>Precios guardados</BabySectionHeading><InventoryEmpty mode="charts" /></>;
   return <div className="baby-insights">
@@ -25,7 +26,7 @@ export function OfferCharts({ offers, productId, view, onChange }: {
       {tabs.map(({ id, title, icon: Icon }) => <button key={id} type="button" className="baby-choice"
         aria-pressed={view === id} onClick={() => onChange(id)}><Icon size={16} aria-hidden="true" />{title}</button>)}
     </BabySegments>
-    {view === "prices" ? <PriceTrend history={priceHistory(offers, productId)} />
+    {view === "prices" ? <PriceTrend offers={offers} productId={productId} selectedShop={trendShop} onShopChange={onTrendShopChange} />
       : view === "shops" ? <ShopChart key={productId} shops={pricesByShop(offers, productId)} />
       : <PurchaseChart data={purchaseHistory(offers, productId)} />}
   </div>;
@@ -43,8 +44,14 @@ function ChartStat({ label, value, primary = false }: { label: string; value: st
   return <div><dt>{label}</dt><dd className={primary ? "text-primary" : ""}>{value}</dd></div>;
 }
 
-function PriceTrend({ history }: { history: ReturnType<typeof priceHistory> }) {
-  const { entries, count, best, undated } = history;
+function PriceTrend({ offers, productId, selectedShop, onShopChange }: {
+  offers: Offer[]; productId: string; selectedShop: string; onShopChange: (shop: string) => void;
+}) {
+  const shops = shopOptions({ offers: offers.filter(offer => offer.productId === productId) });
+  const selected = shops.find(shop => shop.localeCompare(selectedShop, "es", { sensitivity: "accent" }) === 0);
+  const shop = selected ?? (shops.length === 1 ? shops[0] : "");
+  const mixed = !shop && shops.length > 1;
+  const { entries, count, best, undated } = priceHistory(offers, productId, shop);
   const latest = entries.at(-1);
   const median = historyMedian(entries);
   const dated = entries.length;
@@ -62,10 +69,14 @@ function PriceTrend({ history }: { history: ReturnType<typeof priceHistory> }) {
     : `€ por unidad · ${count > dated ? `últimos ${dated} de ${count}` : `${dated} ${dated === 1 ? "precio" : "precios"}`}`;
 
   return <ChartPanel title="Evolución del precio por unidad" note={note}>
+    <BabySelector label="Tienda" aria-label="Tienda de la evolución" value={shop} onChange={event => onShopChange(event.target.value)}>
+      {shops.length > 1 && <option value="">Todas las tiendas</option>}
+      {shops.map(name => <option key={name} value={name}>{name}</option>)}
+    </BabySelector>
     <dl className="baby-insight-stats">
       <ChartStat label="Último por fecha" value={latest ? euros(latest.cents, 4) : "—"} primary />
       <ChartStat label="Mediana gráfica" value={median !== null ? euros(median, 4) : "—"} />
-      <ChartStat label="Mínimo histórico" value={best !== null ? euros(best, 4) : "—"} />
+      <ChartStat label={shop ? "Mínimo tienda" : "Mínimo histórico"} value={best !== null ? euros(best, 4) : "—"} />
     </dl>
     {!latest ? <p className="baby-insight-note">Estas ofertas no tienen fecha. Sus precios sí cuentan por tienda.</p>
       : dated === 1 ? <p className="baby-insight-note">Solo hay un precio guardado con fecha para este producto.</p> : <>
@@ -74,9 +85,9 @@ function PriceTrend({ history }: { history: ReturnType<typeof priceHistory> }) {
           <line x1="52" x2="312" y1={y(price)} y2={y(price)} stroke="currentColor" opacity=".17" />
           <text x="50" y={y(price) + 3} textAnchor="end" className="fill-muted-foreground text-[11px]">{euros(price, 4)}</text>
         </g>)}
-        <polygon points={` ${points[0].x},117 ${points.map(p => `${p.x},${p.y}`).join(" ")} ${points.at(-1)!.x},117`} className="fill-primary/10" />
+        {!mixed && <polygon points={` ${points[0].x},117 ${points.map(p => `${p.x},${p.y}`).join(" ")} ${points.at(-1)!.x},117`} className="fill-primary/10" />}
         {median !== null && high > low && <line x1="52" x2="312" y1={y(median)} y2={y(median)} strokeDasharray="4 3" className="stroke-muted-foreground" opacity=".65" />}
-        <polyline points={points.map(p => `${p.x},${p.y}`).join(" ")} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" className="text-primary" />
+        {!mixed && <polyline points={points.map(p => `${p.x},${p.y}`).join(" ")} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" className="text-primary" />}
         {points.map((p, index) => <circle key={p.id} cx={p.x} cy={p.y} r={index === points.length - 1 ? 4 : 2.7} className="fill-primary">
           <title>{dateLabel(p.date)} · {p.shop}: {euros(p.cents, 4)} / ud.</title>
         </circle>)}
@@ -85,8 +96,9 @@ function PriceTrend({ history }: { history: ReturnType<typeof priceHistory> }) {
       </svg>
       <ul className="sr-only" aria-label="Precios de la gráfica">{entries.map(p => <li key={p.id}>{dateLabel(p.date)}, {p.shop}, {euros(p.cents, 4)} por unidad</li>)}</ul>
     </>}
-    {latest && (undated > 0 || (dated > 1 && high > low)) && <p className="baby-insight-note">
-      {dated > 1 && high > low && "Línea discontinua: mediana."} {undated > 0 && `${undated} sin fecha, fuera de la gráfica.`}
+    {latest && (undated > 0 || (dated > 1 && (mixed || high > low))) && <p className="baby-insight-note">
+      {dated > 1 && mixed ? "Cada punto es una oferta. Elige una tienda para ver su evolución."
+        : dated > 1 && high > low ? "Línea discontinua: mediana." : ""} {undated > 0 && `${undated} sin fecha, fuera de la gráfica.`}
     </p>}
   </ChartPanel>;
 }

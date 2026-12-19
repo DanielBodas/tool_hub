@@ -194,3 +194,21 @@ test("monthly purchases use actual quantities, exclude undone and unrelated offe
   assert.equal(snapshot.knownUnits, 145);
   assert.equal(purchaseHistory([], a.productId, "2026-02-01").count, 0);
 });
+
+
+test("trend by store uses only that store's prices, including undated lows", () => {
+  const values = [
+    { ...a, id:"today", shop:"Tienda A" },
+    { ...a, id:"older", shop:"  TIENDA   A ", date:"2026-12-01", price:2800 },
+    { ...a, id:"undated", shop:"Tienda A", date:"", price:1200 },
+    { ...a, id:"cheap", shop:"Tienda B", price:800 },
+    { ...a, id:"other", shop:"Tienda A", productId:"other", price:400 },
+  ];
+  const filtered = priceHistory(values, "item", "tienda a");
+  assert.deepEqual(filtered.entries.map(row => row.id), ["older", "today"]);
+  assert.equal(filtered.best, 14);
+  assert.equal(filtered.undated, 1);
+  assert.equal(historyMedian(filtered.entries), 25);
+  assert.equal(priceHistory(values, "item").best, 10);
+  assert.equal(priceHistory(values, "item", "No existe").best, null);
+});
