@@ -29,13 +29,11 @@ export function BabyViewHeader({ title, description, action, controls }: {
 }) {
   return <header className="baby-panel baby-view-head" data-testid="baby-view-head">
     <div className="baby-heading">
-      <div className="min-w-0">
-        <h1>{title}</h1>
-        <p>{description}</p>
-      </div>
-      {action}
+      <h1>{title}</h1>
+      <p>{description}</p>
     </div>
     <div className="baby-view-tools" data-testid="baby-view-tools">{controls}</div>
+    <div className="baby-view-action">{action}</div>
   </header>;
 }
 

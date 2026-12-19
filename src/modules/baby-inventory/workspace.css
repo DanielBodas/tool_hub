@@ -362,3 +362,61 @@
 @media (min-width: 640px) {
   .baby-pinned .baby-dock { margin: 0 0 .45rem; }
 }
+
+/* On phones the dock identifies the view, so only its working controls need
+   to stay at the top. Desktop keeps the full title and supporting text. */
+.baby-view-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "title action" "tools tools";
+  align-items: center;
+}
+.baby-view-head .baby-heading { display: block; grid-area: title; min-width: 0; }
+.baby-view-tools { grid-area: tools; }
+.baby-view-action { grid-area: action; padding-inline: .5rem .7rem; }
+.baby-offer-feed { --offer-date-offset: var(--offer-caption-height); }
+.baby-offer-day-heading {
+  top: calc(var(--app-header-height) + var(--baby-pinned-height, 0px) + var(--offer-date-offset));
+}
+.baby-calculator-history .baby-selector > span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+@media (max-width: 639px) {
+  .baby-workspace { padding-bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px)); }
+  .baby-dock { padding: .2rem; }
+  .baby-dock button { min-height: 2.75rem; }
+  .baby-dock svg { width: 1rem; height: 1rem; }
+  .baby-pinned { padding-block: .16rem .22rem; }
+  .baby-view-head { grid-template-areas: "tools action"; }
+  .baby-pinned .baby-view-head .baby-heading {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    min-height: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    padding: 0;
+  }
+  .baby-pinned .baby-view-tools {
+    min-height: 0;
+    border-top: 0;
+    padding: .125rem 0 .125rem .25rem;
+    gap: .25rem;
+  }
+  .baby-view-action { padding-inline: .25rem; }
+  .baby-view-action .baby-view-add { width: 2.75rem; padding: 0; border-radius: .75rem; }
+  .baby-view-tools .baby-view-switch { padding: 0; }
+  .baby-view-tools .baby-inline-action { padding-inline: .25rem; }
+  .baby-view-tools .baby-inline-action svg { width: .875rem; height: .875rem; }
+  .baby-view-tools > .baby-selector select { height: var(--baby-control-height); padding: 0 .45rem; }
+  .baby-pinned-caption .baby-section-heading,
+  .baby-chart-section > .baby-section-heading { min-height: 1.25rem; }
+  .baby-offer-feed { --offer-date-offset: 0px; }
+  .baby-offer-caption.baby-pinned-caption { position: static; min-height: 1.25rem; }
+}

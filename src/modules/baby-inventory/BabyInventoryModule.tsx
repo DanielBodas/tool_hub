@@ -289,7 +289,7 @@ export function BabyInventoryModule() {
     <BabyViewHeader title={title} description={description}
       action={<button className={`${primary} baby-quick-action baby-view-add`} disabled={formDisabled}
         data-return-focus={isStock ? "new-product" : "new-offer"} aria-label={addLabel} onClick={add}>
-        <Plus size={16} aria-hidden="true" /><span className="hidden min-[360px]:inline">{addLabel}</span><span className="min-[360px]:hidden">Añadir</span>
+        <Plus size={18} aria-hidden="true" /><span className="hidden sm:inline">{addLabel}</span>
       </button>}
       controls={isStock ? <BabySegments label="Filtrar inventario">
         <button type="button" className="baby-choice" aria-pressed={!lowOnly} onClick={() => { setLowOnly(false); setKeptLowIds(new Set()); }}>Todos <span className="baby-tally">{activeProducts.length}</span></button>
@@ -297,17 +297,17 @@ export function BabyInventoryModule() {
       </BabySegments> : <>
         {tab === "offers" ? <BabySelector label="Producto" aria-label="Filtrar ofertas por producto" value={activeOfferFilter}
           onChange={event => setOfferFilter(event.target.value)} disabled={!offeredProducts.length}>
-          <option value="">Todos los productos</option>
+          <option value="">Todos</option>
           {offeredProducts.map(product => <option key={product.id} value={product.id}>{productName(product)}</option>)}
         </BabySelector> : <BabySelector label="Producto" aria-label="Producto de la gráfica" value={chartProduct?.id ?? ""}
           onChange={event => setChartFilter(event.target.value)} disabled={!chartProduct}>
-          {!chartProduct && <option value="">Sin precios guardados</option>}
+          {!chartProduct && <option value="">Sin precios</option>}
           {offeredProducts.map(product => <option key={product.id} value={product.id}>{productName(product)}</option>)}
         </BabySelector>}
         {shopButton}
       </>} />
     </div>
-    {calculatorOpen && <PriceCalculator products={activeProducts} offers={inventory.offers} initialProductId={tab === "stock" ? "" : activeOfferFilter} canRecord={!loading && !loadFailed && !writesBlocked} onClose={closeCalculator} onRecord={(amounts, productId) => {
+    {calculatorOpen && <PriceCalculator products={activeProducts} offers={inventory.offers} initialProductId={tab === "charts" ? chartProduct?.id : tab === "offers" ? activeOfferFilter : undefined} canRecord={!loading && !loadFailed && !writesBlocked} onClose={closeCalculator} onRecord={(amounts, productId) => {
       setCalculatorOpen(false);
       open({ kind: "offer", amounts, productId }, "calculator");
     }} />}

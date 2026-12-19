@@ -20,6 +20,7 @@ export function PriceCalculator({ onClose, onRecord, canRecord, products, offers
   const [units, setUnits] = useState("");
   const [picked, setPicked] = useState(initialProductId ?? "");
   const productId = picked === "__none__" ? "" : products.some(p => p.id === picked) ? picked : products.length === 1 ? products[0].id : "";
+  const product = products.find(p => p.id === productId);
   const result = quickUnitPrice(price, units);
   const history = productId ? calculatorHistory(offers, productId) : null;
   const reference = result && productId ? estimate({ ...result.amounts, productId, date: today() }, offers) : null;
@@ -43,15 +44,16 @@ export function PriceCalculator({ onClose, onRecord, canRecord, products, offers
         </span>
         <span className="block text-xs tabular-nums text-muted-foreground">{result ? `${euros(result.totalCents)} ÷ ${result.totalUnits} ud.` : price && units ? "Revisa importe y unidades" : "Introduce importe y unidades"}</span>
       </output>
-      <section aria-label="Comparar con mis ofertas" className="space-y-2">
-        <BabySelector label="Comparar con" aria-label="Comparar con" disabled={!products.length} value={productId} onChange={event => setPicked(event.target.value || "__none__")}>
-            <option value="">{products.length ? "Elige producto" : "Sin productos"}</option>
+      <section aria-label="Comparar con mis ofertas" className="baby-calculator-history space-y-2">
+        <BabySelector label="Producto" aria-label="Producto del historial" disabled={!products.length} value={productId}
+          title={product ? productName(product) : undefined} onChange={event => setPicked(event.target.value || "__none__")}>
+            <option value="">{products.length ? "Sin comparar" : "Sin productos"}</option>
             {products.map(p => <option key={p.id} value={p.id}>{productName(p)}</option>)}
         </BabySelector>
         <HistoryPrices best={history?.best} latest={history?.latest} />
         <div className="min-h-8 content-start" aria-live="polite">
           {reference ? <HistoryComparison reference={reference} /> :
-            <p className="text-[11px] text-muted-foreground">{!products.length ? "Aún no tienes precios guardados." : !productId ? "Elige un producto para ver sus precios guardados." : !history
+            <p className="text-[11px] text-muted-foreground">{!products.length ? "Aún no tienes precios guardados." : !productId ? "Historial opcional por producto." : !history
               ? "Sin precios anteriores de este producto." : result ? "Sin registros recientes para comparar." : "Introduce un precio para compararlo."}</p>}
         </div>
       </section>

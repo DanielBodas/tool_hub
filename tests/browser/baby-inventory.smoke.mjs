@@ -364,12 +364,15 @@ try {
   await expect(nextPlus).toBeVisible();
   await page.getByRole("button",{name:/^Todos/}).click();
   await fillCalculator();
-  const chooser = calculator.getByRole("combobox", {name:"Comparar con"});
+  const chooser = calculator.getByRole("combobox", {name:"Producto del historial"});
+  await expect(chooser.locator("option:checked")).toHaveText("Sin comparar");
   const blankCalc = await calculator.boundingBox();
   await chooser.selectOption({label:"Toallitas"});
   await expect(calculator.getByText(/Sin precios anteriores/)).toBeVisible();
   assert.deepEqual(await calculator.boundingBox(), blankCalc);
   await chooser.selectOption({label:"Pañales"});
+  await expect(chooser.locator("option:checked")).toHaveText("Pañales");
+  if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-calculator-product.png"});
   assert.deepEqual(await calculator.boundingBox(), blankCalc);
   await expect(calculator.getByText(/Precio similar|más barata/)).toBeVisible();
   await expect(calculator.locator("dl > div").filter({hasText:"Mejor precio"})).toContainText("0,20");
@@ -450,6 +453,12 @@ try {
     assert.ok(Math.abs(top.y - (bar.y + bar.height)) <= 1, `${view}: controls stay below the app bar`);
     assert.ok(filterBox.y >= top.y && filterBox.y + filterBox.height <= top.y + top.height + 1,
       `${view}: filters stay inside the visible header`);
+    if (!process.env.BABY_DESKTOP) {
+      assert.ok(top.height <= 57, `${view}: only one compact row remains pinned`);
+      const action = await viewHead.getByRole("button", {name: view === "Inventario" ? "Añadir producto" : "Nueva oferta"}).boundingBox();
+      assert.ok(action.width >= 44 && action.height >= 44 && Math.abs(action.y - filterBox.y) <= 4,
+        `${view}: the add action is on the filter row and remains tappable`);
+    }
     if (caption) {
       const row = await caption.boundingBox();
       assert.ok(Math.abs(row.y - (top.y + top.height)) <= 2, `${view}: list caption stays below the filters`);
@@ -471,11 +480,13 @@ try {
   const beforeScroll = await page.evaluate(() => scrollY);
   assert.ok(beforeScroll > 0);
   const labels = page.locator(".baby-offer-caption");
-  await checkPinned("Ofertas", page.getByRole("combobox",{name:"Filtrar ofertas por producto"}), labels);
+  await checkPinned("Ofertas", page.getByRole("combobox",{name:"Filtrar ofertas por producto"}), process.env.BABY_DESKTOP ? labels : undefined);
   await expect(labels).toContainText("Ofertas guardadas");
   const heading = await labels.boundingBox();
   const dateHeading = await repeatedDate.locator("h3").boundingBox();
-  assert.ok(Math.abs(dateHeading.y - (heading.y + heading.height)) <= 2, "visible offers keep their date");
+  const offerTop = await pinnedHead.boundingBox();
+  const expectedDateY = process.env.BABY_DESKTOP ? heading.y + heading.height : offerTop.y + offerTop.height;
+  assert.ok(Math.abs(dateHeading.y - expectedDateY) <= 2, "visible offers keep their date without a second mobile heading");
   assert.ok(heading.height <= 27, "offer labels take less than one data row");
   if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-offers-scrolled.png"});
   if (!process.env.BABY_DESKTOP) {
@@ -537,7 +548,7 @@ try {
   const historySelectStyle = await controlStyle(offersFilter);
   await offersFilter.selectOption("legacy-product");
   await launch.click();
-  await expect(calculator.getByRole("combobox",{name:"Comparar con"})).toHaveValue("legacy-product");
+  await expect(calculator.getByRole("combobox",{name:"Producto del historial"})).toHaveValue("legacy-product");
   await calculator.getByRole("button",{name:"Cerrar calculadora"}).click();
   await expect(page.getByLabel("Historial de ofertas").locator("article")).toHaveCount(1);
   await legacyRow.click();
@@ -549,6 +560,11 @@ try {
   const chartSelector = page.getByRole("combobox",{name:"Producto de la gráfica"});
   assert.deepEqual(await controlStyle(chartSelector), historySelectStyle);
   await chartSelector.selectOption({label:longName});
+  await launch.click();
+  const chartHistoryProduct = calculator.getByRole("combobox",{name:"Producto del historial"});
+  await expect(chartHistoryProduct).toHaveValue("legacy-product");
+  await expect(chartHistoryProduct.locator("option:checked")).toHaveText(longName);
+  await calculator.getByRole("button",{name:"Cerrar calculadora"}).click();
   await expect(page.getByText(/Estas ofertas no tienen fecha/)).toBeVisible();
   await expect(page.getByRole("region",{name:"Mejor precio por tienda"})).toContainText("0,185");
   await page.getByRole("button",{name:"Ofertas",exact:true}).click();
