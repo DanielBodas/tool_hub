@@ -1,21 +1,17 @@
 "use client";
 
-import { useId, useState } from "react";
-import { Activity, Store, Trophy } from "lucide-react";
-import { BabyMetricPair, BabySelector } from "./BabyControls";
+import { useId } from "react";
+import { Trophy } from "lucide-react";
+import { BabyMetricPair, BabySectionHeading } from "./BabyControls";
 import { InventoryEmpty } from "./InventoryVisuals";
-import { dateLabel, euros, priceHistory, pricesByShop, productName, type Offer, type Product } from "./model";
+import { dateLabel, euros, priceHistory, pricesByShop, type Offer } from "./model";
 
-export function OfferCharts({ offers, products, initialProductId }: { offers: Offer[]; products: Product[]; initialProductId?: string }) {
-  const [picked, setPicked] = useState(initialProductId ?? "");
+export function OfferCharts({ offers, productId }: { offers: Offer[]; productId: string }) {
   const id = useId();
-  const recorded = new Set(offers.map(o => o.productId));
-  const options = products.filter(p => recorded.has(p.id));
-  const current = options.find(p => p.id === picked) ?? options[0];
-  const { entries, count, best, undated } = priceHistory(offers, current?.id ?? "");
+  const { entries, count, best, undated } = priceHistory(offers, productId);
   const latest = entries.at(-1);
-  const shops = pricesByShop(offers, current?.id ?? "");
-  if (!current || best === null) return <InventoryEmpty mode="charts" />;
+  const shops = pricesByShop(offers, productId);
+  if (!productId || best === null) return <><BabySectionHeading>Precios guardados</BabySectionHeading><InventoryEmpty mode="charts" /></>;
 
   const high = Math.max(...entries.map(p => p.cents));
   const low = Math.min(...entries.map(p => p.cents));
@@ -29,11 +25,9 @@ export function OfferCharts({ offers, products, initialProductId }: { offers: Of
   const guides = high === low ? [high] : [high, low];
 
   return <div className="space-y-3">
-    <BabySelector label="Producto" aria-label="Producto de la gráfica" value={current.id} onChange={event => setPicked(event.target.value)}>
-      {options.map(p => <option key={p.id} value={p.id}>{productName(p)}</option>)}
-    </BabySelector>
-    <section className="baby-panel space-y-3 p-3" aria-labelledby={id}>
-    <h2 id={id} className="baby-section-caption"><Activity size={14} aria-hidden="true" />Evolución del precio por unidad</h2>
+    <section className="baby-chart-section" aria-labelledby={id}>
+    <BabySectionHeading id={id}>Evolución del precio por unidad</BabySectionHeading>
+    <div className="baby-panel baby-chart-card space-y-3">
     <BabyMetricPair>
       <div className="baby-metric"><dt className="text-xs text-muted-foreground">Último por fecha</dt><dd className="font-black tabular-nums text-primary">{latest ? euros(latest.cents, 4) : "—"}</dd></div>
       <div className="baby-metric"><dt className="flex items-center justify-center gap-1 text-xs text-muted-foreground"><Trophy size={14} className="text-primary" aria-hidden="true" />Mejor guardado</dt><dd className="font-black tabular-nums">{euros(best, 4)}</dd></div>
@@ -56,6 +50,7 @@ export function OfferCharts({ offers, products, initialProductId }: { offers: Of
       {count > entries.length && <p className="text-center text-xs text-muted-foreground">Últimos {entries.length} de {count} precios guardados.</p>}
     </>}
     {undated > 0 && latest && <p className="text-xs text-muted-foreground">{undated} {undated === 1 ? "oferta sin fecha, fuera" : "ofertas sin fecha, fuera"} de la evolución.</p>}
+    </div>
     </section>
     <ShopChart shops={shops} />
   </div>;
@@ -65,8 +60,9 @@ function ShopChart({ shops }: { shops: ReturnType<typeof pricesByShop> }) {
   const id = useId();
   if (!shops.length) return null;
   const max = shops.at(-1)!.best;
-  return <section aria-labelledby={id} className="baby-panel space-y-3 p-3">
-    <h2 id={id} className="baby-section-caption"><Store size={14} aria-hidden="true" />Mejor precio por tienda</h2>
+  return <section aria-labelledby={id} className="baby-chart-section">
+    <BabySectionHeading id={id}>Mejor precio por tienda</BabySectionHeading>
+    <div className="baby-panel baby-chart-card space-y-3">
     <p className="text-xs text-muted-foreground">Precios registrados por ti, no precios actuales.</p>
     <ul className="space-y-2.5">
       {shops.slice(0, 5).map((shop, index) => <li key={shop.shop} className="space-y-0.5">
@@ -80,5 +76,6 @@ function ShopChart({ shops }: { shops: ReturnType<typeof pricesByShop> }) {
       </li>)}
     </ul>
     {shops.length > 5 && <p className="text-xs text-muted-foreground">Las 5 tiendas más baratas de {shops.length} registradas.</p>}
+    </div>
   </section>;
 }

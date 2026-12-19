@@ -22,15 +22,26 @@ try {
   await expect(page.getByRole("heading", { name:"Inventario y ofertas de bebé", exact:true })).toBeVisible();
   await page.goto(path);
   await expect(page.getByRole("button",{name:"Añadir producto"})).toHaveCount(1);
-  await expect(page.getByRole("button",{name:"Gráficas"})).toHaveCount(0);
-  const stockSwitch = page.getByRole("group", {name:"Filtrar inventario"});
-  const segmentStyle = locator => locator.evaluate(el => {
-    const button = el.querySelector("button");
-    const style = getComputedStyle(button);
-    return [getComputedStyle(el).backgroundColor, style.borderRadius, style.minHeight];
-  });
-  await page.getByRole("button",{name:"Ofertas",exact:true}).click();
-  await page.getByRole("button",{name:"Gráficas"}).click();
+  const workspace = page.locator("#app-workspace");
+  const dock = workspace.getByRole("navigation", {name:"Compras de bebé"});
+  const viewHead = workspace.getByTestId("baby-view-head");
+  const toolRow = viewHead.getByTestId("baby-view-tools");
+  await expect(viewHead.getByRole("button", {name:"Añadir producto"})).toBeEnabled();
+  const layout = async () => {
+    const header = await viewHead.boundingBox();
+    const tools = await toolRow.boundingBox();
+    return [header.x, header.y, header.width, header.height, tools.y - header.y, tools.height];
+  };
+  const stockLayout = await layout();
+  await expect(viewHead.getByRole("heading", {name:"Inventario"})).toBeVisible();
+  await dock.getByRole("button", {name:"Ofertas",exact:true}).click();
+  await expect(viewHead.getByRole("heading", {name:"Ofertas"})).toBeVisible();
+  assert.deepEqual(await layout(), stockLayout, "Ofertas uses the same header and control row geometry");
+  await dock.getByRole("button",{name:"Gráficas"}).click();
+  await expect(viewHead.getByRole("heading", {name:"Gráficas"})).toBeVisible();
+  assert.deepEqual(await layout(), stockLayout, "Gráficas uses the same header and control row geometry");
+  await expect(dock.getByRole("button", {name:"Gráficas"})).toHaveAttribute("aria-pressed", "true");
+  await expect(dock.getByRole("button", {name:"Ofertas"})).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByText("Aún no hay precios para mostrar")).toBeVisible();
   await expect(page.getByRole("button",{name:"Nueva oferta"})).toHaveCount(1);
   await page.getByRole("button",{name:"Inventario"}).click();
@@ -73,7 +84,6 @@ try {
   if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-register.png",fullPage:true});
   await productRegister.getByRole("button", {name:"Guardar producto"}).click();
   await expect(page.getByText("Producto guardado.")).toBeVisible();
-  const stockSwitchStyle = await segmentStyle(stockSwitch);
   const controlStyle = locator => locator.evaluate(el => {
     const style = getComputedStyle(el);
     return [style.minHeight, style.borderRadius, style.backgroundColor, style.fontSize];
@@ -144,7 +154,6 @@ try {
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-stock.png",fullPage:true});
   await page.getByRole("button", {name:"Ofertas",exact:true}).click();
-  assert.deepEqual(await segmentStyle(page.getByRole("group", {name:"Vistas de ofertas"})), stockSwitchStyle);
   await page.getByRole("button", {name:"Tiendas",exact:true}).click();
   assert.deepEqual(await controlStyle(page.getByLabel("Nombre de la tienda o web")), quantityInputStyle);
   await page.getByLabel("Nombre de la tienda o web").fill("Tienda A");
@@ -219,7 +228,7 @@ try {
   if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-offers.png",fullPage:true});
   const days = offerList.locator(".baby-offer-day");
   await expect(days).toHaveCount(2);
-  assert.deepEqual(await days.locator("h2 time").evaluateAll(nodes => nodes.map(node => node.dateTime)),
+  assert.deepEqual(await days.locator("h3 time").evaluateAll(nodes => nodes.map(node => node.dateTime)),
     [secondDate, firstDate]);
   await expect(days.first()).toContainText("Tienda B");
   await expect(days.last()).toContainText("Tienda A");
@@ -429,8 +438,8 @@ try {
   assert.equal((await page.request.put(api,{data:{...finalSaved,offers:[...finalSaved.offers,...extra]}})).status(), 200);
   await page.reload();
   await page.getByRole("button",{name:"Ofertas",exact:true}).click();
-  const repeatedDate = page.locator(".baby-offer-day").filter({has:page.locator(`h2 time[datetime="${finalSaved.offers[0].date}"]`)});
-  await expect(repeatedDate.locator("h2")).toHaveCount(1);
+  const repeatedDate = page.locator(".baby-offer-day").filter({has:page.locator(`h3 time[datetime="${finalSaved.offers[0].date}"]`)});
+  await expect(repeatedDate.locator("h3")).toHaveCount(1);
   await expect(repeatedDate.locator("article")).toHaveCount(25);
   const deepRow = page.getByRole("button",{name:/^Ver oferta: Tienda adicional 1,/});
   await deepRow.scrollIntoViewIfNeeded();
@@ -484,6 +493,9 @@ try {
     await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-offer-long.png"});
   }
   const offersFilter = page.getByRole("combobox",{name:"Filtrar ofertas por producto"});
+  await offersFilter.evaluate(select => {
+    if (select.getBoundingClientRect().right > innerWidth) throw Error("Product filter overflow");
+  });
   const historySelectStyle = await controlStyle(offersFilter);
   await offersFilter.selectOption("legacy-product");
   await launch.click();
