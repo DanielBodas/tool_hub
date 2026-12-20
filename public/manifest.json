@@ -5,7 +5,6 @@
   "start_url": "/dashboard",
   "display": "standalone",
   "background_color": "#090d16",
-  "theme_color": "#090d16",
   "icons": [
     {
       "src": "/toolhub-icon",

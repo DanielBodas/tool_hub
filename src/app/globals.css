@@ -2,7 +2,8 @@
 
 :root {
   --app-bar-height: 40px;
-  --app-header-height: calc(var(--app-bar-height) + env(safe-area-inset-top, 0px));
+  --app-safe-area-top: env(safe-area-inset-top, 0px);
+  --app-header-height: calc(var(--app-bar-height) + var(--app-safe-area-top));
   --background: #f9fafb; /* gray-50 equivalent */
   --foreground: #111827; /* gray-900 equivalent */
   --card: #ffffff;
@@ -61,14 +62,18 @@ body {
 
 /* One shell, one safe-area calculation, including installed iOS web apps. */
 .app-header {
-  padding-top: env(safe-area-inset-top, 0px);
-  background: linear-gradient(to bottom, #090d16 0, #090d16 env(safe-area-inset-top, 0px), var(--card) env(safe-area-inset-top, 0px), var(--card) 100%);
+  padding-top: var(--app-safe-area-top);
+  background-color: var(--card);
 }
 .app-header-inner, #app-workspace {
   padding-left: env(safe-area-inset-left, 0px);
   padding-right: env(safe-area-inset-right, 0px);
 }
-html { scroll-padding-top: var(--app-header-height); }
+html {
+  /* Match the browser's page canvas and the safe area to the opaque header. */
+  background-color: var(--card);
+  scroll-padding-top: var(--app-header-height);
+}
 
 /* Last-resort escape if a client bundle fails to hydrate. */
 @keyframes startup-failsafe {
