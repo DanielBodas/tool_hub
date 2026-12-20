@@ -40,17 +40,27 @@ try {
     }
     return null;
   });
-  assert.equal(clearance, "40px");
+  assert.ok(clearance, "installed iPhone clearance must be present in built CSS");
   assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement)
     .getPropertyValue("--app-status-clearance").trim()), "0px", "no extra space in a browser tab");
   for (const [scheme, expected, theme] of [["light", "rgb(255, 255, 255)", "#ffffff"], ["dark", "rgb(17, 24, 39)", "#111827"]]) {
     await page.emulateMedia({ colorScheme: scheme });
     assert.equal(await page.locator(`meta[name="theme-color"][media="(prefers-color-scheme: ${scheme})"]`).getAttribute("content"), theme);
-    for (const [inset, extra] of [[0, 0], [47, 0], [0, parseInt(clearance, 10)], [47, parseInt(clearance, 10)]]) {
+    const cases = [
+      { inset: 0, extra: 0, installed: false },
+      { inset: 47, extra: 0, installed: false },
+      { inset: 0, extra: 24, installed: true }, // system bar outside the web view
+      { inset: 20, extra: 24, installed: true },
+      { inset: 47, extra: 21, installed: true },
+      { inset: 59, extra: 9, installed: true },
+      { inset: 62, extra: 6, installed: true },
+      { inset: 68, extra: 4, installed: true },
+    ];
+    for (const { inset, extra, installed } of cases) {
       await page.evaluate(([top, guard]) => {
         document.documentElement.style.setProperty("--app-safe-area-top", top + "px");
-        document.documentElement.style.setProperty("--app-status-clearance", guard + "px");
-      }, [inset, extra]);
+        document.documentElement.style.setProperty("--app-status-clearance", guard);
+      }, [inset, installed ? clearance : "0px"]);
       const shell = await header.evaluate(el => ({
         top: el.getBoundingClientRect().top,
         height: el.getBoundingClientRect().height,
