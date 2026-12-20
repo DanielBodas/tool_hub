@@ -3,6 +3,7 @@ export type ExportFamilyPlan = {
   title: string;
   date: string;
   time: string;
+  endTime?: string;
   audience: "daniel" | "cristina" | "both" | "pending";
 };
 
@@ -72,6 +73,7 @@ function eventFile(plan: ExportFamilyPlan, now: Date, reminder: boolean) {
   civilDate(plan.date);
   const start = plan.time ? "DTSTART:" + utcStamp(startInMadrid(plan.date, plan.time)) :
     "DTSTART;VALUE=DATE:" + plan.date.replaceAll("-", "");
+  const end = plan.time && plan.endTime ? utcStamp(startInMadrid(plan.date, plan.endTime)) : undefined;
   return [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
@@ -81,6 +83,7 @@ function eventFile(plan: ExportFamilyPlan, now: Date, reminder: boolean) {
     "UID:" + encodeURIComponent(plan.id) + "@family-calendar.toolhub",
     "DTSTAMP:" + utcStamp(now),
     start,
+    ...(end ? ["DTEND:" + end] : []),
     "SUMMARY:" + escapeText(plan.title),
     ...(!reminder ? ["DESCRIPTION:" + escapeText("Se encarga: " + audienceLabels[plan.audience])] : [
       "BEGIN:VALARM",

@@ -1,14 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Archive, ArrowLeft, CalendarRange, ChevronLeft, ChevronRight, Download, Plus, RotateCcw, StickyNote, X } from "lucide-react";
-import { activeSchedule, availableStatuses, builtInLabels, coordinationFor, customIcons, formatDate, labelKey, maxDailyEvents, maxDayTypes, maxTypeLabel, members, names, planFor, range, scheduleDays, typeLabel, weekdays, withCoordination, withPlan, withSchedule, type CustomIcon, type CustomStatus, type DayType, type FamilyCalendar, type FamilyEvent, type Member, type Status } from "./model";
+import { Archive, ArrowLeft, CalendarRange, ChevronLeft, ChevronRight, Download, Plus, Repeat2, RotateCcw, StickyNote, X } from "lucide-react";
+import { activeSchedule, availableStatuses, builtInLabels, coordinationFor, customIcons, eventOccurrence, formatDate, labelKey, maxDailyEvents, maxDayTypes, maxTypeLabel, members, names, planFor, range, scheduleDays, typeLabel, weekdays, withCoordination, withOccurrence, withPlan, withSchedule, type CustomIcon, type CustomStatus, type DayType, type EventDetails, type FamilyCalendar, type FamilyEvent, type Member, type Status } from "./model";
 import { DayTypeIcon, StatusIcon, iconLabels } from "./visuals";
 import { downloadFamilyPlan } from "./exportCalendar";
 import "./calendar-compact-editors.css";
 
 export type DatedEditor = { kind: "day" | "schedule"; person: Member; day: string };
-export type CoordinationEditor = { kind: "coordinate"; day: string; eventId?: string; legacyPickup?: boolean };
+export type CoordinationEditor = { kind: "coordinate"; day: string; eventId?: string; sourceDay?: string; legacyPickup?: boolean };
 export type Editor = DatedEditor | CoordinationEditor | { kind: "types" };
 type Props<E = Editor> = { editor: E; data: FamilyCalendar; close: () => void; save: (data: FamilyCalendar) => Promise<boolean>; saving: boolean; error: string };
 const fullDate = (key: string) => formatDate(key, { weekday: "long", day: "numeric", month: "long" });
@@ -251,26 +251,61 @@ function TypesEditor({ data, close, save, saving, error }: Omit<Props, "editor">
 
 function EditEvent({ editor, data, close, save, saving, error }: Props<CoordinationEditor>) {
   const saved = coordinationFor(data, editor.day);
-  const existing = saved.events.find((event) => event.id === editor.eventId);
+  const sourceDay = editor.sourceDay ?? editor.day;
+  const existing = coordinationFor(data, sourceDay).events.find((event) => event.id === editor.eventId);
+  const occurrence = existing ? eventOccurrence(existing, sourceDay, editor.day) : null;
+  const repeated = !!existing?.repeat;
   const legacy = editor.legacyPickup ? saved.pickup : undefined;
-  const [draft, setDraft] = useState<FamilyEvent>(() => existing ??
-    { id: crypto.randomUUID(), title: legacy ? "Recogida" : "", time: "", audience: legacy ?? "pending", kind: legacy ? "pickup" : undefined });
+  const [id] = useState(() => existing?.id ?? crypto.randomUUID());
+  const [draft, setDraft] = useState<EventDetails>(() => occurrence ?
+    { title: occurrence.title, time: occurrence.time, endTime: occurrence.endTime, kind: occurrence.kind, audience: occurrence.audience } :
+    { title: legacy ? "Recogida" : "", time: "", audience: legacy ?? "pending", kind: legacy ? "pickup" : undefined });
+  const [repeat, setRepeat] = useState(false);
+  const [until, setUntil] = useState("");
+  const [more, setMore] = useState(false);
+  const [ending, setEnding] = useState(false);
   const [exportError, setExportError] = useState("");
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const isEditing = !!(existing || legacy);
   const roomForEvent = !!existing || saved.events.length < maxDailyEvents;
   const title = draft.title.trim() || (draft.kind === "pickup" ? "Recogida" : "");
+  const invalidTime = !!draft.endTime && (!draft.time || draft.endTime <= draft.time);
+  const invalidUntil = repeat && !!until && until < editor.day;
+  const finalOccurrence = !!existing?.repeat?.until && existing.repeat.until <= editor.day;
   const store = async (events: FamilyEvent[]) => {
     if (await save(withCoordination(data, editor.day, { pickup: legacy ? undefined : saved.pickup, events }))) close();
   };
-  return <Modal title={isEditing ? "Editar plan" : "Nuevo plan"} caption={fullDate(editor.day)} close={close} saving={saving}>
+  const storeOccurrence = async (change: EventDetails | null | "end") => {
+    if (await save(withOccurrence(data, sourceDay, editor.day, id, change))) close();
+  };
+  return <Modal title={more ? "Opciones del plan" : repeated ? "Editar solo este día" : isEditing ? "Editar plan" : "Nuevo plan"} caption={fullDate(editor.day)} close={close} saving={saving}>
     <form onSubmit={async (event) => {
       event.preventDefault();
-      if (!title || !roomForEvent || saving) return;
-      const item = { ...draft, title };
-      await store(existing ? saved.events.map((event) => event.id === item.id ? item : event) : [...saved.events, item]);
+      if (saving) return;
+      if (more) { if (!invalidTime && !invalidUntil) setMore(false); return; }
+      if (!title || !roomForEvent || invalidTime || invalidUntil) return;
+      const details = { ...draft, title };
+      if (repeated) { await storeOccurrence(details); return; }
+      const item: FamilyEvent = { ...details, id, repeat: repeat ? { until: until || undefined } : undefined };
+      await store(existing ? saved.events.map((event) => event.id === id ? item : event) : [...saved.events, item]);
     }}>
       <div className="fc-dialog-body">
+        {more ? <>
+          <div className="fc-dates">
+            <label>Hora de inicio<input type="time" value={draft.time} onChange={(e) => setDraft({ ...draft, time: e.target.value, endTime: e.target.value ? draft.endTime : undefined })} /></label>
+            <label>Hora de fin (opcional)<input type="time" value={draft.endTime ?? ""} onChange={(e) => setDraft({ ...draft, endTime: e.target.value || undefined })} /></label>
+          </div>
+          {invalidTime && <p className="fc-error" role="alert">La hora de fin debe ser posterior al inicio.</p>}
+          {repeat && <label className="fc-label">Repetir hasta (opcional)<input type="date" min={editor.day} max="2199-12-31"
+            value={until} onChange={(e) => setUntil(e.target.value)} /></label>}
+          {invalidUntil && <p className="fc-error" role="alert">La fecha final no puede ser anterior a este día.</p>}
+          {repeated && (finalOccurrence ? <p className="fc-hint">Este es el último día de la repetición.</p> :
+            <button type="button" className="fc-soft" disabled={saving} onClick={async () => {
+              if (!ending) { setEnding(true); return; }
+              await storeOccurrence("end");
+            }}>{ending ? "Confirmar: quitar los siguientes días" : "Dejar de repetir después de este día"}</button>)}
+          <p className="fc-hint">{ending ? "Se conserva este plan y los anteriores. Los de las próximas semanas dejan de salir." : "Indica la hora de fin para detectar también cruces entre horas distintas."}</p>
+        </> : <>
         <fieldset className="fc-plan-choices">
           <legend>Tipo de plan</legend>
           <div className="fc-segment">
@@ -282,7 +317,7 @@ function EditEvent({ editor, data, close, save, saving, error }: Props<Coordinat
           <label>Nombre del plan<input maxLength={72} required={!draft.kind} value={draft.title}
             placeholder={draft.kind ? "Ej. Recogida del cole" : "Ej. Pediatra"}
             onChange={(e) => setDraft({ ...draft, title: e.target.value })} /></label>
-          <label>Hora (opcional)<input type="time" value={draft.time} onChange={(e) => setDraft({ ...draft, time: e.target.value })} /></label>
+          <label>Hora (opcional)<input type="time" value={draft.time} onChange={(e) => setDraft({ ...draft, time: e.target.value, endTime: e.target.value ? draft.endTime : undefined })} /></label>
         </div>
         <fieldset className="fc-plan-choices">
           <legend>¿Quién se encarga?</legend>
@@ -298,24 +333,36 @@ function EditEvent({ editor, data, close, save, saving, error }: Props<Coordinat
           </div>
         </fieldset>
         {draft.kind === "pickup" && draft.audience === "pending" && <p className="fc-hint">Se marcará como recogida pendiente hasta que elijáis quién va.</p>}
+        <div className="fc-event-tools fc-event-options">
+          {repeated
+            ? <span className="fc-hint"><Repeat2 size={15} aria-hidden="true" /> Plan semanal</span>
+            : <button type="button" className="fc-soft" aria-pressed={repeat} onClick={() => setRepeat(!repeat)}><Repeat2 size={16} aria-hidden="true" /> Repetir cada semana</button>}
+          <button type="button" className="fc-soft" onClick={() => { setMore(true); setEnding(false); }}>
+            {invalidTime ? "Revisar hora de fin" : draft.endTime ? `Fin: ${draft.endTime}` : "Más opciones"}
+          </button>
+        </div>
         {isEditing && <div className="fc-event-tools">
-          {existing && <button type="button" className="fc-soft" onClick={() => {
+          {occurrence && <button type="button" className="fc-soft" onClick={() => {
             setExportError("");
-            try { downloadFamilyPlan({ ...existing, date: editor.day }); }
+            try { downloadFamilyPlan({ ...occurrence, id: occurrence.weekly ? `${id}-${editor.day}` : id, date: editor.day }); }
             catch (e) { setExportError(e instanceof Error ? e.message : "No se pudo exportar."); }
           }}><Download size={15} aria-hidden="true" /> Exportar .ics</button>}
           <button type="button" className="fc-soft" disabled={saving} onClick={async () => {
             if (!deleteConfirm) { setDeleteConfirm(true); return; }
-            await store(saved.events.filter((e) => e.id !== existing?.id));
-          }}>{deleteConfirm ? "Confirmar borrado" : "Quitar plan"}</button>
+            if (repeated) await storeOccurrence(null);
+            else await store(saved.events.filter((e) => e.id !== existing?.id));
+          }}>{deleteConfirm ? repeated ? "Confirmar: solo este día" : "Confirmar borrado" : repeated ? "Quitar solo este día" : "Quitar plan"}</button>
         </div>}
+        </>}
         {!roomForEvent && <p className="fc-hint">Quita otro plan para poder guardar los cambios en esta recogida.</p>}
         {exportError && <p className="fc-error" role="alert">{exportError}</p>}
         {error && <p className="fc-error" role="alert">{error}</p>}
       </div>
       <footer className="fc-dialog-foot">
         <button type="button" className="fc-soft" onClick={close} disabled={saving}>Cancelar</button>
-        <button type="submit" className="fc-primary" disabled={!title || !roomForEvent || saving}>{saving ? "Guardando…" : "Guardar plan"}</button>
+        <button type="submit" className="fc-primary" disabled={saving || invalidTime || invalidUntil || (!more && (!title || !roomForEvent))}>
+          {saving ? "Guardando…" : more ? "Listo" : repeated ? "Guardar este día" : "Guardar plan"}
+        </button>
       </footer>
     </form>
   </Modal>;

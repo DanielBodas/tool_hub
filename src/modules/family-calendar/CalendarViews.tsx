@@ -1,8 +1,8 @@
 "use client";
 
-import { CalendarHeart, CalendarRange, ChevronLeft, ChevronRight, CircleAlert, Plus } from "lucide-react";
+import { CalendarHeart, CalendarRange, ChevronLeft, ChevronRight, CircleAlert, Plus, Repeat2 } from "lucide-react";
 import type { Editor } from "./CalendarEditors";
-import { addDays, coordinationFor, formatDate, maxDailyEvents, members, names, pendingPickupCount, planFor, sortedEvents, type FamilyCalendar, type Member, type FamilyEvent } from "./model";
+import { addDays, coordinationFor, formatDate, maxDailyEvents, members, names, occurrencesOnDay, overlappingPeople, pendingPickupCount, planFor, sortedEvents, weeklyEvents, type FamilyCalendar, type Member, type EventDetails } from "./model";
 import { typeLabel } from "./model";
 import { StatusIcon } from "./visuals";
 
@@ -27,6 +27,7 @@ export function WeekRows({ data, days, current, open, openAgenda, leaveDays, hig
   data: FamilyCalendar; days: string[]; current: string; open: (editor: Editor) => void; openAgenda: (key: string) => void;
   leaveDays: ReadonlySet<string>; highlightOffice: boolean;
 }) {
+  const series = weeklyEvents(data);
   return <div className="fc-week">
     <div className="fc-week-head" aria-hidden="true"><span>Agenda</span>{members.map((p) => <span key={p} data-person={p}><i className="fc-dot" />{names[p]}</span>)}</div>
     {days.map((day) => {
@@ -35,17 +36,19 @@ export function WeekRows({ data, days, current, open, openAgenda, leaveDays, hig
         return plan.status === "office" && !plan.tentative;
       });
       const coordination = coordinationFor(data, day);
-      const count = coordination.events.length + Number(!!coordination.pickup);
-      const pending = pendingPickupCount(coordination);
+      const events = occurrencesOnDay(data, day, series);
+      const count = events.length + Number(!!coordination.pickup);
+      const pending = pendingPickupCount(coordination, events);
+      const clash = overlappingPeople(events).size > 0;
       const leave = leaveDays.has(day);
       return <div className="fc-day" key={day} data-today={day === current || undefined} data-office={highlightOffice && both || undefined}>
         <button type="button" className="fc-date" title="Abrir la agenda de este día"
-          aria-label={`Ver agenda del ${shortDate(day)}${count ? `, ${count} ${count === 1 ? "plan" : "planes"}` : ""}${pending ? ", recogida pendiente" : ""}${leave ? ", permiso de nacimiento" : ""}`}
+          aria-label={`Ver agenda del ${shortDate(day)}${count ? `, ${count} ${count === 1 ? "plan" : "planes"}` : ""}${pending ? ", recogida pendiente" : ""}${clash ? ", planes solapados" : ""}${leave ? ", permiso de nacimiento" : ""}`}
           aria-current={day === current ? "date" : undefined} onClick={() => openAgenda(day)}>
           <span>{formatDate(day, { weekday: "short" }).replace(".", "")}</span>
           <strong>{Number(day.slice(8))}<ChevronRight size={10} aria-hidden="true" /></strong>
-          {(count > 0 || leave) && <small className="fc-date-hint" data-pending={pending > 0 || undefined} aria-hidden="true">
-            {pending > 0 ? <CircleAlert size={10} /> : <CalendarRange size={10} />}{count || <CalendarHeart size={10} />}
+          {(count > 0 || leave) && <small className="fc-date-hint" data-pending={pending > 0 || clash || undefined} aria-hidden="true">
+            {pending > 0 || clash ? <CircleAlert size={10} /> : <CalendarRange size={10} />}{count || <CalendarHeart size={10} />}
           </small>}
         </button>
         {members.map((person) => <PlanButton key={person} data={data} person={person} day={day} open={open} />)}
@@ -58,6 +61,7 @@ export function WeekRows({ data, days, current, open, openAgenda, leaveDays, hig
 export function MonthGrid({ data, start, month, rows, current, open, leaveDays }: {
   data: FamilyCalendar; start: string; month: string; rows: number; current: string; open: (day: string) => void; leaveDays: ReadonlySet<string>;
 }) {
+  const series = weeklyEvents(data);
   return <>
     <div className="fc-month">
       {["L", "M", "X", "J", "V", "S", "D"].map((label) => <span key={label} className="fc-day-letter" aria-hidden="true">{label}</span>)}
@@ -65,9 +69,11 @@ export function MonthGrid({ data, start, month, rows, current, open, leaveDays }
         if (day.slice(0, 7) !== month.slice(0, 7)) return <span key={day} aria-hidden="true" />;
         const plans = members.map((p) => planFor(data, p, day));
         const extra = coordinationFor(data, day);
-        const more = extra.events.length || extra.pickup || leaveDays.has(day);
+        const events = occurrencesOnDay(data, day, series);
+        const more = events.length || extra.pickup || leaveDays.has(day);
+        const clash = overlappingPeople(events).size > 0;
         return <button key={day} className="fc-month-day" type="button" aria-current={day === current ? "date" : undefined}
-          aria-label={`${shortDate(day)} · ${plans.map((plan, i) => names[members[i]] + ": " + (plan.status ? typeLabel(plan.status, data.dayTypes) + (plan.tentative ? " por confirmar" : "") : "Sin plan")).join(", ")}${more ? "; con coordinación o permisos" : ""}`}
+          aria-label={`${shortDate(day)} · ${plans.map((plan, i) => names[members[i]] + ": " + (plan.status ? typeLabel(plan.status, data.dayTypes) + (plan.tentative ? " por confirmar" : "") : "Sin plan")).join(", ")}${more ? "; con planes o permisos" : ""}${clash ? "; planes solapados" : ""}`}
           onClick={() => open(day)}>
           <span>{Number(day.slice(8))}</span>
           <span className="fc-month-pair" aria-hidden="true">{members.map((p, i) => {
@@ -76,7 +82,7 @@ export function MonthGrid({ data, start, month, rows, current, open, leaveDays }
               {status && <StatusIcon status={status} types={data.dayTypes} />}
             </i>;
           })}</span>
-          {more && <span aria-hidden="true" className="fc-extra-dot" data-pending={pendingPickupCount(extra) > 0 || undefined} />}
+          {more && <span aria-hidden="true" className="fc-extra-dot" data-pending={pendingPickupCount(extra, events) > 0 || clash || undefined} />}
         </button>;
       })}
     </div>
@@ -93,19 +99,19 @@ export function PageStepper({ page, count, label, onChange }: { page: number; co
   </nav>;
 }
 
-type AgendaItem = Omit<FamilyEvent, "id"> & { id?: string };
+type AgendaItem = EventDetails & { id?: string; sourceDay?: string; weekly?: boolean };
 
-function EventRow({ event, day, open }: { event: AgendaItem; day: string; open: (editor: Editor) => void }) {
+function EventRow({ event, day, open, conflict }: { event: AgendaItem; day: string; open: (editor: Editor) => void; conflict?: Set<Member> }) {
   const who = event.audience === "both" ? "Ambos" : event.audience === "pending" ? "Sin asignar" : names[event.audience];
   const pending = event.kind === "pickup" && event.audience === "pending";
-  return <button type="button" className="fc-agenda-event" data-pending={pending || undefined}
-    onClick={() => open({ kind: "coordinate", day, eventId: event.id, legacyPickup: !event.id })}>
-    <strong>{event.time || "Sin hora"}</strong>
-    <span><b>{event.title}</b><small>
+  return <button type="button" className="fc-agenda-event" data-pending={pending || !!conflict || undefined}
+    onClick={() => open({ kind: "coordinate", day, eventId: event.id, sourceDay: event.sourceDay, legacyPickup: !event.id })}>
+    <strong>{event.time || "Sin hora"}{event.endTime && <small className="fc-event-end">a {event.endTime}</small>}</strong>
+    <span><b>{event.title}{event.weekly && <Repeat2 size={12} className="fc-recurs" aria-label="Se repite cada semana" />}</b><small>
       {pending ? <CircleAlert aria-hidden="true" size={12} /> : null}
       {event.kind === "pickup" && event.title !== "Recogida" ? "Recogida · " : ""}
       {pending ? "Pendiente de asignar" : event.audience === "pending" ? "Sin asignar" : `Se encarga: ${who}`}
-    </small></span><ChevronRight size={16} aria-hidden="true" />
+    </small>{conflict && <small className="fc-event-conflict"><CircleAlert aria-hidden="true" size={12} /> Se solapa · {[...conflict].map((person) => names[person]).join(" y ")}</small>}</span><ChevronRight size={16} aria-hidden="true" />
   </button>;
 }
 
@@ -114,7 +120,9 @@ export function AgendaDay({ data, day, open, leaveDays, perPage, page, setPage }
   perPage: number; page: number; setPage: (page: number) => void;
 }) {
   const { events, pickup } = coordinationFor(data, day);
-  const items = sortedEvents<AgendaItem>(pickup ? [...events, { title: "Recogida", time: "", audience: pickup, kind: "pickup" }] : events);
+  const visible = occurrencesOnDay(data, day);
+  const conflicts = overlappingPeople(visible);
+  const items = sortedEvents<AgendaItem>(pickup ? [...visible, { title: "Recogida", time: "", audience: pickup, kind: "pickup" }] : visible);
   const pages = Math.ceil(items.length / perPage);
   const index = Math.max(0, Math.min(page, pages - 1));
   return <div className="fc-agenda">
@@ -128,7 +136,7 @@ export function AgendaDay({ data, day, open, leaveDays, perPage, page, setPage }
       </button>
     </div>
     {items.length ? <div className="fc-agenda-list">
-      {items.slice(index * perPage, (index + 1) * perPage).map((event) => <EventRow key={event.id ?? "legacy-pickup"} event={event} day={day} open={open} />)}
+      {items.slice(index * perPage, (index + 1) * perPage).map((event) => <EventRow key={event.id ?? "legacy-pickup"} event={event} day={day} open={open} conflict={event.id ? conflicts.get(event.id) : undefined} />)}
     </div> : <p className="fc-agenda-empty">Añade citas, actividades o recogidas. Cada plan tiene su hora y quién se encarga.</p>}
     <PageStepper page={index} count={pages} label="Planes del día" onChange={setPage} />
   </div>;

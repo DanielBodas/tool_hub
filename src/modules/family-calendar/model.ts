@@ -28,7 +28,11 @@ export type Schedule = { from: string; days: (Status | null)[]; daysB?: (Status 
 export type Plan = { status: Status; note: string; tentative?: boolean };
 export type Audience = Member | "both" | "pending";
 export type Pickup = Member | "pending";
-export type FamilyEvent = { id: string; title: string; time: string; audience: Audience; kind?: "pickup" };
+export type EventDetails = { title: string; time: string; endTime?: string; audience: Audience; kind?: "pickup" };
+export type WeeklyRepeat = { until?: string; exceptions?: Record<string, EventDetails | null> };
+export type FamilyEvent = EventDetails & { id: string; repeat?: WeeklyRepeat };
+export type EventOccurrence = EventDetails & { id: string; sourceDay: string; weekly: boolean };
+const maxSeriesExceptions = 11000; // More than 200 years of weekly occurrences. The API also caps document bytes.
 export const maxDailyEvents = 12;
 export type DayCoordination = { pickup?: Pickup; events: FamilyEvent[] };
 export function sortedEvents<T extends Pick<FamilyEvent, "time">>(events: readonly T[]): T[] {
@@ -84,14 +88,70 @@ export function withCoordination(data: FamilyCalendar, key: string, day: DayCoor
   else delete coordination[key];
   return { ...data, coordination };
 }
-export function pendingPickupCount(day: DayCoordination) {
+type SourceEvent = { sourceDay: string; event: FamilyEvent };
+export function weeklyEvents(data: FamilyCalendar): SourceEvent[] {
+  return Object.entries(data.coordination).flatMap(([sourceDay, coordination]) =>
+    coordination.events.filter((event) => event.repeat).map((event) => ({ sourceDay, event })));
+}
+function sameWeeklyDay(sourceDay: string, key: string) {
+  return key >= sourceDay && weekday(key) === weekday(sourceDay);
+}
+export function eventOccurrence(event: FamilyEvent, sourceDay: string, key: string): EventOccurrence | null {
+  const { repeat, id, ...details } = event;
+  if ((!repeat && sourceDay !== key) || (repeat && (!sameWeeklyDay(sourceDay, key) || (repeat.until && key > repeat.until)))) return null;
+  const exception = repeat?.exceptions?.[key];
+  if (exception === null) return null;
+  return { ...(exception ?? details), id, sourceDay, weekly: !!repeat };
+}
+export function occurrencesOnDay(data: FamilyCalendar, key: string, series = weeklyEvents(data)): EventOccurrence[] {
+  const singles = coordinationFor(data, key).events.filter((event) => !event.repeat).map((event) => ({ event, sourceDay: key }));
+  return [...singles, ...series].flatMap(({ event, sourceDay }) => {
+    const item = eventOccurrence(event, sourceDay, key);
+    return item ? [item] : [];
+  });
+}
+export function withOccurrence(data: FamilyCalendar, sourceDay: string, key: string, id: string, change: EventDetails | null | "end") {
+  const saved = coordinationFor(data, sourceDay);
+  return withCoordination(data, sourceDay, { ...saved, events: saved.events.map((event) => {
+    if (event.id !== id || !event.repeat || !eventOccurrence(event, sourceDay, key)) return event;
+    const repeat = change === "end"
+      ? { ...event.repeat, until: key }
+      : { ...event.repeat, exceptions: { ...event.repeat.exceptions, [key]: change } };
+    return { ...event, repeat };
+  }) });
+}
+
+type TimedEvent = EventDetails & { id: string };
+export function overlappingPeople<T extends TimedEvent>(events: readonly T[]): Map<string, Set<Member>> {
+  const results = new Map<string, Set<Member>>();
+  for (const person of members) {
+    const timed = sortedEvents(events.filter((event) => event.time && (event.audience === person || event.audience === "both")));
+    for (let i = 0; i < timed.length; i++) {
+      const first = timed[i];
+      for (let j = i + 1; j < timed.length; j++) {
+        const second = timed[j];
+        // Without an end time, match exact starts or flag a point within an explicit interval.
+        if (first.time !== second.time && (!first.endTime || second.time >= first.endTime)) break;
+        for (const id of [first.id, second.id]) {
+          const assigned = results.get(id) ?? new Set<Member>();
+          assigned.add(person);
+          results.set(id, assigned);
+        }
+      }
+    }
+  }
+  return results;
+}
+
+export function pendingPickupCount(day: DayCoordination, events: readonly EventDetails[] = day.events) {
   return Number(day.pickup === "pending") +
-    day.events.filter((event) => event.kind === "pickup" && event.audience === "pending").length;
+    events.filter((event) => event.kind === "pickup" && event.audience === "pending").length;
 }
 export function weekSummary(data: FamilyCalendar, start: string, from = start) {
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  const series = weeklyEvents(data);
   return {
-    pickups: days.flatMap((day) => day >= from ? Array<string>(pendingPickupCount(coordinationFor(data, day))).fill(day) : []),
+    pickups: days.flatMap((day) => day >= from ? Array<string>(pendingPickupCount(coordinationFor(data, day), occurrencesOnDay(data, day, series))).fill(day) : []),
     office: days.filter((day) => members.every((person) => {
       const plan = planFor(data, person, day);
       return plan.status === "office" && !plan.tentative;
@@ -130,6 +190,21 @@ const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v ===
 type CompatibleCalendar = Omit<FamilyCalendar, "dayTypes" | "coordination"> & { dayTypes?: DayType[]; coordination?: FamilyCalendar["coordination"] };
 const eventId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
 const timeValue = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+function validEventDetails(value: unknown): boolean {
+  return record(value) && typeof value.title === "string" && !!value.title.trim() && value.title.length <= 72 &&
+    typeof value.time === "string" && (value.time === "" || timeValue.test(value.time)) &&
+    (value.endTime === undefined || (typeof value.endTime === "string" && timeValue.test(value.endTime) && !!value.time && value.endTime > value.time)) &&
+    (value.kind === undefined || value.kind === "pickup") &&
+    ["daniel", "cristina", "both", "pending"].some((p) => p === value.audience);
+}
+function validRepeat(value: unknown, day: string) {
+  if (!record(value) || (value.until !== undefined && (!isDate(value.until) || value.until < day))) return false;
+  if (value.exceptions === undefined) return true;
+  if (!record(value.exceptions)) return false;
+  const exceptions = Object.entries(value.exceptions);
+  return exceptions.length <= maxSeriesExceptions && exceptions.every(([key, details]) =>
+    isDate(key) && sameWeeklyDay(day, key) && (details === null || validEventDetails(details)));
+}
 export function validCalendar(v: unknown): v is CompatibleCalendar {
   if (!record(v) || !(v.revision === null || (typeof v.revision === "string" && /^[\da-f-]{36}$/i.test(v.revision)))) return false;
   // Legacy snapshots (before configurable types) still validate without a migration.
@@ -157,10 +232,7 @@ export function validCalendar(v: unknown): v is CompatibleCalendar {
         !Array.isArray(coordination.events) || coordination.events.length > maxDailyEvents) return false;
       for (const event of coordination.events) {
         if (!record(event) || typeof event.id !== "string" || !eventId.test(event.id) || eventIds.has(event.id) ||
-            typeof event.title !== "string" || !event.title.trim() || event.title.length > 72 ||
-            (event.time !== "" && (typeof event.time !== "string" || !timeValue.test(event.time))) ||
-            (event.kind !== undefined && event.kind !== "pickup") ||
-            !["daniel", "cristina", "both", "pending"].some((p) => p === event.audience)) return false;
+            (event.repeat !== undefined && !validRepeat(event.repeat, day)) || !validEventDetails(event)) return false;
         eventIds.add(event.id);
       }
     }

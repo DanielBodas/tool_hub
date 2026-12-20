@@ -31,3 +31,6 @@
 .fc-compact-dialog .fc-plan-choices button { min-height: 44px; padding-inline: 3px; white-space: normal; font-size: .74rem; }
 .fc-compact-dialog .fc-event-details { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
 .fc-compact-dialog .fc-event-tools { display: flex; flex-wrap: wrap; gap: 5px; }
+
+.fc-event-options .fc-hint { display: inline-flex; align-items: center; gap: 5px; }
+.fc-event-options .fc-soft[aria-pressed="true"] { color: var(--primary); background: color-mix(in srgb, var(--primary) 12%, var(--card)); }

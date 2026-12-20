@@ -263,6 +263,60 @@ try {
   await expect(page.getByRole("button", { name: /06:30.*Plan directo/ })).toBeVisible();
   if (process.env.FAMILY_SHOTS) await page.screenshot({ path: process.env.FAMILY_SHOTS + "-agenda.png" });
   assert.ok(await sizeOK(page), "Custom labels and coordination fit a 320 px viewport");
+  // Try the same recurring activity on three weeks with a one-date handoff.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Semana", exact: true }).click();
+  await page.getByRole("button", { name: "Semana siguiente" }).click();
+  await page.getByRole("button", { name: /^Ver agenda del / }).first().click();
+  await page.getByRole("button", { name: "Añadir plan", exact: true }).click();
+  await dialog.getByLabel("Nombre del plan").fill("Natación semanal");
+  await dialog.getByLabel("Hora (opcional)").fill("18:15");
+  await dialog.getByRole("button", { name: "Cristina", exact: true }).click();
+  await dialog.getByRole("button", { name: "Repetir cada semana" }).click();
+  await dialog.getByRole("button", { name: "Más opciones" }).click();
+  await dialog.getByLabel("Hora de fin (opcional)").fill("19:00");
+  await dialog.getByRole("button", { name: "Listo", exact: true }).click();
+  await dialog.getByRole("button", { name: "Guardar plan", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.getByRole("button", { name: /Natación semanal.*Cristina/ })).toBeVisible();
+
+  async function nextWeekSameDay() {
+    await page.getByRole("button", { name: "Semana", exact: true }).click();
+    await page.getByRole("button", { name: "Semana siguiente" }).click();
+    await page.getByRole("button", { name: /^Ver agenda del / }).first().click();
+  }
+  await nextWeekSameDay();
+  await expect(page.getByRole("button", { name: /Natación semanal.*Cristina/ })).toBeVisible();
+  await addPlan({ title: "Reunión Cristina", time: "18:30", person: "Cristina" });
+  await expect(page.locator(".fc-event-conflict")).toHaveCount(2);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expect.poll(() => noScroll(page)).toBe(true);
+  await expect(page.locator(".fc-event-conflict")).toHaveCount(2);
+  await page.getByRole("button", { name: /Natación semanal.*Cristina/ }).click();
+  await expect(dialog.getByRole("heading", { name: "Editar solo este día" })).toBeVisible();
+  assert.ok(await dialogFits(dialog), "Recurring event editor fits at 320×568");
+  await dialog.getByRole("button", { name: "Daniel", exact: true }).click();
+  await dialog.getByRole("button", { name: "Guardar este día", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.getByRole("button", { name: /Natación semanal.*Daniel/ })).toBeVisible();
+  await expect(page.locator(".fc-event-conflict")).toHaveCount(0);
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await nextWeekSameDay();
+  await page.getByRole("button", { name: /Natación semanal.*Cristina/ }).click();
+  await dialog.getByRole("button", { name: "Quitar solo este día" }).click();
+  await dialog.getByRole("button", { name: "Confirmar: solo este día" }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.getByRole("button", { name: /Natación semanal/ })).toHaveCount(0);
+  await nextWeekSameDay();
+  await page.getByRole("button", { name: /Natación semanal.*Cristina/ }).click();
+  await dialog.getByRole("button", { name: "Fin: 19:00" }).click();
+  await dialog.getByRole("button", { name: "Dejar de repetir después de este día" }).click();
+  await dialog.getByRole("button", { name: "Confirmar: quitar los siguientes días" }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.getByRole("button", { name: /Natación semanal.*Cristina/ })).toBeVisible();
+  await nextWeekSameDay();
+  await expect(page.getByRole("button", { name: /Natación semanal/ })).toHaveCount(0);
   assert.deepEqual(errorList, []);
   console.log(`Family Calendar: login, two devices, schedule, exceptions, responsive dates, month, persistence and conflicts passed in ${useWebkit ? "WebKit" : "Chromium"}.`);
 } finally { await browser.close(); }

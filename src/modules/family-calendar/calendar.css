@@ -252,3 +252,8 @@ body:has(.fc-dialog[open]) { overflow: hidden; }
   .fc-compact .fc-week .fc-plan { padding-inline: 8px; }
 }
 .fc-agenda-event > span > b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+
+.fc-agenda-event .fc-recurs { display: inline-block; vertical-align: middle; margin-left: 5px; color: var(--primary); }
+.fc-agenda-event .fc-event-end { font-weight: 530; }
+.fc-agenda-event .fc-event-conflict { font-weight: 700; }
+.fc-agenda-event > span > small svg { flex: none; }

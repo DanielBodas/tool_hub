@@ -109,3 +109,46 @@ test("each pickup has its own assignment and can trigger a review", async () => 
   assert.equal(pendingPickupCount(assigned.coordination[date]), 0);
   assert.equal(nextSundayReview(assigned, "2026-12-27"), null);
 });
+
+test("weekly occurrences keep Madrid wall time across DST, allow one-day changes, and stop without rewriting history", async () => {
+  const { withCoordination, occurrencesOnDay, withOccurrence, nextSundayReview, validCalendar } = await import("./model.ts");
+  const source = "2027-03-22";
+  const details = { title: "Recogida", time: "16:00", audience: "pending", kind: "pickup" } as const;
+  const id = "00000000-0000-4000-8000-000000000001";
+  const calendar = withCoordination(empty, source, { events: [{ ...details, id, repeat: {} }] });
+  assert.equal(occurrencesOnDay(calendar, "2027-03-15").length, 0);
+  assert.equal(occurrencesOnDay(calendar, "2027-03-23").length, 0);
+  assert.equal(occurrencesOnDay(calendar, "2027-03-29")[0]?.time, "16:00");
+  assert.equal(nextSundayReview(calendar, "2027-03-28"), "2027-03-28");
+  const override = withOccurrence(calendar, source, "2027-03-29", id, { ...details, audience: "cristina", time: "17:00" });
+  assert.equal(validCalendar(override), true);
+  assert.equal(occurrencesOnDay(override, "2027-03-29")[0]?.audience, "cristina");
+  assert.equal(occurrencesOnDay(override, "2027-04-05")[0]?.audience, "pending");
+  assert.equal(nextSundayReview(override, "2027-03-28"), null);
+  const skipped = withOccurrence(override, source, "2027-04-05", id, null);
+  assert.equal(occurrencesOnDay(skipped, "2027-04-05").length, 0);
+  assert.equal(occurrencesOnDay(skipped, "2027-04-12")[0]?.audience, "pending");
+  const stopped = withOccurrence(skipped, source, "2027-04-12", id, "end");
+  assert.equal(validCalendar(stopped), true);
+  assert.equal(occurrencesOnDay(stopped, "2027-03-29")[0]?.time, "17:00");
+  assert.equal(occurrencesOnDay(stopped, "2027-04-12").length, 1);
+  assert.equal(occurrencesOnDay(stopped, "2027-04-19").length, 0);
+  assert.equal(validCalendar(withCoordination(empty, source, { events: [{ ...details, id, repeat: { exceptions: { "2027-03-23": details } } }] })), false);
+  assert.equal(validCalendar(withCoordination(empty, source, { events: [{ ...details, id, endTime: "15:00" }] })), false);
+});
+
+test("clashes only flag assigned people, ignore unannounced end times, and allow back-to-back plans", async () => {
+  const { overlappingPeople } = await import("./model.ts");
+  const issue = overlappingPeople([
+    { id: "a", title: "Natación", time: "18:15", endTime: "19:00", audience: "cristina" },
+    { id: "b", title: "Cita", time: "18:30", audience: "both" },
+    { id: "c", title: "Otra cita", time: "19:00", audience: "cristina" },
+    { id: "d", title: "Sin hora", time: "", audience: "both" },
+    { id: "e", title: "Sin asignar", time: "18:30", audience: "pending" },
+    { id: "f", title: "Llamada", time: "18:30", audience: "daniel" },
+    { id: "g", title: "Sin duración", time: "18:31", audience: "daniel" },
+  ]);
+  assert.deepEqual([...issue.keys()].sort(), ["a", "b", "f"]);
+  assert.deepEqual([...issue.get("b")!].sort(), ["cristina", "daniel"]);
+  assert.deepEqual([...issue.get("a")!], ["cristina"]);
+});
