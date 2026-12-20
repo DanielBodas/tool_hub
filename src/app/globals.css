@@ -67,7 +67,12 @@ body {
    interactive row out of that area without adding space in a Safari tab. */
 @supports (-webkit-touch-callout: none) {
   @media (display-mode: standalone) and (orientation: portrait) and (max-width: 599px) {
-    :root { --app-status-clearance: 40px; }
+    :root {
+      /* Aim for a 68px row start, counting the device's existing inset.
+         iOS can reserve the status bar outside the WebView and report zero;
+         use 44px as a floor for the calculation, not as extra padding. */
+      --app-status-clearance: clamp(4px, calc(68px - max(44px, var(--app-safe-area-top))), 24px);
+    }
   }
 }
 
