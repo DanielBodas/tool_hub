@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSecurity } from "./SecurityProvider";
-import { ShieldAlert, LogOut, LogIn, Download, Share, X } from "lucide-react";
+import { LogOut, LogIn, Download, Share, X } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { usePathname } from "next/navigation";
 
@@ -14,14 +14,14 @@ interface BeforeInstallPromptEvent extends Event {
 
 export function HeaderNav() {
   const { isToolUnlocked, lock } = useSecurity();
-  const { data: session } = useSession();
+  const { data: session, status } = useSession();
   const pathname = usePathname();
   const isUnlocked = isToolUnlocked("dashboard");
 
   // PWA Install State
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [showIosInstructions, setShowIosInstructions] = useState(false);
-  const [isStandalone, setIsStandalone] = useState(false);
+  const [isStandalone, setIsStandalone] = useState<boolean | null>(null);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -69,7 +69,7 @@ export function HeaderNav() {
     <>
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
         {/* Discreet PWA Install Icon Button in Top Header Nav */}
-        {!isStandalone && (
+        {isStandalone === false && (
           <button
             onClick={handleInstallPWA}
             className="flex items-center gap-1 text-[11px] font-bold px-2 py-1 bg-primary/10 text-primary border border-primary/20 rounded-lg hover:bg-primary/20 transition active:scale-95 cursor-pointer"
@@ -97,24 +97,15 @@ export function HeaderNav() {
               <span>Salir</span>
             </button>
           </div>
-        ) : (
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            <div className="flex items-center gap-1 text-amber-600 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded-full border border-amber-200/60 dark:border-amber-900/40">
-              <ShieldAlert size={12} />
-              <span className="text-[10px] font-extrabold uppercase tracking-tight hidden sm:inline">
-                Bloqueado
-              </span>
-            </div>
-
-            <Link
-              href="/login"
-              className="flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition active:scale-95"
-            >
-              <LogIn size={12} />
-              <span>Entrar</span>
-            </Link>
-          </div>
-        )}
+        ) : status === "unauthenticated" ? (
+          <Link
+            href="/login"
+            className="flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition active:scale-95"
+          >
+            <LogIn size={12} />
+            <span>Entrar</span>
+          </Link>
+        ) : null}
       </div>
 
       {/* iOS Instructions Modal - Fixed for 100% viewport containment */}
