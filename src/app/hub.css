@@ -130,9 +130,16 @@ select.hub-input {
  * Ignore dormant streamed/Offscreen nodes. Only the workspace is swapped, so
  * the root header stays available even if the request is taking a while.
  */
-.tool-opening-feedback { display: var(--tool-feedback-display, none); }
-.tool-opening-content { display: var(--tool-content-display, flex); }
+.tool-opening-feedback {
+  display: none;
+  position: fixed;
+  inset: var(--app-header-height) 0 env(safe-area-inset-bottom, 0px);
+  z-index: 35;
+  background: var(--background);
+}
+.tool-opening-content { display: flex; }
 .tool-opening-shell:has(> .tool-opening-content [data-tool-opening]:not([hidden] *, [style*="display: none"], [style*="display: none"] *)) {
-  --tool-feedback-display: flex;
-  --tool-content-display: none;
+  > .tool-opening-feedback { display: flex; }
+  /* WebKit can leave streamed content stuck if display:none is toggled on its ancestor. */
+  > .tool-opening-content { visibility: hidden; pointer-events: none; }
 }
