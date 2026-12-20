@@ -22,7 +22,10 @@ const geistMono = Geist_Mono({
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  themeColor: "#090d16",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#ffffff" },
+    { media: "(prefers-color-scheme: dark)", color: "#111827" },
+  ],
   viewportFit: "cover",
 };
 
@@ -33,16 +36,12 @@ export const metadata: Metadata = {
   icons: {
     apple: [{ url: "/toolhub-icon", sizes: "512x512", type: "image/png" }],
   },
-  appleWebApp: {
-    capable: true,
-    statusBarStyle: "black-translucent",
-    title: "ToolHub",
-    startupImage: [{
-      url: "/ios-launch-image?v=2",
-      media: "(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)",
-    }],
+  // The object form emits a status-bar override. Let iOS choose the native style.
+  appleWebApp: true,
+  other: {
+    "apple-mobile-web-app-capable": "yes",
+    "apple-mobile-web-app-title": "ToolHub",
   },
-  other: { "apple-mobile-web-app-capable": "yes" },
 };
 
 export default async function RootLayout({
@@ -64,6 +63,13 @@ export default async function RootLayout({
 
   return (
     <html lang="es">
+      <head>
+        <link
+          rel="apple-touch-startup-image"
+          href="/ios-launch-image?v=2"
+          media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
+        />
+      </head>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased min-h-dvh flex flex-col bg-background text-foreground transition-colors duration-300`}
       >
