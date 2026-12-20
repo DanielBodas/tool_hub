@@ -53,7 +53,8 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await header.evaluate(el => { el.dataset.persistenceCheck = "same-node"; });
     await header.getByRole("link", { name: "Volver al panel principal" }).click();
-    await page.waitForURL(/\/login|\/dashboard/);
+    // Wait for the final login route, not the intermediate protected dashboard.
+    await page.waitForURL(url => url.pathname === "/login");
     assert.equal(await header.getAttribute("data-persistence-check"), "same-node");
     assert.equal(await page.getByTestId("startup-splash").count(), 0);
   }
