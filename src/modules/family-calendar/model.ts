@@ -24,15 +24,21 @@ export function availableStatuses(types: DayType[], selected: Status | null = nu
   return [...statuses, ...types.filter((type) => !type.archived || type.id === selected).map((type) => type.id)];
 }
 export const weekdays = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
-export type Schedule = { from: string; days: (Status | null)[] };
-export type Plan = { status: Status; note: string };
+export type Schedule = { from: string; days: (Status | null)[]; daysB?: (Status | null)[] };
+export type Plan = { status: Status; note: string; tentative?: boolean };
+export type Audience = Member | "both";
+export type Pickup = Member | "pending";
+export type FamilyEvent = { id: string; title: string; time: string; audience: Audience };
+export type DayCoordination = { pickup?: Pickup; events: FamilyEvent[] };
+export const emptyCoordination: DayCoordination = { events: [] };
 export type FamilyCalendar = {
   revision: string | null;
   dayTypes: DayType[];
+  coordination: Record<string, DayCoordination>;
   schedules: Record<Member, Schedule[]>;
   overrides: Record<Member, Record<string, Plan>>;
 };
-export const empty: FamilyCalendar = { revision: null, dayTypes: [], schedules: { daniel: [], cristina: [] }, overrides: { daniel: {}, cristina: {} } };
+export const empty: FamilyCalendar = { revision: null, dayTypes: [], coordination: {}, schedules: { daniel: [], cristina: [] }, overrides: { daniel: {}, cristina: {} } };
 
 const date = (key: string) => new Date(key + "T12:00:00Z");
 export const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Madrid", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -57,8 +63,36 @@ export function activeSchedule(schedules: Schedule[], key: string) {
     if (schedules[i].from <= key) return schedules[i];
   }
 }
+export function scheduleDays(schedule: Schedule, key: string) {
+  const offset = (date(weekStart(key)).getTime() - date(weekStart(schedule.from)).getTime()) / (7 * 86400000);
+  return schedule.daysB && offset % 2 !== 0 ? schedule.daysB : schedule.days;
+}
 export function planFor(data: FamilyCalendar, person: Member, key: string) {
-  return data.overrides[person][key] ?? { status: activeSchedule(data.schedules[person], key)?.days[weekday(key)] ?? null, note: "" };
+  const schedule = activeSchedule(data.schedules[person], key);
+  return data.overrides[person][key] ?? { status: schedule ? scheduleDays(schedule, key)[weekday(key)] : null, note: "", tentative: false };
+}
+export function coordinationFor(data: FamilyCalendar, key: string) {
+  return data.coordination[key] ?? emptyCoordination;
+}
+export function withCoordination(data: FamilyCalendar, key: string, day: DayCoordination) {
+  const coordination = { ...data.coordination };
+  if (day.pickup || day.events.length) coordination[key] = day;
+  else delete coordination[key];
+  return { ...data, coordination };
+}
+export function weekSummary(data: FamilyCalendar, start: string, from = start) {
+  const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  return {
+    pickups: days.filter((day) => day >= from && coordinationFor(data, day).pickup === "pending"),
+    office: days.filter((day) => members.every((person) => {
+      const plan = planFor(data, person, day);
+      return plan.status === "office" && !plan.tentative;
+    })),
+  };
+}
+export function nextSundayReview(data: FamilyCalendar, current: string) {
+  const sunday = addDays(weekStart(current), 6);
+  return weekSummary(data, addDays(sunday, 1)).pickups.length ? sunday : null;
 }
 export function withSchedule(data: FamilyCalendar, person: Member, schedule: Schedule) {
   const schedules = [...data.schedules[person].filter((s) => s.from !== schedule.from), schedule]
@@ -85,7 +119,10 @@ function isDate(value: unknown): value is string {
 }
 
 const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-export function validCalendar(v: unknown): v is Omit<FamilyCalendar, "dayTypes"> & { dayTypes?: DayType[] } {
+type CompatibleCalendar = Omit<FamilyCalendar, "dayTypes" | "coordination"> & { dayTypes?: DayType[]; coordination?: FamilyCalendar["coordination"] };
+const eventId = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const timeValue = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+export function validCalendar(v: unknown): v is CompatibleCalendar {
   if (!record(v) || !(v.revision === null || (typeof v.revision === "string" && /^[\da-f-]{36}$/i.test(v.revision)))) return false;
   // Legacy snapshots (before configurable types) still validate without a migration.
   const dayTypes = v.dayTypes === undefined ? [] : v.dayTypes;
@@ -101,6 +138,24 @@ export function validCalendar(v: unknown): v is Omit<FamilyCalendar, "dayTypes">
     labels.add(labelKey(type.label));
   }
   const isStatus = (v: unknown): v is Status => builtIn(v) || ids.has(v);
+  const dayPattern = (days: unknown) => Array.isArray(days) && days.length === 7 &&
+    days.every((d: unknown) => d === null || isStatus(d));
+  if (v.coordination !== undefined) {
+    if (!record(v.coordination)) return false;
+    const eventIds = new Set<string>();
+    for (const [day, coordination] of Object.entries(v.coordination)) {
+      if (!isDate(day) || !record(coordination) ||
+        (coordination.pickup !== undefined && !["daniel", "cristina", "pending"].some((p) => p === coordination.pickup)) ||
+        !Array.isArray(coordination.events) || coordination.events.length > 12) return false;
+      for (const event of coordination.events) {
+        if (!record(event) || typeof event.id !== "string" || !eventId.test(event.id) || eventIds.has(event.id) ||
+            typeof event.title !== "string" || !event.title.trim() || event.title.length > 72 ||
+            (event.time !== "" && (typeof event.time !== "string" || !timeValue.test(event.time))) ||
+            !["daniel", "cristina", "both"].some((p) => p === event.audience)) return false;
+        eventIds.add(event.id);
+      }
+    }
+  }
   const { schedules, overrides } = v;
   if (!record(schedules) || !record(overrides) || Object.keys(schedules).length !== 2 || Object.keys(overrides).length !== 2) return false;
   return members.every((member) => {
@@ -108,9 +163,10 @@ export function validCalendar(v: unknown): v is Omit<FamilyCalendar, "dayTypes">
     const byDate = overrides[member];
     if (!Array.isArray(versions) || versions.length > 200 || !record(byDate)) return false;
     return versions.every((s, i) => record(s) && isDate(s.from) &&
-      (i === 0 || versions[i - 1].from < s.from) && Array.isArray(s.days) &&
-      s.days.length === 7 && s.days.every((d: unknown) => d === null || isStatus(d))) &&
+      (i === 0 || versions[i - 1].from < s.from) && dayPattern(s.days) &&
+      (s.daysB === undefined || dayPattern(s.daysB))) &&
       Object.entries(byDate).every(([day, p]) => isDate(day) && record(p) && isStatus(p.status) &&
-        typeof p.note === "string" && p.note.length <= 120);
+        typeof p.note === "string" && p.note.length <= 120 &&
+        (p.tentative === undefined || p.tentative === false || (p.tentative === true && (p.status === "vacation" || p.status === "leave"))));
   });
 }

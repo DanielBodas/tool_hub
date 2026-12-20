@@ -137,7 +137,47 @@ try {
   await other.getByRole("button", { name: "Actualizar", exact: true }).click();
   await other.getByRole("button", { name: "Mes", exact: true }).click();
   await expect(other.getByRole("button", { name: /Daniel: Viaje laboral/ }).first()).toBeVisible();
-  assert.ok(await sizeOK(page), "Custom labels fit a 320 px viewport");
+  await page.getByRole("button", { name: "Semana siguiente" }).click();
+  await page.getByRole("button", { name: /^Coordinar / }).first().click();
+  dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Recogida", { exact: true }).selectOption("pending");
+  await dialog.getByRole("button", { name: "Añadir plan" }).click();
+  await dialog.getByLabel("Nombre del plan").fill("Plan familiar de prueba");
+  await dialog.getByLabel("Hora (opcional)").fill("18:15");
+  await dialog.getByLabel("Para quién").selectOption("both");
+  await dialog.getByRole("button", { name: "Aplicar plan" }).click();
+  await dialog.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.getByRole("button", { name: "1 recogida sin cubrir" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /Plan familiar de prueba/ })).toBeVisible();
+  await page.getByRole("button", { name: "1 recogida sin cubrir" }).click();
+  const download = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Exportar Plan familiar de prueba" }).click();
+  assert.match((await download).suggestedFilename(), /\.ics$/);
+  await dialog.getByLabel("Recogida", { exact: true }).selectOption("cristina");
+  await dialog.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(page.getByRole("button", { name: "1 recogida sin cubrir" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Recogida · Cristina/ })).toBeVisible();
+
+  await page.getByRole("button", { name: /^Daniel, .*Oficina$/ }).first().click();
+  await dialog.getByRole("button", { name: "Vacaciones" }).click();
+  await dialog.getByLabel("Pendiente de confirmar").check();
+  await dialog.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(page.getByRole("button", { name: /Daniel, .*Vacaciones por confirmar/ })).toHaveCount(1);
+
+  await openSettings(page, "Horario habitual");
+  await dialog.getByLabel("Alternar semanas A y B").check();
+  await dialog.getByRole("button", { name: "Semana B" }).click();
+  await dialog.getByLabel("Jueves").selectOption("office");
+  await dialog.getByRole("button", { name: "Guardar cambios" }).click();
+  const expanded = await (await context.request.get(path)).json();
+  assert.ok(expanded.schedules.daniel.some((s) => s.daysB?.[3] === "office"));
+
+  await openSettings(page, "Avisos y permisos");
+  await page.getByLabel("Mostrar mis permisos de nacimiento").check();
+  await expect(page.getByText("No hay bloques de permiso guardados en estas fechas.")).toBeVisible();
+  await page.getByLabel("Mostrar mis permisos de nacimiento").uncheck();
+  assert.ok(await sizeOK(page), "Custom labels and coordination fit a 320 px viewport");
   assert.deepEqual(errorList, []);
   console.log(`Family Calendar: login, two devices, schedule, exceptions, responsive dates, month, persistence and conflicts passed in ${useWebkit ? "WebKit" : "Chromium"}.`);
 } finally { await browser.close(); }

@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Archive, CalendarRange, Plus, RotateCcw, X } from "lucide-react";
-import { activeSchedule, availableStatuses, builtInLabels, customIcons, formatDate, labelKey, maxDayTypes, maxTypeLabel, members, names, planFor, range, typeLabel, weekdays, withPlan, withSchedule, type CustomIcon, type CustomStatus, type DayType, type FamilyCalendar, type Member, type Status } from "./model";
+import { Archive, CalendarRange, Download, Plus, RotateCcw, X } from "lucide-react";
+import { activeSchedule, availableStatuses, builtInLabels, coordinationFor, customIcons, formatDate, labelKey, maxDayTypes, maxTypeLabel, members, names, planFor, range, typeLabel, weekdays, withCoordination, withPlan, withSchedule, type CustomIcon, type CustomStatus, type DayType, type FamilyCalendar, type FamilyEvent, type Pickup, type Member, type Status } from "./model";
 import { DayTypeIcon, StatusIcon, iconLabels } from "./visuals";
+import { downloadFamilyPlan } from "./exportCalendar";
 
 export type DatedEditor = { kind: "day" | "schedule"; person: Member; day: string };
-export type Editor = DatedEditor | { kind: "types" };
+export type CoordinationEditor = { kind: "coordinate"; day: string };
+export type Editor = DatedEditor | CoordinationEditor | { kind: "types" };
 type Props<E = Editor> = { editor: E; data: FamilyCalendar; close: () => void; save: (data: FamilyCalendar) => Promise<boolean>; saving: boolean; error: string };
 const fullDate = (key: string) => formatDate(key, { weekday: "long", day: "numeric", month: "long" });
 
@@ -47,13 +49,15 @@ function DayEditor({ editor, data, close, save, saving, error }: Props<DatedEdit
   const initial = planFor(data, editor.person, editor.day);
   const [status, setStatus] = useState<Status | null>(initial.status);
   const [note, setNote] = useState(initial.note);
+  const [tentative, setTentative] = useState(!!initial.tentative);
+  const canTentative = status === "vacation" || status === "leave";
   const types = data.dayTypes;
   const keys = range(from, showRange ? to : from);
   const hasOverride = keys.some((day) => !!data.overrides[person][day]);
   return <Modal title="Editar día" caption={fullDate(editor.day)} close={close} saving={saving}>
     <form onSubmit={async (e) => {
       e.preventDefault();
-      if (status && keys.length && await save(withPlan(data, person, keys, { status, note: note.trim() }))) close();
+      if (status && keys.length && await save(withPlan(data, person, keys, { status, note: note.trim(), ...(canTentative && tentative ? { tentative: true } : {}) }))) close();
     }}>
       <div className="fc-dialog-body">
         <PersonChoice person={person} change={(p) => {
@@ -61,10 +65,12 @@ function DayEditor({ editor, data, close, save, saving, error }: Props<DatedEdit
           const plan = planFor(data, p, keys[0] ?? editor.day);
           setStatus(plan.status);
           setNote(plan.note);
+          setTentative(!!plan.tentative);
         }} />
         <div className="fc-status-picker" role="group" aria-label="Plan del día">
           {availableStatuses(types, status).map((s) => <button key={s} type="button" aria-pressed={status === s} onClick={() => setStatus(s)}><StatusIcon status={s} types={types} />{typeLabel(s, types)}</button>)}
         </div>
+        {canTentative && <label className="fc-check"><input type="checkbox" checked={tentative} onChange={(event) => setTentative(event.target.checked)} /> Pendiente de confirmar</label>}
         <button className="fc-soft" type="button" aria-expanded={showRange} onClick={() => { if (showRange) { setFrom(editor.day); setTo(editor.day); } setShowRange(!showRange); }}><CalendarRange size={17} />{showRange ? "Solo este día" : "Aplicar a varios días"}</button>
         {showRange && <div>
           <div className="fc-dates">
@@ -88,29 +94,49 @@ function ScheduleEditor({ editor, data, close, save, saving, error }: Props<Date
   const [person, setPerson] = useState(editor.person);
   const [from, setFrom] = useState(editor.day);
   const [days, setDays] = useState<(Status | null)[]>(activeSchedule(data.schedules[editor.person], editor.day)?.days ?? Array(7).fill(null));
+  const [daysB, setDaysB] = useState<(Status | null)[] | undefined>(activeSchedule(data.schedules[editor.person], editor.day)?.daysB);
+  const [week, setWeek] = useState<"A" | "B">("A");
+  const visibleDays = week === "B" && daysB ? daysB : days;
   const versions = data.schedules[person];
   const next = versions.find((s) => s.from > from);
   return <Modal title="Horario habitual" caption="Los cambios empiezan en la fecha que elijas." close={close} saving={saving}>
     <form onSubmit={async (e) => {
       e.preventDefault();
-      if (from && await save(withSchedule(data, person, { from, days }))) close();
+      if (from && await save(withSchedule(data, person, { from, days, ...(daysB ? { daysB } : {}) }))) close();
     }}>
       <div className="fc-dialog-body">
         <PersonChoice person={person} change={(p) => {
           setPerson(p);
-          setDays(activeSchedule(data.schedules[p], from)?.days ?? Array(7).fill(null));
+          const selected = activeSchedule(data.schedules[p], from);
+          setDays(selected?.days ?? Array(7).fill(null));
+          setDaysB(selected?.daysB);
+          setWeek("A");
         }} />
         <label className="fc-label">Válido desde<input type="date" min="1900-01-01" max="2199-12-31" required value={from} onChange={(e) => setFrom(e.target.value)} /></label>
         {versions.length > 0 && <label className="fc-label">Horarios guardados<select value={versions.some((s) => s.from === from) ? from : ""} onChange={(e) => {
           const selected = versions.find((s) => s.from === e.target.value);
           setFrom(selected?.from ?? editor.day);
-          setDays(selected?.days ?? activeSchedule(versions, editor.day)?.days ?? Array(7).fill(null));
+          const version = selected ?? activeSchedule(versions, editor.day);
+          setDays(version?.days ?? Array(7).fill(null));
+          setDaysB(version?.daysB);
+          setWeek("A");
         }}><option value="">Nueva versión</option>{versions.map((s) => <option key={s.from} value={s.from}>{formatDate(s.from, { dateStyle: "medium" })}</option>)}</select></label>}
+        <label className="fc-check"><input type="checkbox" checked={!!daysB} onChange={(event) => {
+          setDaysB(event.target.checked ? [...days] : undefined);
+          setWeek("A");
+        }} /> Alternar semanas A y B</label>
+        {daysB && <>
+          <div className="fc-segment" role="group" aria-label="Semana del patrón">{(["A", "B"] as const).map((w) =>
+            <button type="button" key={w} aria-pressed={week === w} onClick={() => setWeek(w)}>Semana {w}</button>)}</div>
+          <p className="fc-hint">La semana de la fecha de inicio es la A.</p>
+        </>}
         <div className="fc-week-editor">
-          {weekdays.map((day, i) => <label key={day}><span>{day}</span><select value={days[i] ?? ""} onChange={(e) => {
-            const status = availableStatuses(data.dayTypes, days[i]).find((s) => s === e.target.value) ?? null;
-            setDays(days.map((dayStatus, j) => i === j ? status : dayStatus));
-          }}><option value="">Sin plan</option>{availableStatuses(data.dayTypes, days[i]).map((s) => <option key={s} value={s}>{typeLabel(s, data.dayTypes)}</option>)}</select></label>)}
+          {weekdays.map((day, i) => <label key={day}><span>{day}</span><select value={visibleDays[i] ?? ""} onChange={(e) => {
+            const status = availableStatuses(data.dayTypes, visibleDays[i]).find((s) => s === e.target.value) ?? null;
+            const updated = visibleDays.map((dayStatus, j) => i === j ? status : dayStatus);
+            if (week === "B") setDaysB(updated);
+            else setDays(updated);
+          }}><option value="">Sin plan</option>{availableStatuses(data.dayTypes, visibleDays[i]).map((s) => <option key={s} value={s}>{typeLabel(s, data.dayTypes)}</option>)}</select></label>)}
         </div>
         <p className="fc-hint">{next ? `Se aplica hasta que entre el horario del ${formatDate(next.from, { dateStyle: "medium" })}. ` : ""}Las excepciones que ya guardaste se conservan.</p>
         {error && <p className="fc-error" role="alert">{error}</p>}
@@ -179,8 +205,80 @@ function TypesEditor({ data, close, save, saving, error }: Omit<Props, "editor">
   </Modal>;
 }
 
+function EditCoordination({ editor, data, close, save, saving, error }: Props<CoordinationEditor>) {
+  const saved = coordinationFor(data, editor.day);
+  const [pickup, setPickup] = useState<Pickup | undefined>(saved.pickup);
+  const [events, setEvents] = useState(saved.events);
+  const [draft, setDraft] = useState<FamilyEvent | null>(null);
+  const [exportError, setExportError] = useState("");
+  const [deleteConfirm, setDeleteConfirm] = useState(false);
+  const [changed, setChanged] = useState(false);
+  function changeEvent() {
+    if (!draft?.title.trim()) return;
+    const event = { ...draft, title: draft.title.trim() };
+    setEvents(events.some((e) => e.id === event.id) ? events.map((e) => e.id === event.id ? event : e) : [...events, event]);
+    setDraft(null);
+    setChanged(true);
+  }
+  return <Modal title="Coordinar el día" caption={fullDate(editor.day)} close={close} saving={saving}>
+    <form onSubmit={async (event) => {
+      event.preventDefault();
+      if (draft) { changeEvent(); return; }
+      if (await save(withCoordination(data, editor.day, { pickup, events }))) close();
+    }}>
+      <div className="fc-dialog-body">
+        {draft ? <>
+          <label className="fc-label">Nombre del plan<input required maxLength={72} value={draft.title} placeholder="Ej. Pediatra"
+            onChange={(e) => setDraft({ ...draft, title: e.target.value })} /></label>
+          <div className="fc-dates">
+            <label>Hora (opcional)<input aria-label="Hora (opcional)" type="time" value={draft.time} onChange={(e) => setDraft({ ...draft, time: e.target.value })} /></label>
+            <label>Para quién<select aria-label="Para quién" value={draft.audience} onChange={(e) => setDraft({ ...draft, audience: e.target.value as FamilyEvent["audience"] })}>
+              <option value="both">Ambos</option>{members.map((p) => <option key={p} value={p}>{names[p]}</option>)}
+            </select></label>
+          </div>
+          {events.some((e) => e.id === draft.id) && <button type="button" className="fc-soft" onClick={() => {
+            if (!deleteConfirm) { setDeleteConfirm(true); return; }
+            setEvents(events.filter((e) => e.id !== draft.id));
+            setChanged(true);
+            setDraft(null);
+            setDeleteConfirm(false);
+          }}>{deleteConfirm ? "Confirmar quitar plan" : "Quitar plan"}</button>}
+          <button type="button" className="fc-soft" onClick={() => { setDraft(null); setDeleteConfirm(false); }}>Volver al día</button>
+        </> : <>
+          <label className="fc-label">Recogida<select aria-label="Recogida" value={pickup ?? ""} onChange={(e) => {
+            const p = e.target.value;
+            setPickup(p === "pending" || p === "daniel" || p === "cristina" ? p : undefined);
+            setChanged(true);
+          }}><option value="">No hay que organizarla</option><option value="pending">Por asignar</option>
+            {members.map((p) => <option key={p} value={p}>{names[p]}</option>)}</select></label>
+          <div className="fc-types-list"><h3>Planes familiares</h3>
+            {events.map((item) => <div key={item.id}>
+              <button type="button" className="fc-type-edit" aria-label={`Editar plan ${item.title}`} onClick={() => {
+                setDraft(item); setDeleteConfirm(false);
+              }}>{item.time && <span className="fc-event-time">{item.time}</span>}{item.title}</button>
+              {saved.events.some((e) => JSON.stringify(e) === JSON.stringify(item)) &&
+                <button type="button" className="fc-icon" aria-label={`Exportar ${item.title}`} title="Descargar copia .ics"
+                  onClick={() => { setExportError(""); try { downloadFamilyPlan({ ...item, date: editor.day }); } catch (e) { setExportError(e instanceof Error ? e.message : "No se pudo exportar."); } }}><Download size={17} /></button>}
+            </div>)}
+          </div>
+          <button type="button" className="fc-soft" disabled={events.length >= 12} onClick={() => {
+            setDraft({ id: crypto.randomUUID(), title: "", time: "", audience: "both" });
+            setDeleteConfirm(false);
+          }}><Plus size={16} /> Añadir plan</button>
+          {events.length > 0 && <p className="fc-hint">Puedes exportar un plan guardado como copia .ics, sin sincronizar calendarios.</p>}
+        </>}
+        {exportError && <p className="fc-error" role="alert">{exportError}</p>}
+        {error && <p className="fc-error" role="alert">{error}</p>}
+      </div>
+      {draft ? <footer className="fc-dialog-foot"><button type="submit" className="fc-primary" disabled={!draft.title.trim()}>Aplicar plan</button></footer>
+        : <SaveFooter saving={saving} disabled={!changed} />}
+    </form>
+  </Modal>;
+}
+
 export function CalendarEditors(props: Props) {
   const { editor, ...shared } = props;
   if (editor.kind === "types") return <TypesEditor {...shared} />;
+  if (editor.kind === "coordinate") return <EditCoordination {...shared} editor={editor} />;
   return editor.kind === "day" ? <DayEditor {...shared} editor={editor} /> : <ScheduleEditor {...shared} editor={editor} />;
 }

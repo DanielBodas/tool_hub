@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "family-calendar-review": {
+      "schedule": "0 19 * * 0",
+      "timezone": "Europe/Madrid",
+      "path": "/api/family-calendar/push/reminder",
+      "requestMethod": "POST"
+    }
+  }
+}

@@ -53,3 +53,32 @@ test("custom types remain valid when archived; missing and duplicate types are r
   assert.ok(!validCalendar({ ...data, dayTypes: [{ ...type, label: " Ofícina " }] }));
   assert.ok(!validCalendar({ ...data, dayTypes: [{ ...type, icon: "inventado" }] }));
 });
+
+test("alternating week starts in A even on a midweek version boundary", async () => {
+  const { scheduleDays } = await import("./model.ts");
+  const a = ["office", "office", "office", "office", "office", null, null] as const;
+  const b = ["remote", "remote", "remote", "remote", "remote", null, null] as const;
+  const schedule = { from: "2026-12-30", days: [...a], daysB: [...b] };
+  assert.deepEqual(scheduleDays(schedule, "2026-12-31"), a as unknown as string[]);
+  assert.deepEqual(scheduleDays(schedule, "2027-01-04"), b as unknown as string[]);
+  assert.deepEqual(scheduleDays(schedule, "2027-01-11"), a as unknown as string[]);
+  assert.equal(planFor(withSchedule(empty, "daniel", schedule), "daniel", "2026-12-29").status, null);
+});
+
+test("pickups only count when explicitly requested, while independent events and plans coexist", async () => {
+  const { withCoordination, weekSummary, nextSundayReview, coordinationFor } = await import("./model.ts");
+  const date = "2026-12-28";
+  const event = { id: "7859ed09-8da5-4e16-b9f7-720bef7893fc", title: "Plan", time: "19:00", audience: "both" as const };
+  const also = withPlan(withPlan(empty, "daniel", [date], { status: "vacation", note: "", tentative: true }), "cristina", [date], { status: "office", note: "" });
+  const calendar = withCoordination(also, date, { events: [event], pickup: "pending" });
+  assert.equal(planFor(calendar, "daniel", date).tentative, true);
+  assert.deepEqual(coordinationFor(calendar, date).events, [event]);
+  assert.deepEqual(weekSummary(calendar, date), { pickups: [date], office: [] });
+  assert.equal(nextSundayReview(calendar, "2026-12-22"), "2026-12-27");
+  const assigned = withCoordination(calendar, date, { events: [event], pickup: "cristina" });
+  assert.equal(nextSundayReview(assigned, "2026-12-22"), null);
+  assert.ok(validCalendar(calendar));
+  assert.ok(validCalendar(withPlan(calendar, "daniel", [date], { status: "office", note: "", tentative: false })));
+  assert.ok(!validCalendar(withPlan(calendar, "daniel", [date], { status: "office", note: "", tentative: true })));
+  assert.ok(!validCalendar(withCoordination(calendar, date, { events: [{...event, time: "26:30"}] })));
+});
