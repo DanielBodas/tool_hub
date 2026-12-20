@@ -57,13 +57,12 @@ export function LoginForm() {
   return (
     <div className="hub-entry">
       <div className="hub-entry-grid">
-        <section className="hub-banner hub-entry-intro" aria-labelledby="hub-entry-title">
-          <div className="hub-banner-orbit" aria-hidden="true" />
-          <span className="hub-banner-label"><LayoutGrid size={14} aria-hidden="true" /> Un espacio, tus herramientas</span>
+        <section className="hub-surface hub-entry-intro" aria-labelledby="hub-entry-title">
+          <span className="hub-entry-kicker"><LayoutGrid size={14} aria-hidden="true" /> Un espacio, tus herramientas</span>
           <div className="hub-entry-message">
             <BrandLogo className="hub-entry-logo" aria-hidden="true" />
             <h1 id="hub-entry-title">Tu espacio<br className="hub-desktop-break" /> de trabajo</h1>
-            <p>Entra y abre la herramienta que necesitas.</p>
+            <p className="hub-subtle">Entra y abre la herramienta que necesitas.</p>
           </div>
         </section>
 

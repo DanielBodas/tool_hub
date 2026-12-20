@@ -18,6 +18,15 @@ try {
       await page.waitForURL(/\/login$/);
       await expect(page.getByRole("heading", { name: "Entrar en ToolHub" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Entrar con Google" })).toBeVisible();
+      const entryStyle = await page.evaluate(() => {
+        const card = (selector) => {
+          const css = getComputedStyle(document.querySelector(selector));
+          return [css.borderRadius, css.borderTopColor, css.color, css.backgroundImage];
+        };
+        return { intro: card(".hub-entry-intro"), access: card(".hub-entry-access") };
+      });
+      assert.deepEqual(entryStyle.intro, entryStyle.access, "Both entry panels share shape, border and text color");
+
       await expect(page.getByTestId("startup-splash")).toHaveCount(0);
       if (process.env.HUB_SCREENSHOTS) await page.screenshot({path: `${process.env.HUB_SCREENSHOTS}-${width}-login.png`});
       await page.getByRole("button", { name: "Código", exact: true }).click();
