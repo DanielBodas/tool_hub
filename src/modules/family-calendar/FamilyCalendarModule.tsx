@@ -33,7 +33,7 @@ function OptionsDialog({ close, children, title = "Avisos y permisos" }: { close
   </dialog>;
 }
 
-export function FamilyCalendarModule() {
+export function FamilyCalendarModule({ previewIntegrations = false }: { previewIntegrations?: boolean }) {
   const [current, setCurrent] = useState(today);
   const [anchor, setAnchor] = useState(today);
   const [view, setView] = useState<View>("day");
@@ -210,25 +210,25 @@ export function FamilyCalendarModule() {
         <div className="fc-config-menu">
           <button type="button" onClick={() => open({ kind: "schedule", person: "daniel", day: current })}><CalendarRange size={16} /> Horario habitual</button>
           <button type="button" onClick={() => open({ kind: "types" })}><Tags size={16} /> Tipos de día</button>
-          <button type="button" onClick={() => { if (config.current) config.current.open = false; setShowOptions(true); }}><Bell size={16} /> Avisos y permisos</button>
+          <button type="button" onClick={() => { if (config.current) config.current.open = false; setShowOptions(true); }}><Bell size={16} /> {previewIntegrations ? "Avisos y permisos" : "Avisos de recogida"}</button>
           <button type="button" disabled={refreshing} onClick={() => { if (config.current) config.current.open = false; void refresh(); }}><RefreshCw size={16} /> {refreshing ? "Actualizando…" : "Actualizar"}</button>
         </div>
       </details>
     </div>
-    {showOptions && <OptionsDialog close={() => setShowOptions(false)}>
-      <section className="fc-option-group" aria-labelledby="fc-leave-title">
+    {showOptions && <OptionsDialog title={previewIntegrations ? "Avisos y permisos" : "Avisos de recogida"} close={() => setShowOptions(false)}>
+      {previewIntegrations && <section className="fc-option-group" aria-labelledby="fc-leave-title">
         <h3 id="fc-leave-title"><CalendarHeart size={16} aria-hidden="true" /> Permisos</h3>
         <label className="fc-check"><input type="checkbox" checked={showLeave} onChange={(e) => setShowLeave(e.target.checked)} /> Mostrar mis permisos de nacimiento</label>
         {showLeave && leave?.key !== leaveKey && <p className="fc-hint" role="status">Consultando permisos…</p>}
         {showLeave && leave?.key === leaveKey && <p className={leave.error ? "fc-error" : "fc-hint"}>{leave.error || (leave.dates.length ? "Permisos visibles en el calendario, sin copiarlos." : "No hay bloques de permiso guardados en estas fechas.")}</p>}
-      </section>
+      </section>}
       <section className="fc-option-group" aria-labelledby="fc-pickup-alert-title">
         <h3 id="fc-pickup-alert-title"><Bell size={16} aria-hidden="true" /> Avisos de recogida</h3>
         {sunday ? <div>
           <button type="button" className="fc-soft" data-intent="edit" onClick={() => { setReviewError(""); try { downloadSundayReview(sunday); } catch (e) { setReviewError(e instanceof Error ? e.message : "No se pudo exportar el aviso."); } }}><Bell size={16} aria-hidden="true" /> Añadir aviso del domingo</button>
           <p className="fc-hint">Hay una recogida sin cubrir la semana siguiente. El aviso .ics se activa al importarlo, no se actualiza si cambia el calendario.</p>
         </div> : <p className="fc-hint">No hay recogidas pendientes la semana siguiente.</p>}
-        <PushPreference />
+        {previewIntegrations && <PushPreference />}
         {reviewError && <p className="fc-error" role="alert">{reviewError}</p>}
       </section>
     </OptionsDialog>}
