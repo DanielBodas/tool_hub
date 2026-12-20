@@ -1,11 +1,20 @@
-import { BriefcaseBusiness, House, Palmtree, Coffee, CalendarHeart, Minus } from "lucide-react";
-import { type Status } from "./model";
+import { BriefcaseBusiness, House, Palmtree, Coffee, CalendarHeart, Minus, CalendarDays, UsersRound, Plane, HeartPulse, GraduationCap, Dumbbell, Clock } from "lucide-react";
+import { builtIn, type DayType, type Status, type CustomIcon } from "./model";
 
-export const statusLabel: Record<Status, string> = {
-  office: "Oficina", remote: "Teletrabajo", vacation: "Vacaciones", free: "Libre", leave: "Permiso",
+export const iconLabels: Record<CustomIcon, string> = {
+  calendar: "Calendario", family: "Familia", travel: "Viaje", health: "Salud",
+  school: "Formación", sport: "Deporte", work: "Trabajo", time: "Horario",
 };
 const icons = { office: BriefcaseBusiness, remote: House, vacation: Palmtree, free: Coffee, leave: CalendarHeart };
-export function StatusIcon({ status }: { status: Status | null }) {
+const custom = { calendar: CalendarDays, family: UsersRound, travel: Plane, health: HeartPulse, school: GraduationCap, sport: Dumbbell, work: BriefcaseBusiness, time: Clock };
+
+export function DayTypeIcon({ icon }: { icon: CustomIcon }) {
+  const Icon = custom[icon];
+  return <Icon size={16} aria-hidden="true" className="shrink-0" />;
+}
+
+export function StatusIcon({ status, types = [] }: { status: Status | null; types?: DayType[] }) {
+  if (status && !builtIn(status)) return <DayTypeIcon icon={types.find((type) => type.id === status)?.icon ?? "calendar"} />;
   const Icon = status ? icons[status] : Minus;
   return <Icon size={16} aria-hidden="true" className="shrink-0" />;
 }

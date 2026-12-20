@@ -32,8 +32,11 @@ try {
   assert.ok(await sizeOK(page), "Week does not overflow a 320 px viewport");
   const initial = await (await context.request.get(path)).json();
   assert.equal(initial.revision, null);
-  const settingsButton = page.getByRole("button", { name: "Horario habitual" });
-  await settingsButton.click();
+  async function openSettings(target, label) {
+    await target.locator(".fc-config > summary").click();
+    await target.getByRole("button", { name: label, exact: true }).click();
+  }
+  await openSettings(page, "Horario habitual");
   let dialog = page.getByRole("dialog");
   await dialog.getByLabel("Válido desde").fill("2026-01-01");
   await dialog.getByLabel("Lunes").selectOption("office");
@@ -43,7 +46,7 @@ try {
   await dialog.getByLabel("Viernes").selectOption("office");
   await dialog.getByRole("button", { name: "Guardar cambios" }).click();
   await expect(dialog).not.toBeVisible();
-  await settingsButton.click();
+  await openSettings(page, "Horario habitual");
   dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Cristina", exact: true }).click();
   await dialog.getByLabel("Válido desde").fill("2026-01-01");
@@ -92,6 +95,49 @@ try {
 
   await page.reload();
   await expect(page.getByRole("button", { name: /Daniel, .*Vacaciones.*Ejemplo/ })).toHaveCount(1);
+  await openSettings(page, "Tipos de día");
+  dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Nuevo tipo" }).click();
+  await dialog.getByLabel("Nombre del tipo").fill("Ofícina");
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Guardar cambios" })).toBeDisabled();
+  await dialog.getByLabel("Nombre del tipo").fill("Viaje de trabajo");
+  await dialog.getByRole("button", { name: "Viaje", exact: true }).click();
+  await dialog.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(dialog.getByRole("button", { name: "Editar Viaje de trabajo" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Cerrar" }).click();
+  await page.getByRole("button", { name: /^Daniel, .*Oficina$/ }).first().click();
+  dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Viaje de trabajo" }).click();
+  await dialog.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(page.getByRole("button", { name: /^Daniel, .*Viaje de trabajo$/ })).toHaveCount(1);
+
+  await openSettings(page, "Tipos de día");
+  await dialog.getByRole("button", { name: "Editar Viaje de trabajo" }).click();
+  await dialog.getByLabel("Nombre del tipo").fill("Viaje laboral");
+  await dialog.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(dialog.getByRole("button", { name: "Archivar Viaje laboral" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Archivar Viaje laboral" }).click();
+  await expect(dialog.getByRole("button", { name: "Archivados (1)" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Cerrar" }).click();
+  await expect(page.getByRole("button", { name: /^Daniel, .*Viaje laboral$/ })).toHaveCount(1);
+  await page.getByRole("button", { name: /^Cristina, .*Oficina$/ }).first().click();
+  await expect(dialog.getByRole("button", { name: "Viaje laboral" })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Cerrar" }).click();
+  await openSettings(page, "Tipos de día");
+  await dialog.getByRole("button", { name: "Archivados (1)" }).click();
+  await dialog.getByRole("button", { name: "Recuperar Viaje laboral" }).click();
+  await expect(dialog.getByRole("button", { name: "Editar Viaje laboral" })).toBeVisible();
+  await dialog.getByRole("button", { name: "Cerrar" }).click();
+
+  await openSettings(page, "Horario habitual");
+  await dialog.getByLabel("Lunes").selectOption({ label: "Viaje laboral" });
+  await dialog.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(dialog).not.toBeVisible();
+  await other.getByRole("button", { name: "Actualizar", exact: true }).click();
+  await other.getByRole("button", { name: "Mes", exact: true }).click();
+  await expect(other.getByRole("button", { name: /Daniel: Viaje laboral/ }).first()).toBeVisible();
+  assert.ok(await sizeOK(page), "Custom labels fit a 320 px viewport");
   assert.deepEqual(errorList, []);
   console.log(`Family Calendar: login, two devices, schedule, exceptions, responsive dates, month, persistence and conflicts passed in ${useWebkit ? "WebKit" : "Chromium"}.`);
 } finally { await browser.close(); }

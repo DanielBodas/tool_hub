@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CalendarRange, ChevronLeft, ChevronRight, RefreshCw, SlidersHorizontal, UsersRound } from "lucide-react";
+import { CalendarRange, ChevronDown, ChevronLeft, ChevronRight, RefreshCw, SlidersHorizontal, Tags, UsersRound } from "lucide-react";
 import { ToolOpening } from "@/components/ToolOpening";
 import { CalendarEditors, type Editor } from "./CalendarEditors";
-import { addDays, formatDate, members, monthStart, moveMonth, names, planFor, today, weekday, weekStart, type FamilyCalendar } from "./model";
-import { StatusIcon, statusLabel } from "./visuals";
+import { addDays, formatDate, members, monthStart, moveMonth, names, planFor, today, typeLabel, weekday, weekStart, type FamilyCalendar } from "./model";
+import { StatusIcon } from "./visuals";
 import "./calendar.css";
 
 const endpoint = "/api/family-calendar";
@@ -25,11 +25,11 @@ function WeekRows({ data, start, current, open }: { data: FamilyCalendar; start:
         </div>
         {members.map((p) => {
           const { status, note } = planFor(data, p, day);
-          const label = status ? statusLabel[status] : "Sin plan";
+          const label = status ? typeLabel(status, data.dayTypes) : "Sin plan";
           return <button type="button" className="fc-plan" key={p} data-person={p} data-status={status || undefined}
             aria-label={`${names[p]}, ${shortDate(day)}: ${label}${note ? ". " + note : ""}`}
             onClick={() => open({ kind: "day", person: p, day })}>
-            <span className="fc-plan-status"><StatusIcon status={status} /><span>{label}</span></span>
+            <span className="fc-plan-status"><StatusIcon status={status} types={data.dayTypes} /><span>{label}</span></span>
             {note && <span className="fc-note" title={note}>{note}</span>}
           </button>;
         })}
@@ -49,13 +49,13 @@ function MonthGrid({ data, month, current, open }: { data: FamilyCalendar; month
       {Array.from({ length: days }, (_, i) => addDays(month, i)).map((day) => {
         const plans = members.map((p) => planFor(data, p, day));
         return <button key={day} className="fc-month-day" type="button" aria-current={day === current ? "date" : undefined}
-          aria-label={`${shortDate(day)} · ${plans.map((plan, i) => names[members[i]] + ": " + (plan.status ? statusLabel[plan.status] : "Sin plan")).join(", ")}`}
+          aria-label={`${shortDate(day)} · ${plans.map((plan, i) => names[members[i]] + ": " + (plan.status ? typeLabel(plan.status, data.dayTypes) : "Sin plan")).join(", ")}`}
           onClick={() => open(day)}>
           <span>{Number(day.slice(8))}</span>
           <span className="fc-month-pair" aria-hidden="true">{members.map((p, i) => {
             const status = plans[i].status;
             return <i key={p} data-person={p} data-status={status ?? undefined}>
-              {status && <StatusIcon status={status} />}
+              {status && <StatusIcon status={status} types={data.dayTypes} />}
             </i>;
           })}</span>
         </button>;
@@ -77,6 +77,7 @@ export function FamilyCalendarModule() {
   const [refreshing, setRefreshing] = useState(false);
 
   const generation = useRef(0);
+  const config = useRef<HTMLDetailsElement>(null);
   const reload = useCallback(async (signal?: AbortSignal) => {
     const request = ++generation.current;
     try {
@@ -123,7 +124,16 @@ export function FamilyCalendarModule() {
       return false;
     } finally { setSaving(false); }
   }
+  useEffect(() => {
+    function closeOutside(event: PointerEvent) {
+      if (config.current?.open && event.target instanceof Node && !config.current.contains(event.target)) config.current.open = false;
+    }
+    document.addEventListener("pointerdown", closeOutside);
+    return () => document.removeEventListener("pointerdown", closeOutside);
+  }, []);
+
   function open(next: Editor) {
+    if (config.current) config.current.open = false;
     setSaveError("");
     setEditor(next);
   }
@@ -147,7 +157,17 @@ export function FamilyCalendarModule() {
         <button type="button" aria-pressed={view === "week"} onClick={() => setView("week")}>Semana</button>
         <button type="button" aria-pressed={view === "month"} onClick={() => setView("month")}>Mes</button>
       </div>
-      <button type="button" className="fc-soft fc-settings" onClick={() => open({ kind: "schedule", person: "daniel", day: current })}><SlidersHorizontal size={17} /> Horario habitual</button>
+      <details className="fc-config" ref={config} onBlur={(event) => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+      }} onKeyDown={(event) => {
+        if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
+      }}>
+        <summary className="fc-soft"><SlidersHorizontal size={16} /> Configuración <ChevronDown size={14} /></summary>
+        <div className="fc-config-menu">
+          <button type="button" onClick={() => open({ kind: "schedule", person: "daniel", day: current })}><CalendarRange size={16} /> Horario habitual</button>
+          <button type="button" onClick={() => open({ kind: "types" })}><Tags size={16} /> Tipos de día</button>
+        </div>
+      </details>
     </div>
     <section className="fc-panel" aria-label="Calendario familiar">
       <div className="fc-navigation">
@@ -160,7 +180,7 @@ export function FamilyCalendarModule() {
         <button type="button" className="fc-soft fc-today" onClick={() => { const key = today(); setCurrent(key); setAnchor(key); }}>Hoy</button>
       </div>
       {view === "week" && both.length > 0 && <div className="fc-overlap"><UsersRound size={17} aria-hidden="true" /><span><b>Ambos en oficina</b> · {both.map((day) => formatDate(day, { weekday: "short" }).replace(".", "")).join(", ")}</span></div>}
-      {blank && <div className="fc-empty"><CalendarRange size={19} aria-hidden="true" /><p>Configura vuestra semana habitual una vez. Para un cambio puntual, toca un día.</p></div>}
+      {blank && <div className="fc-empty"><CalendarRange size={19} aria-hidden="true" /><p><button className="fc-text-action" type="button" onClick={() => open({ kind: "schedule", person: "daniel", day: current })}>Configurar la semana</button> · Para cambiar un día, toca su ficha.</p></div>}
       {view === "week" ? <WeekRows data={data} start={start} current={current} open={open} /> :
         <MonthGrid data={data} month={month} current={current} open={(day) => { setAnchor(day); setView("week"); }} />}
     </section>

@@ -21,7 +21,7 @@ export async function GET() {
   if (!(await familyAccess())) return unauthorized();
   try {
     const saved = await (await store()).findOne({ _id: key });
-    return reply(saved ? { schedules: saved.schedules, overrides: saved.overrides, revision: saved.revision } : empty);
+    return reply(saved ? { schedules: saved.schedules, overrides: saved.overrides, revision: saved.revision, dayTypes: saved.dayTypes ?? [] } : empty);
   } catch {
     return reply({ error: "No se pudo abrir el calendario." }, 503);
   }
@@ -38,7 +38,7 @@ export async function PUT(request: Request) {
     if (!validCalendar(data)) return reply({ error: "Revisa las fechas y el horario." }, 400);
     const collection = await store();
     if (data.revision === null && await collection.findOne({ _id: key })) return conflict();
-    const snapshot = { schedules: data.schedules, overrides: data.overrides, revision: randomUUID() };
+    const snapshot = { schedules: data.schedules, overrides: data.overrides, dayTypes: data.dayTypes ?? [], revision: randomUUID() };
     const result = await collection.updateOne({ _id: key, revision: data.revision }, { $set: snapshot }, { upsert: data.revision === null });
     if (result.modifiedCount !== 1 && result.upsertedCount !== 1) return conflict();
     return reply(snapshot);

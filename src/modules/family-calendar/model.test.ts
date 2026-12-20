@@ -40,3 +40,16 @@ test("rejects impossible dates, reversed spans and invalid persisted payloads", 
   assert.ok(!validCalendar({ ...empty, schedules: { daniel: [{ from: "2027-01-01", days: ["inventado"] }], cristina: [] } }));
   assert.ok(!validCalendar({ ...empty, revision: "arbitrary" }));
 });
+
+test("custom types remain valid when archived; missing and duplicate types are rejected", () => {
+  const id = "custom-830f6b6c-17d0-41f0-8266-3a59f602818f";
+  const type = { id, label: "Viaje laboral", icon: "travel", archived: true } as const;
+  const legacy = { revision: null, schedules: empty.schedules, overrides: empty.overrides };
+  assert.ok(validCalendar(legacy));
+  const data = withPlan({ ...empty, dayTypes: [type] }, "daniel", ["2026-12-20"], { status: id, note: "" });
+  assert.ok(validCalendar(data));
+  assert.equal(planFor(data, "daniel", "2026-12-20").status, id);
+  assert.ok(!validCalendar({ ...data, dayTypes: [] }));
+  assert.ok(!validCalendar({ ...data, dayTypes: [{ ...type, label: " Ofícina " }] }));
+  assert.ok(!validCalendar({ ...data, dayTypes: [{ ...type, icon: "inventado" }] }));
+});
