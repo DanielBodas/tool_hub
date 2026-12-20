@@ -12,7 +12,14 @@ try {
   await header.waitFor();
   assert.equal(await page.locator('meta[name="apple-mobile-web-app-status-bar-style"]').count(), 0);
   assert.equal(await page.locator('meta[name="apple-mobile-web-app-capable"]').getAttribute("content"), "yes");
-  assert.equal(await page.locator('link[rel="apple-touch-startup-image"]').count(), 1);
+  const startupLinks = page.locator('link[rel="apple-touch-startup-image"]');
+  assert.equal(await startupLinks.count(), 8);
+  const classic = await page.locator('link[rel="apple-touch-startup-image"][href*="/classic"]').getAttribute("href");
+  const splash = await page.request.get(classic);
+  assert.equal(splash.headers()["content-type"], "image/png");
+  const png = await splash.body();
+  assert.equal(png.readUInt32BE(16), 1170);
+  assert.equal(png.readUInt32BE(20), 2532);
   assert.match(await page.locator('meta[name="viewport"]').getAttribute("content"), /viewport-fit=cover/);
   const manifest = await (await page.request.get("/manifest.json")).json();
   assert.equal(manifest.display, "standalone");

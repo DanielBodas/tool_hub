@@ -1,10 +1,1 @@
-import { LoadingScreen } from "@/components/LoadingScreen";
-
-export default function Loading() {
-  return (
-    <LoadingScreen
-      title="Iniciando ToolHub"
-      description="Conectando con tu espacio de trabajo..."
-    />
-  );
-}
+export { LoadingScreen as default } from "@/components/LoadingScreen";
