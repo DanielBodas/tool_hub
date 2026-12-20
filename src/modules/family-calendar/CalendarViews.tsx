@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarHeart, CalendarRange, ChevronLeft, ChevronRight, CircleAlert, Plus, Repeat2 } from "lucide-react";
+import { CalendarHeart, CalendarRange, ChevronLeft, ChevronRight, CircleAlert, Pencil, Plus, Repeat2, StickyNote } from "lucide-react";
 import type { Editor } from "./CalendarEditors";
 import { addDays, coordinationFor, formatDate, maxDailyEvents, members, names, occurrencesOnDay, overlappingPeople, pendingPickupCount, planFor, sortedEvents, weeklyEvents, type FamilyCalendar, type Member, type EventDetails } from "./model";
 import { typeLabel } from "./model";
@@ -12,13 +12,13 @@ function PlanButton({ data, person, day, showPerson, open }: {
   data: FamilyCalendar; person: Member; day: string; showPerson?: boolean; open: (editor: Editor) => void;
 }) {
   const { status, tentative, note } = planFor(data, person, day);
-  const label = status ? typeLabel(status, data.dayTypes) : "Sin plan";
+  const label = status ? typeLabel(status, data.dayTypes) : "Sin definir";
   return <button type="button" className="fc-plan" data-person={person} data-status={status || undefined}
     data-tentative={tentative || undefined} aria-label={`${names[person]}, ${shortDate(day)}: ${label}${tentative ? " por confirmar" : ""}${note ? ". " + note : ""}`}
     onClick={() => open({ kind: "day", person, day })}>
-    {showPerson && <span className="fc-plan-person">{names[person]}</span>}
+    {showPerson && <span className="fc-plan-person">{names[person]}<Pencil size={12} aria-hidden="true" /></span>}
     <span className="fc-plan-status"><StatusIcon status={status} types={data.dayTypes} /><span title={label}>{label}</span>
-      {tentative && <small aria-hidden="true">?</small>}{note && <span className="fc-note-dot" aria-hidden="true" />}
+      {tentative && <CircleAlert className="fc-plan-tentative" size={13} aria-hidden="true" />}{note && <StickyNote className="fc-plan-note" size={12} aria-hidden="true" />}
     </span>
   </button>;
 }
@@ -72,8 +72,9 @@ export function MonthGrid({ data, start, month, rows, current, open, leaveDays }
         const events = occurrencesOnDay(data, day, series);
         const more = events.length || extra.pickup || leaveDays.has(day);
         const clash = overlappingPeople(events).size > 0;
+        const pending = pendingPickupCount(extra, events) > 0;
         return <button key={day} className="fc-month-day" type="button" aria-current={day === current ? "date" : undefined}
-          aria-label={`${shortDate(day)} · ${plans.map((plan, i) => names[members[i]] + ": " + (plan.status ? typeLabel(plan.status, data.dayTypes) + (plan.tentative ? " por confirmar" : "") : "Sin plan")).join(", ")}${more ? "; con planes o permisos" : ""}${clash ? "; planes solapados" : ""}`}
+          aria-label={`${shortDate(day)} · ${plans.map((plan, i) => names[members[i]] + ": " + (plan.status ? typeLabel(plan.status, data.dayTypes) + (plan.tentative ? " por confirmar" : "") : "Sin definir")).join(", ")}${more ? "; con planes o permisos" : ""}${pending ? "; recogida pendiente" : ""}${clash ? "; planes solapados" : ""}`}
           onClick={() => open(day)}>
           <span>{Number(day.slice(8))}</span>
           <span className="fc-month-pair" aria-hidden="true">{members.map((p, i) => {
@@ -82,11 +83,15 @@ export function MonthGrid({ data, start, month, rows, current, open, leaveDays }
               {status && <StatusIcon status={status} types={data.dayTypes} />}
             </i>;
           })}</span>
-          {more && <span aria-hidden="true" className="fc-extra-dot" data-pending={pendingPickupCount(extra, events) > 0 || clash || undefined} />}
+          {more && <span aria-hidden="true" className="fc-extra-dot" data-pending={pending || clash || undefined}>{(pending || clash) && <CircleAlert size={10} />}</span>}
         </button>;
       })}
     </div>
-    <div className="fc-legend"><span data-person="daniel"><i className="fc-dot" />Daniel</span><span data-person="cristina"><i className="fc-dot" />Cristina</span><span className="fc-legend-note">Toca un día para abrir su agenda</span></div>
+    <div className="fc-legend" aria-label="Leyenda del mes">
+      <span data-person="daniel"><i className="fc-dot" />Daniel</span><span data-person="cristina"><i className="fc-dot" />Cristina</span>
+      <span className="fc-legend-note"><i className="fc-legend-dot" aria-hidden="true" /> Agenda</span>
+      <span className="fc-legend-alert"><CircleAlert size={12} aria-hidden="true" /> Aviso</span>
+    </div>
   </>;
 }
 
@@ -103,14 +108,15 @@ type AgendaItem = EventDetails & { id?: string; sourceDay?: string; weekly?: boo
 
 function EventRow({ event, day, open, conflict }: { event: AgendaItem; day: string; open: (editor: Editor) => void; conflict?: Set<Member> }) {
   const who = event.audience === "both" ? "Ambos" : event.audience === "pending" ? "Sin asignar" : names[event.audience];
+  const person = event.audience === "daniel" || event.audience === "cristina" ? event.audience : undefined;
   const pending = event.kind === "pickup" && event.audience === "pending";
   return <button type="button" className="fc-agenda-event" data-pending={pending || !!conflict || undefined}
     onClick={() => open({ kind: "coordinate", day, eventId: event.id, sourceDay: event.sourceDay, legacyPickup: !event.id })}>
     <strong>{event.time || "Sin hora"}{event.endTime && <small className="fc-event-end">a {event.endTime}</small>}</strong>
-    <span><b>{event.title}{event.weekly && <Repeat2 size={12} className="fc-recurs" aria-label="Se repite cada semana" />}</b><small>
+    <span><b>{event.title}{event.weekly && <Repeat2 size={12} className="fc-recurs" aria-label="Se repite cada semana" />}</b><small className="fc-event-meta">
       {pending ? <CircleAlert aria-hidden="true" size={12} /> : null}
       {event.kind === "pickup" && event.title !== "Recogida" ? "Recogida · " : ""}
-      {pending ? "Pendiente de asignar" : event.audience === "pending" ? "Sin asignar" : `Se encarga: ${who}`}
+      {pending ? "Pendiente de asignar" : event.audience === "pending" ? "Sin asignar" : <span className="fc-event-owner" data-person={person}>{person && <i className="fc-dot" aria-hidden="true" />}{who}</span>}
     </small>{conflict && <small className="fc-event-conflict"><CircleAlert aria-hidden="true" size={12} /> Se solapa · {[...conflict].map((person) => names[person]).join(" y ")}</small>}</span><ChevronRight size={16} aria-hidden="true" />
   </button>;
 }
@@ -131,13 +137,13 @@ export function AgendaDay({ data, day, open, leaveDays, perPage, page, setPage }
     {leaveDays.has(day) && <div className="fc-agenda-leave"><CalendarHeart size={15} /> Daniel · Permiso de nacimiento</div>}
     <div className="fc-agenda-head">
       <h2 className="fc-agenda-title"><CalendarRange size={15} aria-hidden="true" /> Agenda del día</h2>
-      <button type="button" className="fc-soft" onClick={() => open({ kind: "coordinate", day })} disabled={events.length >= maxDailyEvents}>
+      <button type="button" className="fc-soft" data-intent="edit" onClick={() => open({ kind: "coordinate", day })} disabled={events.length >= maxDailyEvents}>
         <Plus size={16} aria-hidden="true" /> Añadir plan
       </button>
     </div>
     {items.length ? <div className="fc-agenda-list">
       {items.slice(index * perPage, (index + 1) * perPage).map((event) => <EventRow key={event.id ?? "legacy-pickup"} event={event} day={day} open={open} conflict={event.id ? conflicts.get(event.id) : undefined} />)}
-    </div> : <p className="fc-agenda-empty">Añade citas, actividades o recogidas. Cada plan tiene su hora y quién se encarga.</p>}
+    </div> : <p className="fc-agenda-empty"><CalendarRange size={15} aria-hidden="true" /> Aún no hay planes para este día.</p>}
     <PageStepper page={index} count={pages} label="Planes del día" onChange={setPage} />
   </div>;
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Archive, ArrowLeft, CalendarRange, ChevronLeft, ChevronRight, Download, Plus, Repeat2, RotateCcw, StickyNote, X } from "lucide-react";
+import { Archive, ArrowLeft, CalendarRange, Check, ChevronLeft, ChevronRight, CircleAlert, Clock3, Download, Pencil, Plus, Repeat2, RotateCcw, SlidersHorizontal, StickyNote, Trash2, X } from "lucide-react";
 import { activeSchedule, availableStatuses, builtInLabels, coordinationFor, customIcons, eventOccurrence, formatDate, labelKey, maxDailyEvents, maxDayTypes, maxTypeLabel, members, names, planFor, range, scheduleDays, typeLabel, weekdays, withCoordination, withOccurrence, withPlan, withSchedule, type CustomIcon, type CustomStatus, type DayType, type EventDetails, type FamilyCalendar, type FamilyEvent, type Member, type Status } from "./model";
 import { DayTypeIcon, StatusIcon, iconLabels } from "./visuals";
 import { downloadFamilyPlan } from "./exportCalendar";
@@ -47,8 +47,35 @@ function PersonChoice({ person, change }: { person: Member; change: (p: Member) 
 function SaveFooter({ saving, disabled, back }: { saving: boolean; disabled: boolean; back?: () => void }) {
   return <footer className="fc-dialog-foot">
     {back && <button type="button" className="fc-soft" onClick={back} disabled={saving}><ArrowLeft size={16} aria-hidden="true" /> Atrás</button>}
-    <button type="submit" className="fc-primary" disabled={saving || disabled}>{saving ? "Guardando…" : "Guardar cambios"}</button>
+    <button type="submit" className="fc-primary" disabled={saving || disabled}>{!saving && <Check size={16} aria-hidden="true" />}{saving ? "Guardando…" : "Guardar cambios"}</button>
   </footer>;
+}
+
+function DangerAction({ label, confirmLabel, prompt, confirmed, saving, onAction, onCancel, restore = false }: {
+  label: string; confirmLabel: string; prompt: string; confirmed: boolean; saving: boolean;
+  onAction: () => void; onCancel: () => void; restore?: boolean;
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const wasConfirming = useRef(false);
+  useEffect(() => {
+    if (confirmed) cancel.current?.focus({ preventScroll: true });
+    else if (wasConfirming.current) trigger.current?.focus({ preventScroll: true });
+    wasConfirming.current = confirmed;
+  }, [confirmed]);
+  const Icon = restore && !confirmed ? RotateCcw : Trash2;
+  if (!confirmed) return <button ref={trigger} type="button" className="fc-soft" data-intent="danger" disabled={saving} onClick={onAction}>
+    <Icon size={16} aria-hidden="true" />{label}
+  </button>;
+  return <div className="fc-destructive">
+    <p className="fc-hint" role="status">{prompt}</p>
+    <div>
+      <button ref={cancel} type="button" className="fc-soft" disabled={saving} onClick={onCancel}>Volver</button>
+      <button type="button" className="fc-soft" data-intent="danger" data-confirmed disabled={saving} onClick={onAction}>
+        <Icon size={16} aria-hidden="true" />{confirmLabel}
+      </button>
+    </div>
+  </div>;
 }
 
 function pagination(total: number, current: number, size: number) {
@@ -73,6 +100,7 @@ function DayEditor({ editor, data, close, save, saving, error }: Props<DatedEdit
   const [to, setTo] = useState(editor.day);
   const [showRange, setShowRange] = useState(false);
   const [details, setDetails] = useState(false);
+  const [restoreAsk, setRestoreAsk] = useState("");
   const initial = planFor(data, editor.person, editor.day);
   const [status, setStatus] = useState<Status | null>(initial.status);
   const [note, setNote] = useState(initial.note);
@@ -84,13 +112,23 @@ function DayEditor({ editor, data, close, save, saving, error }: Props<DatedEdit
   const pages = pagination(choices.length, statusPage, statusPageSize);
   const keys = range(from, showRange ? to : from);
   const hasOverride = keys.some((day) => !!data.overrides[person][day]);
-  const restore = hasOverride && <button className="fc-soft" type="button" disabled={saving} onClick={async () => {
-    if (await save(withPlan(data, person, keys, null))) close();
-  }}>{keys.length > 1 ? "Restaurar horario en este rango" : "Volver al horario habitual"}</button>;
+  const restoreKey = `${person}:${from}:${showRange ? to : from}`;
+  const restoring = restoreAsk === restoreKey;
+  const restore = hasOverride && <DangerAction
+    label={keys.length > 1 ? "Restaurar horario en este rango" : "Volver al horario habitual"}
+    confirmLabel="Confirmar restauración"
+    prompt={keys.length > 1 ? "Se quitarán los cambios y las notas guardados en estas fechas." : "Se quitarán los cambios y la nota de este día."}
+    confirmed={restoring} saving={saving} restore
+    onCancel={() => setRestoreAsk("")}
+    onAction={async () => {
+      if (!restoring) { setRestoreAsk(restoreKey); return; }
+      if (await save(withPlan(data, person, keys, null))) close();
+    }}
+  />;
   return <Modal title={details ? "Nota y detalles" : "Editar día"} caption={fullDate(editor.day)} close={close} saving={saving}>
     <form onSubmit={async (e) => {
       e.preventDefault();
-      if (status && keys.length && await save(withPlan(data, person, keys, { status, note: note.trim(), ...(canTentative && tentative ? { tentative: true } : {}) }))) close();
+      if (!restoring && status && keys.length && await save(withPlan(data, person, keys, { status, note: note.trim(), ...(canTentative && tentative ? { tentative: true } : {}) }))) close();
     }}>
       <div className="fc-dialog-body">
         {!details ? <>
@@ -103,10 +141,10 @@ function DayEditor({ editor, data, close, save, saving, error }: Props<DatedEdit
             setTentative(!!plan.tentative);
           }} />
           <div className="fc-status-picker" role="group" aria-label="Plan del día">
-            {choices.slice(pages.start, pages.end).map((s) => <button key={s} type="button" aria-pressed={status === s} onClick={() => setStatus(s)}><StatusIcon status={s} types={types} />{typeLabel(s, types)}</button>)}
+            {choices.slice(pages.start, pages.end).map((s) => <button key={s} type="button" aria-pressed={status === s} onClick={() => setStatus(s)}><StatusIcon status={s} types={types} />{typeLabel(s, types)}{status === s && <Check size={14} className="fc-picked" aria-hidden="true" />}</button>)}
           </div>
           <Pages {...pages} onChange={setStatusPage} label="Tipos de día" />
-          {canTentative && <label className="fc-check"><input type="checkbox" checked={tentative} onChange={(event) => setTentative(event.target.checked)} /> Pendiente de confirmar</label>}
+          {canTentative && <label className="fc-check" data-attention={tentative || undefined}><input type="checkbox" checked={tentative} onChange={(event) => setTentative(event.target.checked)} /> Pendiente de confirmar</label>}
           <div className="fc-editor-actions">
             <button type="button" className="fc-soft" onClick={() => setDetails(true)}><StickyNote size={16} aria-hidden="true" /> {note.trim() ? "Editar nota" : "Nota y detalles"}</button>
             <button type="button" className="fc-soft" onClick={() => { setShowRange(true); setDetails(true); }}><CalendarRange size={16} aria-hidden="true" /> {showRange ? "Editar rango" : "Aplicar a varios días"}</button>
@@ -125,7 +163,7 @@ function DayEditor({ editor, data, close, save, saving, error }: Props<DatedEdit
         {restore}
         {error && <p className="fc-error" role="alert">{error}</p>}
       </div>
-      <SaveFooter saving={saving} disabled={!status || !keys.length} back={details ? () => setDetails(false) : undefined} />
+      <SaveFooter saving={saving} disabled={!status || !keys.length || restoring} back={details ? () => setDetails(false) : undefined} />
     </form>
   </Modal>;
 }
@@ -227,8 +265,8 @@ function TypesEditor({ data, close, save, saving, error }: Omit<Props, "editor">
         <h3>{showArchived ? "Archivados" : "Personalizados"}</h3>
         {displayed.slice(pages.start, pages.end).map((type) => <div key={type.id}>
           {showArchived ? <span className="fc-type-edit"><DayTypeIcon icon={type.icon} />{type.label}</span> :
-            <button type="button" className="fc-type-edit" aria-label={`Editar ${type.label}`} onClick={() => edit(type)} disabled={saving}><DayTypeIcon icon={type.icon} />{type.label}</button>}
-          <button type="button" className="fc-icon" aria-label={showArchived ? `Recuperar ${type.label}` : `Archivar ${type.label}`}
+            <button type="button" className="fc-type-edit" aria-label={`Editar ${type.label}`} onClick={() => edit(type)} disabled={saving}><DayTypeIcon icon={type.icon} /><span>{type.label}</span><Pencil size={14} className="fc-edit-mark" aria-hidden="true" /></button>}
+          <button type="button" className="fc-soft" data-intent={showArchived ? "edit" : undefined} aria-label={showArchived ? `Recuperar ${type.label}` : `Archivar ${type.label}`}
             title={showArchived ? "Recuperar tipo" : "Archivar sin borrar del calendario"} disabled={saving}
             onClick={async () => {
               const updated = data.dayTypes.map((t) => t.id === type.id ? { ...t, archived: !t.archived } : t);
@@ -236,12 +274,12 @@ function TypesEditor({ data, close, save, saving, error }: Omit<Props, "editor">
                 setShowArchived(false);
                 setPage(Math.max(0, Math.floor(updated.filter((t) => !t.archived).findIndex(({ id }) => id === type.id) / 4)));
               }
-            }}>{showArchived ? <RotateCcw size={16} /> : <Archive size={16} />}</button>
+            }}>{showArchived ? <><RotateCcw size={15} aria-hidden="true" /> Recuperar</> : <><Archive size={15} aria-hidden="true" /> Archivar</>}</button>
         </div>)}
       </div>}
       <Pages {...pages} onChange={setPage} label="Tipos personalizados" />
       {archived.length > 0 && <button type="button" className="fc-soft" aria-expanded={showArchived} onClick={() => { setShowArchived(!showArchived); setPage(0); }}>
-        {showArchived ? "Ver tipos activos" : `Archivados (${archived.length})`}
+        <Archive size={15} aria-hidden="true" />{showArchived ? "Ver tipos activos" : `Archivados (${archived.length})`}
       </button>}
       {data.dayTypes.length > 0 && !showArchived && <p className="fc-hint">Archivar lo oculta al elegir, sin borrar los días donde ya se usa.</p>}
       {error && <p className="fc-error" role="alert">{error}</p>}
@@ -281,7 +319,7 @@ function EditEvent({ editor, data, close, save, saving, error }: Props<Coordinat
   return <Modal title={more ? "Opciones del plan" : repeated ? "Editar solo este día" : isEditing ? "Editar plan" : "Nuevo plan"} caption={fullDate(editor.day)} close={close} saving={saving}>
     <form onSubmit={async (event) => {
       event.preventDefault();
-      if (saving) return;
+      if (saving || deleteConfirm || ending) return;
       if (more) { if (!invalidTime && !invalidUntil) setMore(false); return; }
       if (!title || !roomForEvent || invalidTime || invalidUntil) return;
       const details = { ...draft, title };
@@ -300,11 +338,13 @@ function EditEvent({ editor, data, close, save, saving, error }: Props<Coordinat
             value={until} onChange={(e) => setUntil(e.target.value)} /></label>}
           {invalidUntil && <p className="fc-error" role="alert">La fecha final no puede ser anterior a este día.</p>}
           {repeated && (finalOccurrence ? <p className="fc-hint">Este es el último día de la repetición.</p> :
-            <button type="button" className="fc-soft" disabled={saving} onClick={async () => {
-              if (!ending) { setEnding(true); return; }
-              await storeOccurrence("end");
-            }}>{ending ? "Confirmar: quitar los siguientes días" : "Dejar de repetir después de este día"}</button>)}
-          <p className="fc-hint">{ending ? "Se conserva este plan y los anteriores. Los de las próximas semanas dejan de salir." : "Indica la hora de fin para detectar también cruces entre horas distintas."}</p>
+            <DangerAction label="Dejar de repetir después de este día" confirmLabel="Confirmar: quitar los siguientes días"
+              prompt="Este plan y los anteriores se conservan; los siguientes dejan de aparecer."
+              confirmed={ending} saving={saving} onCancel={() => setEnding(false)} onAction={async () => {
+                if (!ending) { setEnding(true); return; }
+                await storeOccurrence("end");
+              }} />)}
+          {!ending && <p className="fc-hint">Indica la hora de fin para detectar también cruces entre horas distintas.</p>}
         </> : <>
         <fieldset className="fc-plan-choices">
           <legend>Tipo de plan</legend>
@@ -332,26 +372,30 @@ function EditEvent({ editor, data, close, save, saving, error }: Props<Coordinat
             })}
           </div>
         </fieldset>
-        {draft.kind === "pickup" && draft.audience === "pending" && <p className="fc-hint">Se marcará como recogida pendiente hasta que elijáis quién va.</p>}
+        {draft.kind === "pickup" && draft.audience === "pending" && <p className="fc-attention-note"><CircleAlert size={14} aria-hidden="true" /> Recogida pendiente. Elige quién va cuando lo sepáis.</p>}
         <div className="fc-event-tools fc-event-options">
           {repeated
             ? <span className="fc-hint"><Repeat2 size={15} aria-hidden="true" /> Plan semanal</span>
             : <button type="button" className="fc-soft" aria-pressed={repeat} onClick={() => setRepeat(!repeat)}><Repeat2 size={16} aria-hidden="true" /> Repetir cada semana</button>}
-          <button type="button" className="fc-soft" onClick={() => { setMore(true); setEnding(false); }}>
+          <button type="button" className="fc-soft" onClick={() => { setMore(true); setEnding(false); setDeleteConfirm(false); }}>
+            {draft.endTime ? <Clock3 size={15} aria-hidden="true" /> : <SlidersHorizontal size={15} aria-hidden="true" />}
             {invalidTime ? "Revisar hora de fin" : draft.endTime ? `Fin: ${draft.endTime}` : "Más opciones"}
           </button>
         </div>
         {isEditing && <div className="fc-event-tools">
-          {occurrence && <button type="button" className="fc-soft" onClick={() => {
+          {occurrence && !deleteConfirm && <button type="button" className="fc-soft" onClick={() => {
             setExportError("");
             try { downloadFamilyPlan({ ...occurrence, id: occurrence.weekly ? `${id}-${editor.day}` : id, date: editor.day }); }
             catch (e) { setExportError(e instanceof Error ? e.message : "No se pudo exportar."); }
           }}><Download size={15} aria-hidden="true" /> Exportar .ics</button>}
-          <button type="button" className="fc-soft" disabled={saving} onClick={async () => {
-            if (!deleteConfirm) { setDeleteConfirm(true); return; }
-            if (repeated) await storeOccurrence(null);
-            else await store(saved.events.filter((e) => e.id !== existing?.id));
-          }}>{deleteConfirm ? repeated ? "Confirmar: solo este día" : "Confirmar borrado" : repeated ? "Quitar solo este día" : "Quitar plan"}</button>
+          <DangerAction label={repeated ? "Quitar solo este día" : "Quitar plan"}
+            confirmLabel={repeated ? "Confirmar: solo este día" : "Confirmar borrado"}
+            prompt={repeated ? "Se quitará esta cita. Las demás semanas quedan igual." : "Este plan se quitará de la agenda."}
+            confirmed={deleteConfirm} saving={saving} onCancel={() => setDeleteConfirm(false)} onAction={async () => {
+              if (!deleteConfirm) { setDeleteConfirm(true); return; }
+              if (repeated) await storeOccurrence(null);
+              else await store(saved.events.filter((e) => e.id !== existing?.id));
+            }} />
         </div>}
         </>}
         {!roomForEvent && <p className="fc-hint">Quita otro plan para poder guardar los cambios en esta recogida.</p>}
@@ -360,8 +404,8 @@ function EditEvent({ editor, data, close, save, saving, error }: Props<Coordinat
       </div>
       <footer className="fc-dialog-foot">
         <button type="button" className="fc-soft" onClick={close} disabled={saving}>Cancelar</button>
-        <button type="submit" className="fc-primary" disabled={saving || invalidTime || invalidUntil || (!more && (!title || !roomForEvent))}>
-          {saving ? "Guardando…" : more ? "Listo" : repeated ? "Guardar este día" : "Guardar plan"}
+        <button type="submit" className="fc-primary" disabled={saving || ending || deleteConfirm || invalidTime || invalidUntil || (!more && (!title || !roomForEvent))}>
+          {!saving && <Check size={16} aria-hidden="true" />}{saving ? "Guardando…" : more ? "Listo" : repeated ? "Guardar este día" : "Guardar plan"}
         </button>
       </footer>
     </form>

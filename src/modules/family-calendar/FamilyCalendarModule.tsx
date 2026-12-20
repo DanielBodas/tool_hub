@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bell, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, RefreshCw, SlidersHorizontal, Tags, UsersRound, X } from "lucide-react";
+import { Bell, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, Check, CircleAlert, RefreshCw, SlidersHorizontal, Tags, UsersRound, X } from "lucide-react";
 import { ToolOpening } from "@/components/ToolOpening";
 import { CalendarEditors, type Editor } from "./CalendarEditors";
 import { addDays, formatDate, monthStart, moveMonth, nextSundayReview, today, weekday, weekStart, weekSummary, type FamilyCalendar } from "./model";
@@ -213,7 +213,7 @@ export function FamilyCalendarModule() {
           <CircleAlert size={16} /><b>{pickups.length === 1 ? "1 recogida sin cubrir" : `${pickups.length} recogidas sin cubrir`}</b>
         </button>}
         {both.length > 0 && <button className="fc-overlap" type="button" aria-pressed={highlightOffice} onClick={() => setHighlightOffice(!highlightOffice)}>
-          <UsersRound size={17} aria-hidden="true" /><span><b>Ambos en oficina</b> · {both.length}</span>
+          {highlightOffice ? <Check size={17} aria-hidden="true" /> : <UsersRound size={17} aria-hidden="true" />}<span><b>Ambos en oficina</b> · {both.length}</span>
         </button>}
         {review && <button className="fc-overlap fc-pending" type="button" onClick={() => { show("week", addDays(current, 1)); setShowOptions(true); }}><Bell size={16} /> Revisar la próxima semana</button>}
       </div>}
