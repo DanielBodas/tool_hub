@@ -18,6 +18,19 @@ const headers = { "Content-Type": "application/json" };
 const sizeOK = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 const noScroll = (page) => page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1);
 const dialogFits = (dialog) => dialog.evaluate(el => el.scrollHeight <= el.clientHeight + 1);
+function contrast(fg, bg) {
+  function luminance(css) {
+    const channels = css.match(/\d+/g).slice(0, 3).map((n) => Number(n) / 255)
+      .map((n) => n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4);
+    return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+  }
+  const a = luminance(fg), b = luminance(bg);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+const readColors = (locator) => locator.evaluate((el) => {
+  const { color, backgroundColor } = getComputedStyle(el);
+  return { color, backgroundColor };
+});
 try {
   const context = await browser.newContext({ ...settings, viewport: { width: 320, height: 680 } });
   const second = await browser.newContext({ ...settings, viewport: { width: 390, height: 844 }, colorScheme: "dark" });
@@ -85,6 +98,13 @@ try {
   await login(other);
   await other.goto("/tools/family-calendar");
   await expect(other.getByRole("button", { name: /Daniel, .*Vacaciones.*Ejemplo/ })).toHaveCount(2);
+  const darkWeekPanel = other.locator(".fc-panel");
+  await expect(darkWeekPanel).toHaveCSS("background-color", "rgb(20, 33, 52)");
+  const darkWeek = await readColors(darkWeekPanel);
+  const secondary = await readColors(other.locator(".fc-period small"));
+  assert.ok(contrast(darkWeek.color, darkWeek.backgroundColor) >= 7, "Dark calendar text stays easy to read");
+  assert.ok(contrast(secondary.color, darkWeek.backgroundColor) >= 4.5, "Dark calendar metadata has usable contrast");
+  if (process.env.FAMILY_SHOTS) await other.screenshot({ path: process.env.FAMILY_SHOTS + "-week-dark.png" });
   await other.getByRole("button", { name: "Mes", exact: true }).click();
   assert.ok(await sizeOK(other), "Month does not overflow at 390 px");
   await other.getByRole("button", { name: "Mes siguiente" }).click();
@@ -236,6 +256,8 @@ try {
   });
 
   await openSettings(page, "Avisos y permisos");
+  await expect(dialog.getByRole("heading", { name: "Permisos", exact: true })).toBeVisible();
+  await expect(dialog.getByRole("heading", { name: "Avisos de recogida" })).toBeVisible();
   await page.getByLabel("Mostrar mis permisos de nacimiento").check();
   await expect(page.getByText("No hay bloques de permiso guardados en estas fechas.")).toBeVisible();
   await page.getByLabel("Mostrar mis permisos de nacimiento").uncheck();
@@ -311,6 +333,14 @@ try {
   await expect(page.locator(".fc-event-conflict")).toHaveCount(2);
   await expect(page.locator(".fc-event-conflict").first()).toHaveCSS("color", "rgb(133, 77, 14)");
   if (process.env.FAMILY_SHOTS) await page.screenshot({ path: process.env.FAMILY_SHOTS + "-warnings.png" });
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(page.locator(".fc-panel")).toHaveCSS("background-color", "rgb(20, 33, 52)");
+  const warning = await readColors(page.locator(".fc-event-conflict").first());
+  assert.ok(contrast(warning.color, warning.backgroundColor) >= 4.5, "Dark warning text remains legible");
+  await expect.poll(async () => await noScroll(page) && await sizeOK(page)).toBe(true);
+  if (process.env.FAMILY_SHOTS) await page.screenshot({ path: process.env.FAMILY_SHOTS + "-agenda-dark.png" });
+  await page.emulateMedia({ colorScheme: "light" });
+
   await page.getByRole("button", { name: /Natación semanal.*Cristina/ }).click();
   await expect(dialog.getByRole("heading", { name: "Editar solo este día" })).toBeVisible();
   assert.ok(await dialogFits(dialog), "Recurring event editor fits at 320×568");

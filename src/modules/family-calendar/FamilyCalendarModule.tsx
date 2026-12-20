@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Bell, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, Check, CircleAlert, RefreshCw, SlidersHorizontal, Tags, UsersRound, X } from "lucide-react";
+import { Bell, CalendarHeart, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, Check, CircleAlert, RefreshCw, SlidersHorizontal, Tags, UsersRound, X } from "lucide-react";
 import { ToolOpening } from "@/components/ToolOpening";
 import { CalendarEditors, type Editor } from "./CalendarEditors";
 import { addDays, formatDate, monthStart, moveMonth, nextSundayReview, today, weekday, weekStart, weekSummary, type FamilyCalendar } from "./model";
@@ -22,12 +22,12 @@ function OptionsDialog({ close, children }: { close: () => void; children: React
     el?.showModal();
     return () => el?.close();
   }, []);
-  return <dialog ref={box} className="fc-dialog" aria-labelledby="fc-options-title"
+  return <dialog ref={box} className="fc-dialog fc-compact-dialog" aria-labelledby="fc-options-title"
     onCancel={(event) => { event.preventDefault(); close(); }}>
     <div className="fc-dialog-shell">
       <header className="fc-dialog-head"><h2 id="fc-options-title">Avisos y permisos</h2>
         <button type="button" className="fc-icon" aria-label="Cerrar" onClick={close}><X size={19} /></button></header>
-      <section className="fc-options" aria-label="Avisos y permisos">{children}</section>
+      <div className="fc-dialog-body fc-options">{children}</div>
     </div>
   </dialog>;
 }
@@ -178,7 +178,7 @@ export function FamilyCalendarModule() {
       }} onKeyDown={(event) => {
         if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
       }}>
-        <summary className="fc-soft"><SlidersHorizontal size={16} /> Configuración <ChevronDown size={14} /></summary>
+        <summary className="fc-soft fc-config-trigger"><SlidersHorizontal size={16} aria-hidden="true" /> Configuración <ChevronDown size={12} aria-hidden="true" /></summary>
         <div className="fc-config-menu">
           <button type="button" onClick={() => open({ kind: "schedule", person: "daniel", day: current })}><CalendarRange size={16} /> Horario habitual</button>
           <button type="button" onClick={() => open({ kind: "types" })}><Tags size={16} /> Tipos de día</button>
@@ -188,24 +188,32 @@ export function FamilyCalendarModule() {
       </details>
     </div>
     {showOptions && <OptionsDialog close={() => setShowOptions(false)}>
-      <label className="fc-check"><input type="checkbox" checked={showLeave} onChange={(e) => setShowLeave(e.target.checked)} /> Mostrar mis permisos de nacimiento</label>
-      {showLeave && leave?.key !== leaveKey && <p className="fc-hint" role="status">Consultando permisos…</p>}
-      {showLeave && leave?.key === leaveKey && <p className={leave.error ? "fc-error" : "fc-hint"}>{leave.error || (leave.dates.length ? "Permisos visibles en el calendario, sin copiarlos." : "No hay bloques de permiso guardados en estas fechas.")}</p>}
-      {sunday ? <div>
-        <button type="button" className="fc-soft" onClick={() => { setReviewError(""); try { downloadSundayReview(sunday); } catch (e) { setReviewError(e instanceof Error ? e.message : "No se pudo exportar el aviso."); } }}><Bell size={16} /> Añadir aviso del domingo</button>
-        <p className="fc-hint">Hay una recogida sin cubrir la semana siguiente. El aviso .ics se activa al importarlo, no se actualiza si cambia el calendario.</p>
-      </div> : <p className="fc-hint">Sin recogidas pendientes la semana siguiente; no hace falta un aviso.</p>}
-      <PushPreference />
-      {reviewError && <p className="fc-error" role="alert">{reviewError}</p>}
+      <section className="fc-option-group" aria-labelledby="fc-leave-title">
+        <h3 id="fc-leave-title"><CalendarHeart size={16} aria-hidden="true" /> Permisos</h3>
+        <label className="fc-check"><input type="checkbox" checked={showLeave} onChange={(e) => setShowLeave(e.target.checked)} /> Mostrar mis permisos de nacimiento</label>
+        {showLeave && leave?.key !== leaveKey && <p className="fc-hint" role="status">Consultando permisos…</p>}
+        {showLeave && leave?.key === leaveKey && <p className={leave.error ? "fc-error" : "fc-hint"}>{leave.error || (leave.dates.length ? "Permisos visibles en el calendario, sin copiarlos." : "No hay bloques de permiso guardados en estas fechas.")}</p>}
+      </section>
+      <section className="fc-option-group" aria-labelledby="fc-pickup-alert-title">
+        <h3 id="fc-pickup-alert-title"><Bell size={16} aria-hidden="true" /> Avisos de recogida</h3>
+        {sunday ? <div>
+          <button type="button" className="fc-soft" data-intent="edit" onClick={() => { setReviewError(""); try { downloadSundayReview(sunday); } catch (e) { setReviewError(e instanceof Error ? e.message : "No se pudo exportar el aviso."); } }}><Bell size={16} aria-hidden="true" /> Añadir aviso del domingo</button>
+          <p className="fc-hint">Hay una recogida sin cubrir la semana siguiente. El aviso .ics se activa al importarlo, no se actualiza si cambia el calendario.</p>
+        </div> : <p className="fc-hint">No hay recogidas pendientes la semana siguiente.</p>}
+        <PushPreference />
+        {reviewError && <p className="fc-error" role="alert">{reviewError}</p>}
+      </section>
     </OptionsDialog>}
     <section className="fc-panel" aria-label="Calendario familiar">
       <div className="fc-navigation">
-        <button type="button" className="fc-icon" aria-label={view === "week" ? "Semana anterior" : view === "month" ? "Mes anterior" : "Día anterior"} onClick={() => navigate(-1)}><ChevronLeft size={20} /></button>
         <div className="fc-period">
           <h1>{view === "week" ? `${shortDate(start)} – ${shortDate(addDays(start, 6))}` : view === "month" ? formatDate(month, { month: "long", year: "numeric" }) : formatDate(anchor, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</h1>
           {view === "week" && <small>{start.slice(0, 4)}{start.slice(0, 4) !== addDays(start, 6).slice(0, 4) ? ` / ${addDays(start, 6).slice(0, 4)}` : ""}</small>}
         </div>
-        <button type="button" className="fc-icon" aria-label={view === "week" ? "Semana siguiente" : view === "month" ? "Mes siguiente" : "Día siguiente"} onClick={() => navigate(1)}><ChevronRight size={20} /></button>
+        <div className="fc-period-controls" role="group" aria-label="Cambiar fecha">
+          <button type="button" className="fc-icon" aria-label={view === "week" ? "Semana anterior" : view === "month" ? "Mes anterior" : "Día anterior"} onClick={() => navigate(-1)}><ChevronLeft size={18} aria-hidden="true" /></button>
+          <button type="button" className="fc-icon" aria-label={view === "week" ? "Semana siguiente" : view === "month" ? "Mes siguiente" : "Día siguiente"} onClick={() => navigate(1)}><ChevronRight size={18} aria-hidden="true" /></button>
+        </div>
         <button type="button" className="fc-soft fc-today" onClick={() => { const key = today(); setCurrent(key); show(view, key); }}>Hoy</button>
       </div>
       {view === "week" && (both.length > 0 || pickups.length > 0 || review) && <div className="fc-summary" aria-label="Resumen de coordinación">
