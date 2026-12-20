@@ -3,7 +3,9 @@
 :root {
   --app-bar-height: 40px;
   --app-safe-area-top: env(safe-area-inset-top, 0px);
-  --app-header-height: calc(var(--app-bar-height) + var(--app-safe-area-top));
+  --app-status-clearance: 0px;
+  --app-header-top: calc(var(--app-safe-area-top) + var(--app-status-clearance));
+  --app-header-height: calc(var(--app-bar-height) + var(--app-header-top));
   --background: #f9fafb; /* gray-50 equivalent */
   --foreground: #111827; /* gray-900 equivalent */
   --card: #ffffff;
@@ -60,9 +62,18 @@ body {
   font-family: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
 }
 
+/* iOS can draw status-bar material below its reported inset on Home Screen
+   web apps, even over opaque web content (WebKit #301994). Keep the first
+   interactive row out of that area without adding space in a Safari tab. */
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone) and (orientation: portrait) and (max-width: 599px) {
+    :root { --app-status-clearance: 40px; }
+  }
+}
+
 /* One shell, one safe-area calculation, including installed iOS web apps. */
 .app-header {
-  padding-top: var(--app-safe-area-top);
+  padding-top: var(--app-header-top);
   background-color: var(--card);
 }
 .app-header-inner, #app-workspace {

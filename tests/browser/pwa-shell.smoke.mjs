@@ -19,29 +19,59 @@ try {
   assert.equal(manifest.start_url, "/dashboard");
   assert.equal(manifest.theme_color, undefined, "the install manifest must not force dark chrome in light mode");
 
-  // WebKit can exercise layout but does not draw the native iOS status bar.
-  // Simulate the insets WebKit reports when iOS does or doesn't reserve it.
+  // The host has no native iOS status bar. Read the actual installed-mode
+  // rule from the built CSS and force its value to test the layout geometry.
+  const clearance = await page.evaluate(() => {
+    function find(rules, conditions = []) {
+      for (const rule of rules) {
+        const value = rule.style?.getPropertyValue("--app-status-clearance").trim();
+        if (value && conditions.some(c => /display-mode:\s*standalone/.test(c)) &&
+            conditions.some(c => /-webkit-touch-callout:\s*none/.test(c))) return value;
+        if (rule.cssRules) {
+          const nested = find(rule.cssRules, [...conditions, rule.conditionText ?? ""]);
+          if (nested) return nested;
+        }
+      }
+      return null;
+    }
+    for (const sheet of document.styleSheets) {
+      const match = find(sheet.cssRules);
+      if (match) return match;
+    }
+    return null;
+  });
+  assert.equal(clearance, "40px");
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement)
+    .getPropertyValue("--app-status-clearance").trim()), "0px", "no extra space in a browser tab");
   for (const [scheme, expected, theme] of [["light", "rgb(255, 255, 255)", "#ffffff"], ["dark", "rgb(17, 24, 39)", "#111827"]]) {
     await page.emulateMedia({ colorScheme: scheme });
     assert.equal(await page.locator(`meta[name="theme-color"][media="(prefers-color-scheme: ${scheme})"]`).getAttribute("content"), theme);
-    for (const inset of [0, 47]) {
-      await page.evaluate(top => document.documentElement.style.setProperty("--app-safe-area-top", top + "px"), inset);
+    for (const [inset, extra] of [[0, 0], [47, 0], [0, parseInt(clearance, 10)], [47, parseInt(clearance, 10)]]) {
+      await page.evaluate(([top, guard]) => {
+        document.documentElement.style.setProperty("--app-safe-area-top", top + "px");
+        document.documentElement.style.setProperty("--app-status-clearance", guard + "px");
+      }, [inset, extra]);
       const shell = await header.evaluate(el => ({
         top: el.getBoundingClientRect().top,
         height: el.getBoundingClientRect().height,
         contentTop: el.firstElementChild.getBoundingClientRect().top,
+        workspaceTop: document.querySelector("#app-workspace").getBoundingClientRect().top,
         background: getComputedStyle(el).backgroundColor,
         image: getComputedStyle(el).backgroundImage,
         canvas: getComputedStyle(document.documentElement).backgroundColor,
         scrollPadding: getComputedStyle(document.documentElement).scrollPaddingTop,
       }));
+      const start = inset + extra;
       assert.deepEqual(shell, {
-        top: 0, height: 40 + inset, contentTop: inset,
-        background: expected, image: "none", canvas: expected, scrollPadding: 40 + inset + "px",
+        top: 0, height: 40 + start, contentTop: start, workspaceTop: 40 + start,
+        background: expected, image: "none", canvas: expected, scrollPadding: 40 + start + "px",
       });
     }
   }
-  await page.evaluate(() => document.documentElement.style.removeProperty("--app-safe-area-top"));
+  await page.evaluate(() => {
+    document.documentElement.style.removeProperty("--app-safe-area-top");
+    document.documentElement.style.removeProperty("--app-status-clearance");
+  });
   await header.evaluate(el => { el.dataset.persistenceCheck = "same-node"; });
   const headerSize = (await header.boundingBox()).height;
   for (const id of ["baby-leave-planner", "baby-weight-tracker", "finance-tracker", "job-offer-evaluator", "baby-inventory"]) {
