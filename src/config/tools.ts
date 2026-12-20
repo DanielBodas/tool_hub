@@ -1,4 +1,5 @@
 import fs from "fs";
+import { cache } from "react";
 import path from "path";
 import { LucideIcon } from "lucide-react";
 import { loadAllToolEnvs } from "@/lib/env";
@@ -35,7 +36,7 @@ export type Tool = ToolMeta & {
  * Automatically discovers tools by scanning the src/modules directory.
  * NOTE: This function can only be called from Server Components!
  */
-export async function getTools(): Promise<Tool[]> {
+export const getTools = cache(async function getTools(): Promise<Tool[]> {
   loadAllToolEnvs();
   const modulesDir = path.join(process.cwd(), "src", "modules");
   
@@ -63,4 +64,4 @@ export async function getTools(): Promise<Tool[]> {
   }
 
   return tools;
-}
+});

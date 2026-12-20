@@ -1,13 +1,14 @@
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
+import "./hub.css";
 import { AuthProvider } from "@/components/AuthProvider";
 import { SecurityProvider } from "@/components/SecurityProvider";
 import { AppHeader } from "@/components/AppHeader";
-import { AppFooter } from "@/components/AppFooter";
+import { LoadingScreen } from "@/components/LoadingScreen";
+import { launchScreens } from "@/lib/hub-launch-screens";
 import { cookies } from "next/headers";
 import { getTools } from "@/config/tools";
-import { StartupSplash } from "@/components/StartupSplash";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -64,21 +65,23 @@ export default async function RootLayout({
   return (
     <html lang="es">
       <head>
-        <link
-          rel="apple-touch-startup-image"
-          href="/ios-launch-image?v=2"
-          media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3) and (orientation: portrait)"
-        />
+        {launchScreens.map(({ id, width, height, density }) => (
+          <link key={id} rel="apple-touch-startup-image" href={`/ios-launch-image/${id}?v=3`}
+            media={`(device-width: ${width}px) and (device-height: ${height}px) and (-webkit-device-pixel-ratio: ${density}) and (orientation: portrait)`} />
+        ))}
       </head>
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased min-h-dvh flex flex-col bg-background text-foreground transition-colors duration-300`}
       >
         <AuthProvider>
           <SecurityProvider initialUnlockedTools={initialUnlockedTools}>
-            <StartupSplash />
             <AppHeader tools={toolTitles} />
-            <main id="app-workspace" className="flex flex-1 min-w-0 flex-col">{children}</main>
-            <AppFooter />
+            <main id="app-workspace" className="tool-opening-shell flex flex-1 min-w-0 flex-col">
+              <div className="tool-opening-feedback flex-1 flex-col" data-testid="tool-opening-feedback">
+                <LoadingScreen />
+              </div>
+              <div className="tool-opening-content flex-1 min-w-0 flex-col">{children}</div>
+            </main>
           </SecurityProvider>
         </AuthProvider>
       </body>

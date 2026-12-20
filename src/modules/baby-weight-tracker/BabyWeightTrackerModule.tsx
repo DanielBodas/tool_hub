@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { LoadingScreen } from "@/components/LoadingScreen";
+import { ToolOpening } from "@/components/ToolOpening";
 import {
   Scale,
   Calendar,
@@ -90,6 +90,7 @@ export function BabyWeightTrackerModule() {
   const [clothing, setClothing] = useState<ClothingPreset[]>([]);
   const [blankets, setBlankets] = useState<BlanketPreset[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [initialLoad, setInitialLoad] = useState(true);
   const [saving, setSaving] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -232,7 +233,8 @@ export function BabyWeightTrackerModule() {
         const errMsg = err instanceof Error ? err.message : "Error al conectar con la base de datos";
         setError(errMsg);
         setLoading(false);
-      });
+      })
+      .finally(() => setInitialLoad(false));
   }, []);
 
   // Map scales/sites to distinct colors dynamically (supporting user custom hex)
@@ -1066,6 +1068,7 @@ export function BabyWeightTrackerModule() {
 
   return (
     <div className="space-y-3 md:space-y-5 flex-1 flex flex-col pb-6">
+      {initialLoad && <ToolOpening />}
       {/* Error alert banner */}
       {error && (
         <div className="bg-destructive/10 text-destructive text-xs font-bold p-3 rounded-2xl flex items-center gap-2 border border-destructive/20 animate-fade-in">
@@ -1321,11 +1324,7 @@ export function BabyWeightTrackerModule() {
             </div>
 
             {loading ? (
-              <LoadingScreen
-                title="Cargando evolución"
-                description="Preparando los registros y el gráfico de peso..."
-                compact
-              />
+              <p role="status" className="py-5 text-center text-xs text-muted-foreground">Actualizando evolución…</p>
             ) : filteredRecords.length === 0 ? (
               <div className="text-center py-12 px-4 space-y-2">
                 <Scale size={24} className="mx-auto text-muted-foreground/50" />

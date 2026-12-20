@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
-import { LoadingScreen } from "@/components/LoadingScreen";
+import { ToolOpening } from "@/components/ToolOpening";
 import {
   Wallet,
   TrendingUp,
@@ -703,15 +703,7 @@ export function FinanceTrackerModule() {
     }).format(amount);
   };
 
-  if (loading) {
-    return (
-      <LoadingScreen
-        title="Cargando Gestor Financiero"
-        description="Recuperando tus datos y preparando los cálculos..."
-        compact
-      />
-    );
-  }
+  if (loading) return <ToolOpening />;
 
   return (
     <div className="space-y-3 md:space-y-4 pb-12">

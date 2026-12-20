@@ -4,7 +4,7 @@
   "description": "Plataforma modular para herramientas de desarrollo y gestión rápida",
   "start_url": "/dashboard",
   "display": "standalone",
-  "background_color": "#090d16",
+  "background_color": "#0b1429",
   "icons": [
     {
       "src": "/toolhub-icon",
