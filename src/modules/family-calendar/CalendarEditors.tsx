@@ -10,7 +10,7 @@ import "./calendar-compact-editors.css";
 export type DatedEditor = { kind: "day" | "schedule"; person: Member; day: string };
 export type CoordinationEditor = { kind: "coordinate"; day: string; eventId?: string; sourceDay?: string; legacyPickup?: boolean };
 export type Editor = DatedEditor | CoordinationEditor | { kind: "types" };
-type Props<E = Editor> = { editor: E; data: FamilyCalendar; close: () => void; save: (data: FamilyCalendar) => Promise<boolean>; saving: boolean; error: string };
+type Props<E = Editor> = { editor: E; data: FamilyCalendar; close: () => void; save: (data: FamilyCalendar) => Promise<boolean>; saving: boolean; error: string; discardDraft?: () => void };
 const fullDate = (key: string) => formatDate(key, { weekday: "long", day: "numeric", month: "long" });
 
 function Modal({ children, title, caption, close, saving }: { children: ReactNode; title: string; caption: string; close: () => void; saving: boolean }) {
@@ -287,7 +287,7 @@ function TypesEditor({ data, close, save, saving, error }: Omit<Props, "editor">
   </Modal>;
 }
 
-function EditEvent({ editor, data, close, save, saving, error }: Props<CoordinationEditor>) {
+function EditEvent({ editor, data, close, save, saving, error, discardDraft }: Props<CoordinationEditor>) {
   const saved = coordinationFor(data, editor.day);
   const sourceDay = editor.sourceDay ?? editor.day;
   const existing = coordinationFor(data, sourceDay).events.find((event) => event.id === editor.eventId);
@@ -400,7 +400,10 @@ function EditEvent({ editor, data, close, save, saving, error }: Props<Coordinat
         </>}
         {!roomForEvent && <p className="fc-hint">Quita otro plan para poder guardar los cambios en esta recogida.</p>}
         {exportError && <p className="fc-error" role="alert">{exportError}</p>}
-        {error && <p className="fc-error" role="alert">{error}</p>}
+        {error && <div className="fc-save-conflict">
+          <p className="fc-error" role="alert">{error}</p>
+          {discardDraft && <button className="fc-soft" type="button" onClick={discardDraft}>Descartar borrador y actualizar</button>}
+        </div>}
       </div>
       <footer className="fc-dialog-foot">
         <button type="button" className="fc-soft" onClick={close} disabled={saving}>Cancelar</button>

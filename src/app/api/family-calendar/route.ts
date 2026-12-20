@@ -8,7 +8,7 @@ const key = "family-v1";
 const reply = (data: object, status = 200) =>
   Response.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
 const unauthorized = () => reply({ error: "No tienes acceso al calendario." }, 401);
-const conflict = () => reply({ error: "El calendario cambió en otro dispositivo. Cierra la edición y actualiza antes de volver a guardar." }, 409);
+const conflict = () => reply({ error: "El calendario cambió en otro dispositivo. Vuelve a consultar la versión guardada." }, 409);
 
 async function store(): Promise<Collection<Stored>> {
   const db = process.env.FAMILY_CALENDAR_DB_NAME || (!process.env.VERCEL ? "family_calendar_local" : "");
@@ -41,7 +41,7 @@ export async function PUT(request: Request) {
     const snapshot = { schedules: data.schedules, overrides: data.overrides, dayTypes: data.dayTypes ?? [], revision: randomUUID(),
       ...(data.coordination === undefined ? {} : { coordination: data.coordination }) };
     const result = await collection.updateOne({ _id: key, revision: data.revision }, { $set: snapshot }, { upsert: data.revision === null });
-    if (result.modifiedCount !== 1 && result.upsertedCount !== 1) return conflict();
+    if (result.modifiedCount !== 1 && !(data.revision === null && result.upsertedCount === 1)) return conflict();
     const coordination = snapshot.coordination ?? (await collection.findOne({ _id: key }))?.coordination ?? {};
     return reply({ ...snapshot, coordination });
   } catch (error) {

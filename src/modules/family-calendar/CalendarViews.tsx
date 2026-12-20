@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarHeart, CalendarRange, ChevronLeft, ChevronRight, CircleAlert, Pencil, Plus, Repeat2, StickyNote } from "lucide-react";
+import { CalendarHeart, CalendarRange, ChevronLeft, ChevronRight, CircleAlert, ListTodo, Pencil, Plus, Repeat2, StickyNote } from "lucide-react";
 import type { Editor } from "./CalendarEditors";
 import { addDays, coordinationFor, formatDate, maxDailyEvents, members, names, occurrencesOnDay, overlappingPeople, pendingPickupCount, planFor, sortedEvents, weekday, weeklyEvents, type FamilyCalendar, type Member, type EventDetails } from "./model";
 import { typeLabel } from "./model";
@@ -56,6 +56,55 @@ export function WeekRows({ data, days, current, open, openAgenda, leaveDays, hig
       </div>;
     })}
   </div>;
+}
+
+function weekHighlights(data: FamilyCalendar, start: string, leaveDays?: ReadonlySet<string>) {
+  const series = weeklyEvents(data);
+  return Array.from({ length: 7 }, (_, index) => {
+    const key = addDays(start, index);
+    const coordination = coordinationFor(data, key);
+    const events = occurrencesOnDay(data, key, series);
+    return {
+      key,
+      count: events.length + Number(!!coordination.pickup),
+      pending: pendingPickupCount(coordination, events),
+      clash: overlappingPeople(events).size > 0,
+      office: !leaveDays?.has(key) && members.every((person) => {
+        const plan = planFor(data, person, key);
+        return plan.status === "office" && !plan.tentative;
+      }),
+    };
+  });
+}
+const dayLabel = (key: string) => formatDate(key, { weekday: "long", day: "numeric", month: "long" });
+export function AgendaRail({ data, start, day, current, select }: {
+  data: FamilyCalendar; start: string; day: string; current: string; select: (day: string) => void;
+}) {
+  return <div className="fc-rail" role="group" aria-label="Elegir día de la agenda">
+    {weekHighlights(data, start).map(({ key, count, pending, clash }) => <button key={key} type="button" aria-pressed={day === key}
+      aria-current={key === current ? "date" : undefined} data-weekend={weekday(key) >= 5 || undefined}
+      aria-label={`${dayLabel(key)}${count ? `, ${count} ${count === 1 ? "plan" : "planes"}` : ""}${pending ? ", recogida pendiente" : ""}${clash ? ", planes solapados" : ""}`}
+      onClick={() => select(key)}>
+      <small>{formatDate(key, { weekday: "short" }).replace(".", "")}</small>
+      <strong>{Number(key.slice(8))}</strong>
+      <span className="fc-rail-indicator" data-alert={pending > 0 || clash || undefined} aria-hidden="true">
+        {pending > 0 || clash ? <CircleAlert size={11} /> : count > 0 ? <i /> : null}
+      </span>
+    </button>)}
+  </div>;
+}
+
+export function WeekReview({ data, start, leaveDays, select }: {
+  data: FamilyCalendar; start: string; leaveDays: ReadonlySet<string>; select: (day: string) => void;
+}) {
+  const days = weekHighlights(data, start, leaveDays).filter(({ pending, clash, office }) => pending || clash || office);
+  if (!days.length) return <p className="fc-hint">No hay recogidas sin asignar, solapes ni días con ambos en oficina esta semana.</p>;
+  return <ul className="fc-review-list">{days.map(({ key, pending, clash, office }) =>
+    <li key={key}><button className="fc-review-row" type="button" onClick={() => select(key)}>
+      <span><b>{dayLabel(key)}</b><small data-alert={pending > 0 || clash || undefined}>
+        {[pending ? `${pending} ${pending === 1 ? "recogida sin asignar" : "recogidas sin asignar"}` : "", clash ? "Planes solapados" : "", office ? "Ambos en oficina" : ""].filter(Boolean).join(" · ")}
+      </small></span><ChevronRight size={16} aria-hidden="true" />
+    </button></li>)}</ul>;
 }
 
 export function MonthGrid({ data, start, month, rows, current, open, leaveDays }: {
@@ -121,34 +170,40 @@ function EventRow({ event, day, open, conflict }: { event: AgendaItem; day: stri
   </button>;
 }
 
-export function AgendaDay({ data, day, open, leaveDays, perPage, page, setPage }: {
-  data: FamilyCalendar; day: string; open: (editor: Editor) => void; leaveDays: ReadonlySet<string>;
-  perPage: number; page: number; setPage: (page: number) => void;
+export function AgendaDay({ data, day, current, open, leaveDays, perPage, shortViewport, page, setPage, review }: {
+  data: FamilyCalendar; day: string; current: string; open: (editor: Editor) => void; leaveDays: ReadonlySet<string>;
+  perPage: number; shortViewport: boolean; page: number; setPage: (page: number) => void; review: () => void;
 }) {
   const { events, pickup } = coordinationFor(data, day);
   const visible = occurrencesOnDay(data, day);
   const conflicts = overlappingPeople(visible);
+  const needsReview = weekHighlights(data, addDays(day, -weekday(day)), leaveDays).some(({ pending, clash }) => pending || clash);
   const items = sortedEvents<AgendaItem>(pickup ? [...visible, { title: "Recogida", time: "", audience: pickup, kind: "pickup" }] : visible);
-  const pages = Math.ceil(items.length / perPage);
+  const pageSize = shortViewport ? 2 : perPage;
+  const pages = Math.ceil(items.length / pageSize);
   const index = Math.max(0, Math.min(page, pages - 1));
   return <div className="fc-agenda">
+    <div className="fc-agenda-intro">
+      <div className="fc-agenda-date">
+        <h2 className="fc-agenda-title" id="fc-agenda-title">{day === current ? "Hoy" : formatDate(day, { weekday: "long" })}</h2>
+        <span>{shortDate(day)}</span>
+      </div>
+      <button className="fc-icon fc-review-trigger" data-alert={needsReview || undefined} type="button" aria-label="Coordinar la semana" title="Coordinar la semana" onClick={review}><ListTodo size={16} aria-hidden="true" /><span>Coordinar</span></button>
+      <button type="button" className="fc-soft fc-add-plan" onClick={() => open({ kind: "coordinate", day })} disabled={events.length >= maxDailyEvents}>
+        <Plus size={17} aria-hidden="true" /> Añadir plan
+      </button>
+    </div>
     <section className="fc-jornada" aria-label="Jornada de cada uno">
       <div className="fc-agenda-plans">{members.map((person) => <PlanButton key={person} data={data} person={person} day={day} showPerson open={open} />)}</div>
       {leaveDays.has(day) && <div className="fc-agenda-leave"><CalendarHeart size={15} aria-hidden="true" /> Daniel · Permiso de nacimiento</div>}
     </section>
-    <section className="fc-agenda-main" aria-labelledby="fc-agenda-title">
-    <div className="fc-agenda-head">
-      <h2 className="fc-agenda-title" id="fc-agenda-title"><CalendarRange size={15} aria-hidden="true" /> Agenda del día</h2>
-      <button type="button" className="fc-soft" data-intent="edit" onClick={() => open({ kind: "coordinate", day })} disabled={events.length >= maxDailyEvents}>
-        <Plus size={16} aria-hidden="true" /> Añadir plan
-      </button>
-    </div>
-    {items.length ? <ul className="fc-agenda-list">
-      {items.slice(index * perPage, (index + 1) * perPage).map((event) => <li key={event.id ?? "legacy-pickup"}>
-        <EventRow event={event} day={day} open={open} conflict={event.id ? conflicts.get(event.id) : undefined} />
-      </li>)}
-    </ul> : <p className="fc-agenda-empty"><CalendarRange size={15} aria-hidden="true" /> Aún no hay planes para este día.</p>}
-    <PageStepper page={index} count={pages} label="Planes del día" onChange={setPage} />
+    <section className="fc-agenda-main" aria-label="Planes del día">
+      {items.length ? <ul className="fc-agenda-list">
+        {items.slice(index * pageSize, (index + 1) * pageSize).map((event) => <li key={event.id ?? "legacy-pickup"}>
+          <EventRow event={event} day={day} open={open} conflict={event.id ? conflicts.get(event.id) : undefined} />
+        </li>)}
+      </ul> : <div className="fc-agenda-empty"><CalendarRange size={19} aria-hidden="true" /><p>Sin planes para este día</p></div>}
+      <PageStepper page={index} count={pages} label="Planes del día" onChange={setPage} />
     </section>
   </div>;
 }

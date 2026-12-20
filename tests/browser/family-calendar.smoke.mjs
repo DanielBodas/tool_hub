@@ -45,6 +45,13 @@ try {
   await page.waitForURL(/\/tools\/family-calendar$/);
   await expect(page.getByRole("region", { name: "Calendario familiar" })).toBeVisible();
   assert.ok(await sizeOK(page), "Week does not overflow a 320 px viewport");
+  await expect(page.getByRole("button", { name: "Agenda", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("group", { name: "Elegir día de la agenda" }).getByRole("button")).toHaveCount(7);
+  await expect(page.getByRole("button", { name: "Añadir plan", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Coordinar la semana", exact: true }).click();
+  await expect(page.getByText("No hay recogidas sin asignar", { exact: false })).toBeVisible();
+  await page.getByRole("button", { name: "Cerrar", exact: true }).click();
+  await page.getByRole("button", { name: "Semana", exact: true }).click();
   const initial = await (await context.request.get(path)).json();
   assert.equal(initial.revision, null);
   async function openSettings(target, label) {
@@ -97,6 +104,7 @@ try {
 
   await login(other);
   await other.goto("/tools/family-calendar");
+  await other.getByRole("button", { name: "Semana", exact: true }).click();
   await expect(other.getByRole("button", { name: /Daniel, .*Vacaciones.*Ejemplo/ })).toHaveCount(2);
   const darkWeekPanel = other.locator(".fc-panel");
   await expect(darkWeekPanel).toHaveCSS("background-color", "rgb(20, 33, 52)");
@@ -126,6 +134,7 @@ try {
   await expect(page.getByRole("button", { name: /Daniel, .*Vacaciones.*Ejemplo/ })).toHaveCount(1);
 
   await page.reload();
+  await page.getByRole("button", { name: "Semana", exact: true }).click();
   await expect(page.getByRole("button", { name: /Daniel, .*Vacaciones.*Ejemplo/ })).toHaveCount(1);
   await openSettings(page, "Tipos de día");
   dialog = page.getByRole("dialog");
@@ -187,6 +196,44 @@ try {
   await addPlan({ title: "Médico con Irene", time: "09:00", person: "Daniel" });
   await expect(page.locator(".fc-agenda-event").nth(0)).toContainText(/09:00.*Médico con Irene.*Daniel/);
   await expect(page.locator(".fc-agenda-event").nth(1)).toContainText(/18:15.*Natación de Irene.*Cristina/);
+  const rail = page.getByRole("group", { name: "Elegir día de la agenda" });
+  await expect(rail.getByRole("button", { name: /2 planes/ })).toHaveAttribute("aria-pressed", "true");
+  await rail.getByRole("button").nth(1).click();
+  await expect(page.getByText("Sin planes para este día", { exact: true })).toBeVisible();
+  await rail.getByRole("button", { name: /2 planes/ }).click();
+  await page.getByRole("button", { name: /09:00.*Médico con Irene/ }).click();
+  await dialog.getByLabel("Nombre del plan").fill("Médico con Irene (revisión)");
+  const simultaneous = await (await second.request.get(path)).json();
+  const dayKey = Object.keys(simultaneous.coordination)[0];
+  const swim = simultaneous.coordination[dayKey].events.find(event => event.title === "Natación de Irene");
+  swim.time = "18:20";
+  assert.equal((await second.request.put(path, { headers, data: simultaneous })).status(), 200);
+  await dialog.getByRole("button", { name: "Guardar plan", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.getByRole("button", { name: /18:20.*Natación de Irene/ })).toBeVisible();
+  await page.getByRole("button", { name: /09:00.*Médico con Irene/ }).click();
+  await dialog.getByLabel("Nombre del plan").fill("Mi borrador");
+  const duplicate = await (await second.request.get(path)).json();
+  duplicate.coordination[dayKey].events.find(event => event.title.startsWith("Médico")).time = "09:10";
+  assert.equal((await second.request.put(path, { headers, data: duplicate })).status(), 200);
+  await dialog.getByRole("button", { name: "Guardar plan", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toContainText(/Guardado:.*09:10.*Tu borrador sigue aquí/);
+  await expect(dialog.getByLabel("Nombre del plan")).toHaveValue("Mi borrador");
+  await dialog.getByRole("button", { name: "Descartar borrador y actualizar" }).click();
+  await expect(dialog.getByLabel("Nombre del plan")).toHaveValue("Médico con Irene (revisión)");
+  await expect(dialog.getByLabel("Hora (opcional)")).toHaveValue("09:10");
+  await dialog.getByRole("button", { name: "Cerrar", exact: true }).click();
+  await expect(page.getByRole("button", { name: /09:10.*Médico con Irene/ })).toBeVisible();
+  if (process.env.FAMILY_SHOTS) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(390);
+    await page.getByRole("heading", { name: /lunes/i }).click();
+    await page.screenshot({ path: process.env.FAMILY_SHOTS + "-today-preview.png", animations: "disabled" });
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.setViewportSize({ width: 320, height: 680 });
+  }
+
   await page.setViewportSize({ width: 320, height: 568 });
   await expect(page.locator(".fc-agenda-event")).toHaveCount(2);
   assert.ok(await noScroll(page), "A morning and afternoon plan fit together at 320×568");
@@ -278,7 +325,7 @@ try {
   await expect(page.getByRole("button", { name: /07:15.*Primero/ })).toBeVisible();
   const eventsShown = await page.locator(".fc-agenda-event").allTextContents();
   assert.match(eventsShown[0], /07:15/);
-  assert.match(eventsShown[1], /18:15/);
+  assert.match(eventsShown[1], /18:20/);
   assert.ok(await noScroll(page), "A busy day fits at 320×680");
   await expect(page.getByRole("navigation", { name: "Planes del día" })).toBeVisible();
   const more = page.getByRole("button", { name: "Planes del día: siguiente" });
@@ -290,7 +337,7 @@ try {
   await expect.poll(() => noScroll(page)).toBe(true);
   await page.getByRole("button", { name: "Mes", exact: true }).click();
   await expect.poll(() => noScroll(page)).toBe(true);
-  await page.getByRole("button", { name: "Día", exact: true }).click();
+  await page.getByRole("button", { name: "Agenda", exact: true }).click();
   await expect.poll(() => noScroll(page)).toBe(true);
   await page.getByRole("button", { name: "Añadir plan", exact: true }).click();
   await expect(dialog.getByLabel("Nombre del plan")).toBeVisible();
@@ -335,6 +382,10 @@ try {
   if (process.env.FAMILY_SHOTS) await page.screenshot({ path: process.env.FAMILY_SHOTS + "-warnings.png" });
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(page.locator(".fc-panel")).toHaveCSS("background-color", "rgb(20, 33, 52)");
+  const railBackground = (await readColors(page.locator(".fc-rail"))).backgroundColor;
+  await expect.poll(async () => contrast((await readColors(page.locator(".fc-rail button:not([aria-pressed=true]) strong").first())).color, railBackground)).toBeGreaterThanOrEqual(7);
+  const reviewColors = await readColors(page.getByRole("button", { name: "Coordinar la semana", exact: true }));
+  assert.ok(contrast(reviewColors.color, reviewColors.backgroundColor) >= 4.5, "Dark coordination button remains legible");
   const warning = await readColors(page.locator(".fc-event-conflict").first());
   assert.ok(contrast(warning.color, warning.backgroundColor) >= 4.5, "Dark warning text remains legible");
   await expect.poll(async () => await noScroll(page) && await sizeOK(page)).toBe(true);

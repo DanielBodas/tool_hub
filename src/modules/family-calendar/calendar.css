@@ -362,3 +362,48 @@ body:has(.fc-dialog[open]) { overflow: hidden; }
   .fc-agenda-event .fc-recurs { color: var(--fc-action-ink); }
 }
 .fc-primary:disabled { background: var(--fc-raised); color: var(--muted-foreground); }
+
+/* The agenda keeps the week in view while the content follows the selected day. */
+.fc-planner[data-view="day"] .fc-panel { padding: clamp(7px, 2vw, 15px); }
+.fc-rail { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; margin: 3px 0 6px; padding: 3px; border-radius: 12px; background: var(--fc-field-bg); }
+.fc-rail button { display: grid; justify-items: center; align-content: center; min-height: 51px; gap: 0; border-radius: 9px; color: var(--foreground); font-variant-numeric: tabular-nums; line-height: 1.05; }
+.fc-rail button small { font-size: .66rem; color: var(--muted-foreground); }
+.fc-rail button strong { font-size: .98rem; margin-block: 3px 0; }
+.fc-rail button[data-weekend]:not([aria-pressed="true"]) strong { color: var(--muted-foreground); }
+.fc-rail button[aria-current="date"]:not([aria-pressed="true"]) { box-shadow: inset 0 0 0 1px var(--fc-action-ink); }
+.fc-rail button[aria-pressed="true"] { background: #2456ce; color: white; }
+.fc-rail button[aria-pressed="true"] small { color: #e6eeff; }
+.fc-rail-indicator { display: grid; height: 11px; place-items: center; color: var(--fc-action-ink); }
+.fc-rail-indicator i { width: 4px; height: 4px; background: currentColor; border-radius: 100%; }
+.fc-rail-indicator[data-alert] { color: var(--fc-warn); }
+.fc-rail button[aria-pressed="true"] .fc-rail-indicator { color: #e6eeff; }
+.fc-rail button[aria-pressed="true"] .fc-rail-indicator[data-alert] { color: #ffe083; }
+.fc-agenda-intro { display: flex; align-items: center; gap: 4px; min-height: 44px; }
+.fc-agenda-date { flex: 1; min-width: 0; padding-inline: 3px; }
+.fc-agenda-date .fc-agenda-title { display: block; padding: 0; font-size: clamp(1.05rem, 4.7vw, 1.45rem); color: var(--foreground); letter-spacing: -.025em; line-height: 1.1; }
+.fc-agenda-date .fc-agenda-title::first-letter { text-transform: uppercase; }
+.fc-agenda-date > span { display: block; font-size: .72rem; color: var(--muted-foreground); }
+.fc-agenda-intro .fc-add-plan { min-height: 44px; background: #2456ce; color: #fff; font-weight: 720; padding-inline: 8px; border-color: transparent; gap: 3px; }
+.fc-agenda-intro .fc-review-trigger { min-width: 44px; color: var(--fc-action-ink); background: var(--fc-raised); }
+.fc-planner .fc-agenda-empty { margin: 0; min-height: 58px; display: flex; align-items: center; justify-content: center; border: 1px dashed var(--fc-rule); border-radius: 10px; }
+.fc-planner .fc-event-meta > .fc-event-owner { padding: 1px 5px; background: var(--fc-raised); border-radius: 4px; }
+.fc-review-list { display: grid; gap: 0; }
+.fc-review-list > li + li { border-top: 1px solid var(--fc-rule); }
+.fc-review-row { width: 100%; min-height: 45px; display: flex; justify-content: space-between; align-items: center; padding: 4px 3px; gap: 8px; text-align: left; }
+.fc-review-row b, .fc-review-row small { display: block; }
+.fc-review-row b { font-size: .84rem; }
+.fc-review-row b::first-letter { text-transform: uppercase; }
+.fc-review-row small { font-size: .74rem; color: var(--muted-foreground); }
+.fc-review-row small[data-alert] { color: var(--fc-warn); }
+@media (max-width: 479px) {
+  .fc-planner .fc-toolbar .fc-segment { flex: 1; }
+  .fc-planner .fc-toolbar .fc-segment button { flex: 1; }
+}
+@media (forced-colors: active) {
+  .fc-rail button[aria-pressed="true"] { outline: 2px solid ButtonText; outline-offset: -2px; }
+}
+.fc-save-toast { position: fixed; z-index: 20; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 24px); pointer-events: none; border: 1px solid var(--fc-rule); border-radius: 9px; background: var(--fc-raised); color: var(--foreground); padding: 7px 10px; font-size: .78rem; box-shadow: 0 4px 18px #0002; }
+.fc-agenda-intro .fc-review-trigger { padding-inline: 5px; gap: 3px; font-size: .73rem; }
+.fc-agenda-intro .fc-review-trigger[data-alert] { color: var(--fc-warn); background: var(--fc-warn-bg); }
+.fc-save-conflict { display: grid; gap: 4px; }
+.fc-save-conflict .fc-soft { justify-self: start; font-size: .76rem; }

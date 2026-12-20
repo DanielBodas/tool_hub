@@ -4,18 +4,19 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Bell, CalendarHeart, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, Check, CircleAlert, RefreshCw, SlidersHorizontal, Tags, UsersRound, X } from "lucide-react";
 import { ToolOpening } from "@/components/ToolOpening";
 import { CalendarEditors, type Editor } from "./CalendarEditors";
-import { addDays, formatDate, monthStart, moveMonth, nextSundayReview, today, weekday, weekStart, weekSummary, type FamilyCalendar } from "./model";
-import { AgendaDay, MonthGrid, PageStepper, shortDate, WeekRows } from "./CalendarViews";
+import { addDays, formatDate, monthStart, moveMonth, nextSundayReview, today, weekday, weekStart, weekSummary, occurrencesOnDay, names, type FamilyCalendar } from "./model";
+import { AgendaDay, AgendaRail, MonthGrid, PageStepper, shortDate, WeekRows, WeekReview } from "./CalendarViews";
 import { downloadSundayReview } from "./exportCalendar";
 import { PushPreference } from "./PushPreference";
+import { reconcilePlans } from "./reconcile";
 import "./calendar.css";
 
 const endpoint = "/api/family-calendar";
 type View = "day" | "week" | "month";
-const viewLabels = { day: "Día", week: "Semana", month: "Mes" } as const;
-const views = ["week", "month", "day"] as const;
+const viewLabels = { day: "Agenda", week: "Semana", month: "Mes" } as const;
+const views = ["day", "week", "month"] as const;
 
-function OptionsDialog({ close, children }: { close: () => void; children: React.ReactNode }) {
+function OptionsDialog({ close, children, title = "Avisos y permisos" }: { close: () => void; children: React.ReactNode; title?: string }) {
   const box = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = box.current;
@@ -25,7 +26,7 @@ function OptionsDialog({ close, children }: { close: () => void; children: React
   return <dialog ref={box} className="fc-dialog fc-compact-dialog" aria-labelledby="fc-options-title"
     onCancel={(event) => { event.preventDefault(); close(); }}>
     <div className="fc-dialog-shell">
-      <header className="fc-dialog-head"><h2 id="fc-options-title">Avisos y permisos</h2>
+      <header className="fc-dialog-head"><h2 id="fc-options-title">{title}</h2>
         <button type="button" className="fc-icon" aria-label="Cerrar" onClick={close}><X size={19} /></button></header>
       <div className="fc-dialog-body fc-options">{children}</div>
     </div>
@@ -35,7 +36,7 @@ function OptionsDialog({ close, children }: { close: () => void; children: React
 export function FamilyCalendarModule() {
   const [current, setCurrent] = useState(today);
   const [anchor, setAnchor] = useState(today);
-  const [view, setView] = useState<View>("week");
+  const [view, setView] = useState<View>("day");
   const [sectionPage, setSectionPage] = useState<number | null>(null);
   const [space, setSpace] = useState(670);
   const workspace = useRef<HTMLDivElement>(null);
@@ -43,9 +44,13 @@ export function FamilyCalendarModule() {
   const [editor, setEditor] = useState<Editor | null>(null);
   const [loadError, setLoadError] = useState("");
   const [saveError, setSaveError] = useState("");
+  const [savedVersion, setSavedVersion] = useState<FamilyCalendar | null>(null);
+  const [editorVersion, setEditorVersion] = useState(0);
+  const [saveNotice, setSaveNotice] = useState("");
   const [saving, setSaving] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [highlightOffice, setHighlightOffice] = useState(false);
+  const [showReview, setShowReview] = useState(false);
   const [showOptions, setShowOptions] = useState(false);
   const [showLeave, setShowLeave] = useState(false);
   const [leave, setLeave] = useState<{ key: string; dates: string[]; error: string }>();
@@ -63,8 +68,8 @@ export function FamilyCalendarModule() {
     setAnchor(key);
     setView(next);
   }
-  const first = view === "day" ? anchor : view === "week" ? weekStart(anchor) : monthStart(anchor);
-  const last = view === "day" ? anchor : view === "week" ? addDays(first, 6) : addDays(moveMonth(first, 1), -1);
+  const first = view === "month" ? monthStart(anchor) : weekStart(anchor);
+  const last = view === "month" ? addDays(moveMonth(first, 1), -1) : addDays(first, 6);
   const leaveKey = first + ":" + last;
   const leaveDays = new Set(showLeave && leave?.key === leaveKey ? leave.dates : []);
   useEffect(() => {
@@ -116,10 +121,31 @@ export function FamilyCalendarModule() {
     generation.current++;
     setSaving(true);
     setSaveError("");
+    setSavedVersion(null);
     try {
-      const response = await fetch(endpoint, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(next) });
+      const put = (snapshot: FamilyCalendar) => fetch(endpoint, {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(snapshot),
+      });
+      let response = await put(next);
+      if (response.status === 409 && data && editor?.kind === "coordinate") {
+        const refresh = await fetch(endpoint, { cache: "no-store" });
+        if (refresh.ok) {
+          const latest = await refresh.json() as FamilyCalendar;
+          const merged = reconcilePlans(data, next, latest);
+          if (merged) {
+            response = await put(merged);
+            if (response.ok) setSaveNotice("Plan guardado. Se conservaron los cambios del otro dispositivo.");
+          } else {
+            const saved = occurrencesOnDay(latest, editor.day).find((event) => event.id === editor.eventId);
+            const summary = saved ? ` Guardado: «${saved.title}» · ${saved.time || "sin hora"} · ${saved.audience === "both" ? "Ambos" : saved.audience === "pending" ? "Sin asignar" : names[saved.audience]}.` : "";
+            setSavedVersion(latest);
+            setSaveError(`No se guardó porque afecta al mismo plan o al límite de planes del día.${summary} Tu borrador sigue aquí.`);
+            return false;
+          }
+        }
+      }
       const result = await response.json();
-      if (!response.ok) { setSaveError(result.error || "No se pudo guardar."); return false; }
+      if (!response.ok) { setSaveError(response.status === 409 ? "El calendario acaba de cambiar en otro dispositivo. Tu borrador sigue aquí; todavía no se ha guardado." : result.error || "No se pudo guardar."); return false; }
       setData(result);
       setLoadError("");
       return true;
@@ -139,6 +165,8 @@ export function FamilyCalendarModule() {
   function open(next: Editor) {
     if (config.current) config.current.open = false;
     setSaveError("");
+    setSaveNotice("");
+    setSavedVersion(null);
     setEditor(next);
   }
   async function refresh() {
@@ -154,7 +182,7 @@ export function FamilyCalendarModule() {
   const review = sunday === current;
   function navigate(step: number) {
     // Stay on a supported range and avoid an invalid calendar at either bound.
-    const next = view === "month" ? moveMonth(anchor, step) : addDays(anchor, view === "week" ? step * 7 : step);
+    const next = view === "month" ? moveMonth(anchor, step) : addDays(anchor, step * 7);
     if (next >= "1901-01-01" && next <= "2198-12-31") show(view, next);
   }
   const maxWeek = space >= 472 ? 7 : Math.min(7, Math.max(2, Math.floor((space - 173) / 44)));
@@ -168,7 +196,7 @@ export function FamilyCalendarModule() {
   const monthChunk = Math.ceil(totalMonthRows / monthPages);
   const monthPage = Math.min(sectionPage ?? Math.floor((weekday(month) + Number(anchor.slice(8)) - 1) / (7 * monthChunk)), monthPages - 1);
   const monthOffset = monthPage * monthChunk;
-  return <div className="fc-shell fc-compact" ref={workspace}>
+  return <div className="fc-shell fc-compact fc-planner" data-view={view} ref={workspace}>
     <div className="fc-toolbar">
       <div className="fc-segment" role="group" aria-label="Vista del calendario">
         {views.map((v) => <button key={v} type="button" aria-pressed={view === v} onClick={() => show(v)}>{viewLabels[v]}</button>)}
@@ -178,7 +206,7 @@ export function FamilyCalendarModule() {
       }} onKeyDown={(event) => {
         if (event.key === "Escape") { event.currentTarget.open = false; event.currentTarget.querySelector("summary")?.focus(); }
       }}>
-        <summary className="fc-soft fc-config-trigger"><SlidersHorizontal size={16} aria-hidden="true" /> Configuración <ChevronDown size={12} aria-hidden="true" /></summary>
+        <summary className="fc-soft fc-config-trigger"><SlidersHorizontal size={16} aria-hidden="true" /><span>Configuración</span><ChevronDown size={12} aria-hidden="true" /></summary>
         <div className="fc-config-menu">
           <button type="button" onClick={() => open({ kind: "schedule", person: "daniel", day: current })}><CalendarRange size={16} /> Horario habitual</button>
           <button type="button" onClick={() => open({ kind: "types" })}><Tags size={16} /> Tipos de día</button>
@@ -207,12 +235,12 @@ export function FamilyCalendarModule() {
     <section className="fc-panel" aria-label="Calendario familiar">
       <div className="fc-navigation">
         <div className="fc-period">
-          <h1>{view === "week" ? `${shortDate(start)} – ${shortDate(addDays(start, 6))}` : view === "month" ? formatDate(month, { month: "long", year: "numeric" }) : formatDate(anchor, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}</h1>
-          {view === "week" && <small>{start.slice(0, 4)}{start.slice(0, 4) !== addDays(start, 6).slice(0, 4) ? ` / ${addDays(start, 6).slice(0, 4)}` : ""}</small>}
+          <h1>{view === "month" ? formatDate(month, { month: "long", year: "numeric" }) : `${shortDate(start)} – ${shortDate(addDays(start, 6))}`}</h1>
+          {view !== "month" && <small>{start.slice(0, 4)}{start.slice(0, 4) !== addDays(start, 6).slice(0, 4) ? ` / ${addDays(start, 6).slice(0, 4)}` : ""}</small>}
         </div>
         <div className="fc-period-controls" role="group" aria-label="Cambiar fecha">
-          <button type="button" className="fc-icon" aria-label={view === "week" ? "Semana anterior" : view === "month" ? "Mes anterior" : "Día anterior"} onClick={() => navigate(-1)}><ChevronLeft size={18} aria-hidden="true" /></button>
-          <button type="button" className="fc-icon" aria-label={view === "week" ? "Semana siguiente" : view === "month" ? "Mes siguiente" : "Día siguiente"} onClick={() => navigate(1)}><ChevronRight size={18} aria-hidden="true" /></button>
+          <button type="button" className="fc-icon" aria-label={view === "month" ? "Mes anterior" : "Semana anterior"} onClick={() => navigate(-1)}><ChevronLeft size={18} aria-hidden="true" /></button>
+          <button type="button" className="fc-icon" aria-label={view === "month" ? "Mes siguiente" : "Semana siguiente"} onClick={() => navigate(1)}><ChevronRight size={18} aria-hidden="true" /></button>
         </div>
         <button type="button" className="fc-soft fc-today" onClick={() => { const key = today(); setCurrent(key); show(view, key); }}>Hoy</button>
       </div>
@@ -234,10 +262,26 @@ export function FamilyCalendarModule() {
           rows={Math.min(monthChunk, totalMonthRows - monthOffset)} current={current} leaveDays={leaveDays} open={(day) => show("day", day)} />
         <PageStepper page={monthPage} count={monthPages} label="Semanas del mes" onChange={setSectionPage} />
       </>}
-      {view === "day" && <AgendaDay data={data} day={anchor} open={open} leaveDays={leaveDays}
-        perPage={Math.max(1, Math.min(13, Math.floor((space - 255) / 66)))} page={sectionPage ?? 0} setPage={setSectionPage} />}
+      {view === "day" && <>
+        <AgendaRail data={data} start={start} day={anchor} current={current} select={(day) => show("day", day)} />
+        <AgendaDay data={data} day={anchor} current={current} open={open} leaveDays={leaveDays}
+          review={() => setShowReview(true)} shortViewport={space < 470}
+          perPage={Math.max(2, Math.min(12, Math.floor((space - 270) / 61)))} page={sectionPage ?? 0} setPage={setSectionPage} />
+      </>}
     </section>
+    {showReview && <OptionsDialog title="Coordinar la semana" close={() => setShowReview(false)}>
+      <WeekReview data={data} start={start} leaveDays={leaveDays} select={(day) => { setShowReview(false); show("day", day); }} />
+    </OptionsDialog>}
+    {saveNotice && <p className="fc-save-toast" role="status">{saveNotice}</p>}
     {loadError && <p className="fc-error" role="alert">{loadError}</p>}
-    {editor && <CalendarEditors editor={editor} data={data} close={() => setEditor(null)} save={save} saving={saving} error={saveError} />}
+    {editor && <CalendarEditors key={editorVersion} editor={editor} data={data} close={() => setEditor(null)} save={save} saving={saving} error={saveError}
+      discardDraft={savedVersion ? () => {
+        setData(savedVersion);
+        if (editor.kind === "coordinate" && ((editor.eventId && !occurrencesOnDay(savedVersion, editor.day).some(event => event.id === editor.eventId)) ||
+          (editor.legacyPickup && !savedVersion.coordination[editor.day]?.pickup))) setEditor(null);
+        setEditorVersion(v => v + 1);
+        setSaveError("");
+        setSavedVersion(null);
+      } : undefined} />}
   </div>;
 }
