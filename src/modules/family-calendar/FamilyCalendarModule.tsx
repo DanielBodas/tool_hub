@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Bell, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, CircleAlert, RefreshCw, SlidersHorizontal, Tags, UsersRound, X } from "lucide-react";
 import { ToolOpening } from "@/components/ToolOpening";
 import { CalendarEditors, type Editor } from "./CalendarEditors";
-import { addDays, formatDate, members, monthStart, moveMonth, nextSundayReview, today, weekday, weekStart, weekSummary, type FamilyCalendar } from "./model";
+import { addDays, formatDate, monthStart, moveMonth, nextSundayReview, today, weekday, weekStart, weekSummary, type FamilyCalendar } from "./model";
 import { AgendaDay, MonthGrid, PageStepper, shortDate, WeekRows } from "./CalendarViews";
 import { downloadSundayReview } from "./exportCalendar";
 import { PushPreference } from "./PushPreference";
@@ -152,7 +152,6 @@ export function FamilyCalendarModule() {
   const both = office.filter((day) => !leaveDays.has(day));
   const sunday = nextSundayReview(data, current);
   const review = sunday === current;
-  const blank = members.every((p) => !data.schedules[p].length && !Object.keys(data.overrides[p]).length);
   function navigate(step: number) {
     // Stay on a supported range and avoid an invalid calendar at either bound.
     const next = view === "month" ? moveMonth(anchor, step) : addDays(anchor, view === "week" ? step * 7 : step);
@@ -218,7 +217,6 @@ export function FamilyCalendarModule() {
         </button>}
         {review && <button className="fc-overlap fc-pending" type="button" onClick={() => { show("week", addDays(current, 1)); setShowOptions(true); }}><Bell size={16} /> Revisar la próxima semana</button>}
       </div>}
-      {blank && view === "week" && <div className="fc-empty"><CalendarRange size={19} aria-hidden="true" /><p><button className="fc-text-action" type="button" onClick={() => open({ kind: "schedule", person: "daniel", day: current })}>Configurar la semana</button> · Para cambiar un día, toca su ficha.</p></div>}
       {view === "week" && <>
         <WeekRows data={data} days={weekDays} current={current} open={open} openAgenda={(day) => show("day", day)} leaveDays={leaveDays} highlightOffice={highlightOffice} />
         <PageStepper page={weekPage} count={weekPages} label="Días de la semana" onChange={setSectionPage} />
