@@ -21,18 +21,18 @@ export function AppHeader({ tools }: { tools: ToolTitle[] }) {
         <div className="container mx-auto h-[calc(var(--app-bar-height)-1px)] px-2 sm:px-4 flex min-w-0 items-center justify-between gap-2">
           {toolId ? (
             <>
-              <Link href="/dashboard" aria-label="Volver al panel principal" className="flex shrink-0 h-full items-center gap-1 px-2 text-xs font-bold text-muted-foreground hover:text-foreground">
-                <ArrowLeft size={15} /> Panel
+              <Link href="/dashboard" aria-label="Volver al panel principal" className="flex shrink-0 h-full min-w-11 items-center gap-1 px-1.5 sm:px-2 text-xs font-bold text-muted-foreground hover:text-foreground">
+                <ArrowLeft size={15} aria-hidden="true" /> Panel
               </Link>
               <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5">
-                <BrandLogo className="h-4 w-4 shrink-0 rounded-sm" />
+                <BrandLogo className="hidden h-4 w-4 shrink-0 rounded-sm sm:block" aria-hidden="true" />
                 <span className="truncate text-xs font-extrabold" title={tool?.name}>
                   <span className="sm:hidden">{tool?.shortName ?? tool?.name ?? "Herramienta"}</span>
                   <span className="hidden sm:inline">{tool?.name ?? "Herramienta"}</span>
                 </span>
               </div>
-              <button onClick={() => lock()} aria-label="Cerrar sesión" className="flex h-full shrink-0 items-center gap-1 px-2 text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer">
-                <LogOut size={15} /><span className="hidden sm:inline">Salir</span>
+              <button onClick={() => lock()} aria-label="Cerrar sesión" className="flex h-full min-w-11 shrink-0 items-center justify-center gap-1 px-1.5 sm:px-2 text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer">
+                <LogOut size={15} aria-hidden="true" /><span className="hidden sm:inline">Salir</span>
               </button>
             </>
           ) : (

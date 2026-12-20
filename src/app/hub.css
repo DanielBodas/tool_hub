@@ -42,9 +42,9 @@ select.hub-input {
 .hub-segments button[aria-pressed=true] { color: var(--primary); background: var(--card); box-shadow: 0 1px 3px #10182810; }
 .hub-segments svg { flex: none; }
 
-.hub-dashboard { display: grid; align-content: start; }
-.hub-catalog { display: grid; gap: .55rem; }
-.hub-list-caption { display: flex; justify-content: space-between; align-items: center; gap: .5rem; min-height: 2.75rem; }
+.hub-dashboard { display: grid; align-content: start; padding-top: clamp(.55rem, 1.8vw, 1.2rem); }
+.hub-catalog { display: grid; gap: .45rem; }
+.hub-list-caption { display: flex; justify-content: space-between; align-items: center; gap: .5rem; min-height: 1.85rem; }
 .hub-list-caption h1 { font-size: clamp(1.13rem, 3.8vw, 1.65rem); line-height: 1.12; font-weight: 780; letter-spacing: -.03em; }
 .hub-recent { display: flex; align-items: center; gap: .35rem; min-height: 2.75rem; min-width: 0; max-width: 53%; padding: .3rem .52rem; background: var(--card); border: 1px solid var(--border); border-radius: .7rem; }
 .hub-recent:hover { border-color: var(--primary); }
@@ -53,17 +53,21 @@ select.hub-input {
 .hub-recent small { color: var(--muted-foreground); font-size: .64rem; }
 .hub-recent strong { font-size: .76rem; font-weight: 700; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 
-.hub-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .42rem; align-items: center; padding: .42rem; }
+.hub-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .32rem; align-items: center; padding: .36rem; }
 .hub-search { position: relative; display: flex; align-items: center; min-width: 0; border: 1px solid var(--border); border-radius: .72rem; background: var(--background); }
 .hub-search > svg { margin-inline-start: .65rem; flex: none; color: var(--muted-foreground); }
 .hub-search input { width: 100%; min-width: 0; min-height: 2.75rem; border-radius: inherit; outline: none; padding-inline: .48rem; font-size: 1rem; }
 .hub-search input::-webkit-search-cancel-button { display: none; }
 .hub-search:focus-within { outline: 2px solid var(--primary); outline-offset: 1px; }
-.hub-toolbar-controls { grid-column: 1 / -1; min-width: 0; display: flex; gap: .36rem; align-items: center; }
-.hub-toolbar-controls .hub-segments { flex: 0 1 auto; }
-.hub-category { flex: 1; font-size: .82rem; padding-inline: .42rem; }
 .hub-icon { display: inline-grid; place-items: center; flex: none; width: 2.75rem; height: 2.75rem; border-radius: .7rem; color: var(--muted-foreground); cursor: pointer; }
 .hub-icon:hover, .hub-icon[aria-pressed=true] { background: var(--muted); color: var(--primary); }
+.hub-toolbar-action { border: 1px solid var(--border); position: relative; }
+.hub-toolbar-action > span { display: none; }
+.hub-toolbar-action[data-filtered=true] { border-color: var(--primary); color: var(--primary); }
+.hub-toolbar-action[data-filtered=true]::after {
+  content: ""; position: absolute; top: .36rem; right: .36rem;
+  width: .34rem; height: .34rem; border-radius: 50%; background: var(--primary);
+}
 .hub-options { position: relative; margin-inline-start: auto; }
 .hub-options > summary { list-style: none; border: 1px solid var(--border); }
 .hub-options > summary::-webkit-details-marker { display: none; }
@@ -115,10 +119,8 @@ select.hub-input {
   .hub-entry-intro > .hub-banner-label { display: flex; }
   .hub-entry-logo { display: block; width: 3.75rem; height: 3.75rem; }
   .hub-desktop-break { display: initial; }
-  .hub-toolbar { grid-template-columns: minmax(11rem, 1fr) auto auto; }
-  .hub-toolbar-controls { grid-column: 2; grid-row: 1; }
-  .hub-options { grid-column: 3; grid-row: 1; }
-  .hub-category { width: 9.5rem; }
+  .hub-toolbar-action { display: inline-flex; gap: .36rem; width: auto; padding-inline: .62rem; font-size: .79rem; font-weight: 700; }
+  .hub-toolbar-action > span { display: inline; }
   .hub-tool-grid:not([data-view=list]) { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; }
   .hub-tool-grid:not([data-view=list]) .hub-tool-description { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .hub-tool-link { padding: .88rem .6rem .88rem .8rem; }

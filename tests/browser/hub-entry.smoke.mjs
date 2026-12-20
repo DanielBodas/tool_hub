@@ -40,14 +40,15 @@ try {
       await expect(openBaby).toBeVisible();
       const row = await page.locator(".hub-tool-card").first().boundingBox();
       const appHeader = await page.getByTestId("app-header").boundingBox();
-      assert.ok(row.y - (appHeader.y + appHeader.height) <= (mobile ? 195 : 170),
+      assert.ok(row.y - (appHeader.y + appHeader.height) <= (mobile ? 125 : 155),
         `first card is near the top at ${width}px`);
 
       await expect(page.getByRole("link", { name: /^Abrir / })).toHaveCount(1);
-      await page.getByRole("button", { name: "Todas", exact: true }).click();
+      await page.getByRole("button", { name: "Favoritas", exact: true }).click();
       await search.fill("bebe");
       await expect(openBaby).toBeVisible();
       await page.getByRole("button", { name: "Limpiar búsqueda" }).click();
+      await page.getByLabel("Filtros y vista").click();
       const category = page.getByRole("combobox", { name: "Categoría", exact: true });
       const selectStyle = await category.evaluate(el => ({
         appearance: getComputedStyle(el).appearance,
@@ -57,12 +58,13 @@ try {
       assert.equal(selectStyle.background, colorScheme === "dark" ? "rgb(17, 24, 39)" : "rgb(255, 255, 255)");
       await category.selectOption("Familia");
       await expect(page.getByRole("link", { name: /^Abrir / })).toHaveCount(1);
-      await page.getByRole("button", { name: "Todas", exact: true }).click();
+      await category.selectOption("");
+      await page.getByLabel("Filtros y vista").click();
       if (process.env.HUB_SCREENSHOTS) await page.screenshot({path: `${process.env.HUB_SCREENSHOTS}-${width}-dashboard.png`});
-      await page.getByLabel("Opciones de visualización").click();
+      await page.getByLabel("Filtros y vista").click();
       await page.getByRole("button", { name: "Lista", exact: true }).click();
       await expect(page.locator(".hub-tool-grid")).toHaveAttribute("data-view", "list");
-      await page.getByLabel("Opciones de visualización").click();
+      await page.getByLabel("Filtros y vista").click();
       await openBaby.click();
       await page.waitForURL(/\/tools\/baby-inventory$/);
       await page.getByRole("link", { name: "Volver al panel principal" }).click();

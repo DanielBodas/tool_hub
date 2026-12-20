@@ -111,9 +111,31 @@ export default function DashboardStore({ tools }: { tools: HubTool[] }) {
             <input id="hub-search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar herramienta…" />
             {search && <button className="hub-icon" type="button" aria-label="Limpiar búsqueda" onClick={() => setSearch("")}><X size={17} aria-hidden="true" /></button>}
           </div>
-          <details className="hub-options" onToggle={e => { if (!e.currentTarget.open) setConfirmReset(false); }}>
-            <summary className="hub-icon" aria-label="Opciones de visualización" title="Opciones de visualización"><SlidersHorizontal size={19} aria-hidden="true" /></summary>
+          <button type="button" className="hub-icon hub-toolbar-action" aria-label="Favoritas" aria-pressed={onlyFavorites}
+            title={onlyFavorites ? "Ver todas las herramientas" : "Mostrar favoritas"}
+            onClick={() => setOnlyFavorites(value => !value)}>
+            <Heart size={19} fill={onlyFavorites ? "currentColor" : "none"} aria-hidden="true" />
+            <span>Favoritas{favoriteCount > 0 ? ` (${favoriteCount})` : ""}</span>
+          </button>
+          <details className="hub-options" onToggle={e => { if (!e.currentTarget.open) setConfirmReset(false); }}
+            onKeyDown={e => {
+              if (e.key !== "Escape" || !e.currentTarget.open) return;
+              e.preventDefault();
+              e.currentTarget.open = false;
+              e.currentTarget.querySelector("summary")?.focus();
+            }}>
+            <summary className="hub-icon hub-toolbar-action" aria-label="Filtros y vista" title={category ? `Filtrando por ${category}` : "Filtros y vista"}
+              data-filtered={!!category}>
+              <SlidersHorizontal size={19} aria-hidden="true" /><span>Filtros</span>
+            </summary>
             <div className="hub-surface hub-options-panel">
+              {categories.length > 1 && <>
+                <label htmlFor="hub-category">Categoría</label>
+                <select id="hub-category" className="hub-input" value={category} onChange={(e) => setCategory(e.target.value)}>
+                  <option value="">Todas las categorías</option>
+                  {categories.map(item => <option key={item}>{item}</option>)}
+                </select>
+              </>}
               <label htmlFor="hub-sort">Orden</label>
               <select id="hub-sort" className="hub-input" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
                 <option value="name">Nombre (A–Z)</option><option value="plays">Más usadas</option><option value="category">Categoría</option>
@@ -132,16 +154,6 @@ export default function DashboardStore({ tools }: { tools: HubTool[] }) {
               </div> : <button type="button" className="hub-text-button" onClick={() => setConfirmReset(true)}>Restablecer actividad local</button>}
             </div>
           </details>
-          <div className="hub-toolbar-controls">
-            <div className="hub-segments" role="group" aria-label="Filtrar herramientas">
-              <button type="button" aria-pressed={!onlyFavorites} onClick={() => { setOnlyFavorites(false); setCategory(""); }}>Todas</button>
-              <button type="button" aria-pressed={onlyFavorites} onClick={() => { setOnlyFavorites(true); setCategory(""); }}><Heart size={15} aria-hidden="true" /> Favoritas{favoriteCount > 0 ? ` (${favoriteCount})` : ""}</button>
-            </div>
-            {categories.length > 1 && <select className="hub-input hub-category" aria-label="Categoría" value={category} onChange={(e) => setCategory(e.target.value)}>
-              <option value="">Categoría</option>
-              {categories.map(item => <option key={item}>{item}</option>)}
-            </select>}
-          </div>
         </div>
 
         <span className="sr-only" role="status">{filtered.length} {filtered.length === 1 ? "herramienta" : "herramientas"}</span>
