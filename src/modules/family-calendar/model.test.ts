@@ -82,3 +82,10 @@ test("pickups only count when explicitly requested, while independent events and
   assert.ok(!validCalendar(withPlan(calendar, "daniel", [date], { status: "office", note: "", tentative: true })));
   assert.ok(!validCalendar(withCoordination(calendar, date, { events: [{...event, time: "26:30"}] })));
 });
+
+test("agenda orders timed entries and keeps untimed entries after them without mutating", async () => {
+  const { sortedEvents } = await import("./model.ts");
+  const events = [{ time: "", id: "c" }, { time: "15:30", id: "b" }, {time: "07:15", id: "a" }, {time: "15:30", id: "b2"}];
+  assert.deepEqual(sortedEvents(events).map((e) => e.id), ["a", "b", "b2", "c"]);
+  assert.deepEqual(events.map((e) => e.id), ["c", "b", "a", "b2"]);
+});

@@ -1,0 +1,26 @@
+/*
+ * Keep the ordinary iPhone flow within one panel. Native overflow remains
+ * available if a keyboard, zoom, large text or a very small window reduces it.
+ */
+.fc-dialog.fc-compact-dialog {
+  max-height: min(41rem, calc(100dvh - max(24px, env(safe-area-inset-top) + env(safe-area-inset-bottom) + 10px)));
+  overscroll-behavior: contain;
+}
+.fc-compact-dialog .fc-dialog-head,
+.fc-compact-dialog .fc-dialog-foot { padding: 6px 12px; }
+.fc-compact-dialog .fc-dialog-body { gap: 7px; padding: 9px 12px; }
+.fc-compact-dialog .fc-dialog-foot { gap: 6px; }
+.fc-compact-dialog .fc-dialog-foot > :first-child:not(:last-child) { flex-shrink: 0; }
+.fc-compact-dialog .fc-dialog-foot .fc-primary { flex: 1; }
+.fc-compact-dialog .fc-dialog-head h2:focus { outline: none; }
+.fc-compact-dialog .fc-check { min-height: 44px; }
+.fc-compact-dialog .fc-week-editor-compact { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 8px; }
+.fc-compact-dialog .fc-week-editor-compact label { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.fc-compact-dialog .fc-week-editor-compact select { min-width: 0; padding-inline: 5px; text-overflow: ellipsis; }
+.fc-compact-dialog .fc-editor-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.fc-compact-dialog .fc-editor-actions button { padding: 3px 4px; font-size: .75rem; }
+.fc-compact-dialog .fc-editor-actions svg { flex: none; }
+.fc-compact-dialog .fc-editor-pages { display: flex; justify-content: center; align-items: center; gap: 8px; font-size: .76rem; color: var(--muted-foreground); }
+.fc-compact-dialog .fc-editor-pages button { border: 1px solid var(--border); }
+.fc-compact-dialog .fc-type-edit > span:last-child:not(:only-child) { min-width: 0; }
+.fc-compact-dialog .fc-editor-list-line { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

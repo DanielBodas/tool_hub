@@ -30,6 +30,9 @@ export type Audience = Member | "both";
 export type Pickup = Member | "pending";
 export type FamilyEvent = { id: string; title: string; time: string; audience: Audience };
 export type DayCoordination = { pickup?: Pickup; events: FamilyEvent[] };
+export function sortedEvents<T extends Pick<FamilyEvent, "time">>(events: readonly T[]): T[] {
+  return [...events].sort((a, b) => a.time === b.time ? 0 : !a.time ? 1 : !b.time ? -1 : a.time.localeCompare(b.time));
+}
 export const emptyCoordination: DayCoordination = { events: [] };
 export type FamilyCalendar = {
   revision: string | null;

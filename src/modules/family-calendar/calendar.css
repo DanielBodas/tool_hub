@@ -174,3 +174,81 @@ body:has(.fc-dialog[open]) { overflow: hidden; }
 .fc-options { padding: 8px; border-radius: 10px; border: 1px solid var(--border); background: var(--card); margin-bottom: 6px; display: grid; gap: 4px; }
 .fc-options button { margin-block: 3px; }
 .fc-event-time { font-variant-numeric: tabular-nums; color: var(--muted-foreground); }
+
+/* The calendar is a viewport workspace: overflow is paged, not an expanding list. */
+.fc-shell.fc-compact {
+  height: calc(100dvh - var(--app-header-height) - env(safe-area-inset-bottom, 0px) - 16px);
+  min-height: 260px;
+  padding-top: 2px;
+}
+.fc-compact .fc-toolbar { margin-bottom: 5px; }
+.fc-compact .fc-panel { padding: 5px; }
+.fc-compact .fc-navigation { padding-bottom: 4px; }
+.fc-compact .fc-summary { padding-bottom: 3px; }
+.fc-compact .fc-summary > button { min-height: 34px; padding: 4px 6px; font-size: .73rem; }
+.fc-compact .fc-empty { padding-block: 4px; margin-bottom: 4px; font-size: .7rem; }
+.fc-compact .fc-week-head, .fc-compact .fc-day {
+  grid-template-columns: 39px minmax(0, 1fr) minmax(0, 1fr) 44px;
+  gap: 3px;
+}
+.fc-compact .fc-week-head { font-size: .66rem; }
+.fc-compact .fc-week-head > span:last-child { padding-left: 0; justify-content: center; }
+.fc-compact .fc-day { padding: 0; }
+.fc-compact .fc-date, .fc-compact .fc-week .fc-plan, .fc-day-indicators { min-height: 44px; }
+.fc-compact .fc-date { line-height: 1.05; }
+.fc-compact .fc-date > strong { font-size: .91rem; }
+.fc-compact .fc-week .fc-plan { padding: 2px 3px; }
+.fc-compact .fc-week .fc-plan-status { font-size: clamp(.67rem, 3.2vw, .84rem); gap: 3px; }
+.fc-compact .fc-week .fc-plan-status svg { width: 13px; height: 13px; }
+.fc-compact .fc-week .fc-plan-status > span:first-of-type { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.fc-plan-status > small, .fc-event-count {
+  display: inline-grid; place-items: center; flex: none; min-width: 14px; height: 14px;
+  border-radius: 5px; background: var(--muted); color: var(--foreground); font-size: .62rem;
+}
+.fc-note-dot { width: 4px; height: 4px; background: currentColor; border-radius: 50%; flex: none; }
+.fc-day-indicators {
+  display: flex; flex-wrap: wrap; gap: 2px; align-content: center; justify-content: center;
+  align-items: center; color: var(--muted-foreground); border-radius: 6px; padding: 1px 3px;
+}
+.fc-day-indicators:hover { background: var(--muted); }
+.fc-day-indicators [data-person] { color: var(--fc-accent); }
+.fc-indicator-pending { color: #a76e13; }
+.fc-indicator-empty { font-size: 1rem; line-height: 1; }
+.fc-compact .fc-month-day { min-height: 44px; }
+.fc-compact .fc-legend { padding-block: 4px 0; }
+.fc-pages {
+  display: flex; align-items: center; justify-content: center; min-height: 44px; gap: 4px;
+  font-size: .76rem; color: var(--muted-foreground);
+}
+.fc-pages > span { min-width: 3.2em; text-align: center; }
+.fc-agenda { display: grid; gap: 5px; }
+.fc-agenda-plans, .fc-agenda-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.fc-agenda-plans .fc-plan { min-height: 49px; }
+.fc-plan-person { display: block; font-size: .67rem; font-weight: 720; line-height: 1.25; }
+.fc-agenda-actions [data-pending] { background: color-mix(in srgb, #d99527 16%, var(--card)); }
+.fc-agenda-title, .fc-agenda-leave {
+  display: flex; gap: 5px; align-items: center; padding: 3px 4px;
+  color: var(--muted-foreground); font-size: .75rem; font-weight: 650;
+}
+.fc-agenda-title small { margin-left: auto; font-size: .7rem; font-weight: 480; }
+.fc-agenda-list { display: grid; gap: 3px; }
+.fc-agenda-event {
+  width: 100%; display: grid; grid-template-columns: 4.1em minmax(0,1fr) auto; align-items: center; gap: 7px;
+  min-height: 45px; text-align: left; padding: 3px 6px; border: 1px solid var(--border); border-radius: 8px; font-size: .81rem;
+  background: var(--background);
+}
+.fc-agenda-event > strong { color: var(--primary); font-variant-numeric: tabular-nums; }
+.fc-agenda-event > span { font-weight: 660; line-height: 1.18; overflow-wrap: anywhere; }
+.fc-agenda-event small { display: block; color: var(--muted-foreground); font-size: .68rem; }
+.fc-agenda-event:hover { background: var(--muted); }
+.fc-agenda-empty { margin: 4px 5px; color: var(--muted-foreground); font-size: .8rem; }
+.fc-dialog .fc-options { border: 0; margin: 0; padding: 10px 13px; }
+@media (max-width: 365px) {
+  .fc-compact .fc-toolbar { gap: 2px; }
+  .fc-compact .fc-toolbar .fc-segment button { padding-inline: 5px; }
+  .fc-compact .fc-toolbar .fc-soft { padding-inline: 5px; gap: 3px; }
+}
+@media (min-width: 640px) {
+  .fc-compact .fc-week-head, .fc-compact .fc-day { grid-template-columns: 55px minmax(0, 1fr) minmax(0, 1fr) 62px; gap: 6px; }
+  .fc-compact .fc-week .fc-plan { padding-inline: 8px; }
+}

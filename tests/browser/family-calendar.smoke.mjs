@@ -16,6 +16,8 @@ async function login(page) {
 }
 const headers = { "Content-Type": "application/json" };
 const sizeOK = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+const noScroll = (page) => page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1);
+const dialogFits = (dialog) => dialog.evaluate(el => el.scrollHeight <= el.clientHeight + 1);
 try {
   const context = await browser.newContext({ ...settings, viewport: { width: 320, height: 680 } });
   const second = await browser.newContext({ ...settings, viewport: { width: 390, height: 844 }, colorScheme: "dark" });
@@ -39,6 +41,7 @@ try {
   await openSettings(page, "Horario habitual");
   let dialog = page.getByRole("dialog");
   await dialog.getByLabel("Válido desde").fill("2026-01-01");
+  await dialog.getByRole("button", { name: "Editar días" }).click();
   await dialog.getByLabel("Lunes").selectOption("office");
   await dialog.getByLabel("Martes").selectOption("remote");
   await dialog.getByLabel("Miércoles").selectOption("office");
@@ -50,6 +53,7 @@ try {
   dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Cristina", exact: true }).click();
   await dialog.getByLabel("Válido desde").fill("2026-01-01");
+  await dialog.getByRole("button", { name: "Editar días" }).click();
   await dialog.getByLabel("Lunes").selectOption("office");
   await dialog.getByLabel("Martes").selectOption("office");
   await dialog.getByLabel("Miércoles").selectOption("remote");
@@ -90,7 +94,7 @@ try {
   await other.getByRole("button", { name: /Daniel, .*Vacaciones.*Ejemplo/ }).first().click();
   await other.getByRole("button", { name: "Volver al horario habitual" }).click();
   await expect(other.getByRole("dialog")).not.toBeVisible();
-  await page.getByRole("button", { name: "Actualizar", exact: true }).click();
+  await openSettings(page, "Actualizar");
   await expect(page.getByRole("button", { name: /Daniel, .*Vacaciones.*Ejemplo/ })).toHaveCount(1);
 
   await page.reload();
@@ -131,14 +135,16 @@ try {
   await dialog.getByRole("button", { name: "Cerrar" }).click();
 
   await openSettings(page, "Horario habitual");
+  await dialog.getByRole("button", { name: "Editar días" }).click();
   await dialog.getByLabel("Lunes").selectOption({ label: "Viaje laboral" });
   await dialog.getByRole("button", { name: "Guardar cambios" }).click();
   await expect(dialog).not.toBeVisible();
-  await other.getByRole("button", { name: "Actualizar", exact: true }).click();
+  await openSettings(other, "Actualizar");
   await other.getByRole("button", { name: "Mes", exact: true }).click();
   await expect(other.getByRole("button", { name: /Daniel: Viaje laboral/ }).first()).toBeVisible();
   await page.getByRole("button", { name: "Semana siguiente" }).click();
-  await page.getByRole("button", { name: /^Coordinar / }).first().click();
+  await page.getByRole("button", { name: /^Ver agenda del / }).first().click();
+  await page.getByRole("button", { name: "Recogida", exact: true }).click();
   dialog = page.getByRole("dialog");
   await dialog.getByLabel("Recogida", { exact: true }).selectOption("pending");
   await dialog.getByRole("button", { name: "Añadir plan" }).click();
@@ -148,16 +154,19 @@ try {
   await dialog.getByRole("button", { name: "Aplicar plan" }).click();
   await dialog.getByRole("button", { name: "Guardar cambios" }).click();
   await expect(dialog).not.toBeVisible();
-  await expect(page.getByRole("button", { name: "1 recogida sin cubrir" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Plan familiar de prueba/ })).toBeVisible();
+  await page.getByRole("button", { name: "Semana", exact: true }).click();
+  await expect(page.getByRole("button", { name: "1 recogida sin cubrir" })).toBeVisible();
   await page.getByRole("button", { name: "1 recogida sin cubrir" }).click();
+  await page.getByRole("button", { name: "Por asignar", exact: true }).click();
   const download = page.waitForEvent("download");
   await dialog.getByRole("button", { name: "Exportar Plan familiar de prueba" }).click();
   assert.match((await download).suggestedFilename(), /\.ics$/);
   await dialog.getByLabel("Recogida", { exact: true }).selectOption("cristina");
   await dialog.getByRole("button", { name: "Guardar cambios" }).click();
   await expect(page.getByRole("button", { name: "1 recogida sin cubrir" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /Recogida · Cristina/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Cristina", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Semana", exact: true }).click();
 
   await page.getByRole("button", { name: /^Daniel, .*Oficina$/ }).first().click();
   await dialog.getByRole("button", { name: "Vacaciones" }).click();
@@ -167,6 +176,7 @@ try {
 
   await openSettings(page, "Horario habitual");
   await dialog.getByLabel("Alternar semanas A y B").check();
+  await dialog.getByRole("button", { name: "Editar días" }).click();
   await dialog.getByRole("button", { name: "Semana B" }).click();
   await dialog.getByLabel("Jueves").selectOption("office");
   await dialog.getByRole("button", { name: "Guardar cambios" }).click();
@@ -177,6 +187,42 @@ try {
   await page.getByLabel("Mostrar mis permisos de nacimiento").check();
   await expect(page.getByText("No hay bloques de permiso guardados en estas fechas.")).toBeVisible();
   await page.getByLabel("Mostrar mis permisos de nacimiento").uncheck();
+  await dialog.getByRole("button", { name: "Cerrar" }).click();
+  await page.getByRole("button", { name: /^Ver agenda del / }).first().click();
+  const calendar = await (await context.request.get(path)).json();
+  const target = Object.keys(calendar.coordination)[0];
+  const late = calendar.coordination[target].events[0];
+  const { randomUUID } = await import("node:crypto");
+  const extra = [
+    { id: randomUUID(), title: "Sin hora", time: "", audience: "both" },
+    { id: randomUUID(), title: "Primero", time: "07:15", audience: "both" },
+    ...Array.from({ length: 5 }, (_, i) => ({ id: randomUUID(), title: "Plan adicional " + i, time: "19:00", audience: "both" })),
+  ];
+  calendar.coordination[target].events = [late, ...extra];
+  assert.equal((await context.request.put(path, { headers, data: calendar })).status(), 200);
+  await openSettings(page, "Actualizar");
+  await expect(page.getByRole("button", { name: "07:15: Primero" })).toBeVisible();
+  const eventsShown = await page.locator(".fc-agenda-event").allTextContents();
+  assert.match(eventsShown[0], /07:15/);
+  assert.match(eventsShown[1], /18:15/);
+  assert.ok(await noScroll(page), "A busy day fits at 320×680");
+  await expect(page.getByRole("navigation", { name: "Planes del día" })).toBeVisible();
+  const more = page.getByRole("button", { name: "Planes del día: siguiente" });
+  while (await more.isEnabled()) await more.click();
+  await expect(page.getByRole("button", { name: "Sin hora: Sin hora" })).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expect.poll(() => noScroll(page)).toBe(true);
+  await page.getByRole("button", { name: "Semana", exact: true }).click();
+  await expect.poll(() => noScroll(page)).toBe(true);
+  await page.getByRole("button", { name: "Mes", exact: true }).click();
+  await expect.poll(() => noScroll(page)).toBe(true);
+  await page.getByRole("button", { name: "Día", exact: true }).click();
+  await expect.poll(() => noScroll(page)).toBe(true);
+  await page.getByRole("button", { name: "Añadir plan", exact: true }).click();
+  await expect(dialog.getByLabel("Nombre del plan")).toBeVisible();
+  assert.ok(await dialogFits(dialog), "New plan dialog fits at 320×568");
+  await dialog.getByRole("button", { name: "Cerrar" }).click();
+  if (process.env.FAMILY_SHOTS) await page.screenshot({ path: process.env.FAMILY_SHOTS + "-agenda.png" });
   assert.ok(await sizeOK(page), "Custom labels and coordination fit a 320 px viewport");
   assert.deepEqual(errorList, []);
   console.log(`Family Calendar: login, two devices, schedule, exceptions, responsive dates, month, persistence and conflicts passed in ${useWebkit ? "WebKit" : "Chromium"}.`);
