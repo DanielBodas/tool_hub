@@ -278,7 +278,7 @@ export function BabyInventoryModule() {
     setNotice("");
   }
 
-  return <section ref={workspace} className="baby-workspace mx-auto w-full min-w-0 max-w-2xl space-y-3" aria-busy={saving || loading}>
+  return <section ref={workspace} data-view={tab} className="baby-workspace mx-auto w-full min-w-0 max-w-2xl space-y-3" aria-busy={saving || loading}>
     <div ref={pinned} className="baby-pinned" data-testid="baby-pinned">
     <nav className="baby-dock" aria-label="Compras de bebé">
       <button type="button" aria-pressed={tab === "stock"} onClick={() => show("stock")}><House size={18} aria-hidden="true" />Inventario</button>

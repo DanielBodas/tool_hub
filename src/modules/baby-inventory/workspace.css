@@ -456,3 +456,46 @@
 .baby-purchase-track { width: 62%; max-width: 2rem; justify-self: center; display: flex; align-items: flex-end; background: var(--baby-input); border-radius: .42rem; }
 .baby-purchase-track > span { width: 100%; border-radius: inherit; background: var(--primary); }
 .baby-insight-card .baby-selector > select { height: var(--baby-control-height); padding-block: 0; }
+
+/* The tool shell already fills the dynamic viewport. In charts, hand its
+   remaining height to the plot rather than enlarging the header or controls. */
+.baby-workspace[data-view=charts] {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  padding-bottom: calc(3.3rem + max(.5rem, env(safe-area-inset-bottom, 0px)));
+}
+.baby-workspace[data-view=charts] > .baby-pinned { flex: none; }
+.baby-insights { display: flex; flex: 1; flex-direction: column; }
+.baby-insights > .baby-view-switch { flex: none; }
+.baby-insight-card { display: flex; flex: 1; flex-direction: column; }
+.baby-insight-card > :not(.baby-trend-plot, .baby-chart-shops, .baby-purchase-chart, .baby-insight-empty) { flex: none; }
+.baby-trend-plot { flex: 1; min-height: 8rem; position: relative; }
+.baby-trend {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+}
+.baby-chart-shops { flex: 1; grid-auto-rows: minmax(3.3rem, 1fr); }
+.baby-chart-shops > li { align-content: center; padding: .4rem .55rem; background: var(--background); border-radius: .65rem; }
+.baby-chart-track { height: .42rem; }
+.baby-purchase-chart { flex: 1; min-height: 8rem; padding: .55rem .35rem; background: var(--background); border-radius: .65rem; }
+.baby-purchase-column { grid-template-rows: minmax(1rem, auto) minmax(4.25rem, 1fr) 1rem; }
+.baby-insights-empty > .baby-panel { flex: 1; align-content: center; }
+.baby-insight-empty {
+  flex: 1;
+  display: grid;
+  place-content: center;
+  min-height: 6rem;
+  padding: .65rem;
+  background: var(--background);
+  color: var(--muted-foreground);
+  font-size: .75rem;
+  text-align: center;
+  border-radius: .65rem;
+}
+@media (min-width: 640px) {
+  .baby-workspace[data-view=charts] { padding-bottom: 0; }
+}

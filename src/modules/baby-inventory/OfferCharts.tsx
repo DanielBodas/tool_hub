@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, LineChart, ShoppingBag, Store } from "lucide-react";
 import { BabySectionHeading, BabySegments, BabySelector } from "./BabyControls";
 import { InventoryEmpty } from "./InventoryVisuals";
@@ -20,7 +20,7 @@ export function OfferCharts({ offers, productId, view, onChange, trendShop, onTr
   offers: Offer[]; productId: string; view: ChartView; onChange: (view: ChartView) => void;
   trendShop: string; onTrendShopChange: (shop: string) => void;
 }) {
-  if (!productId) return <><BabySectionHeading>Precios guardados</BabySectionHeading><InventoryEmpty mode="charts" /></>;
+  if (!productId) return <div className="baby-insights baby-insights-empty"><BabySectionHeading>Precios guardados</BabySectionHeading><InventoryEmpty mode="charts" /></div>;
   return <div className="baby-insights">
     <BabySegments label="Elegir gráfica">
       {tabs.map(({ id, title, icon: Icon }) => <button key={id} type="button" className="baby-choice"
@@ -55,14 +55,37 @@ function PriceTrend({ offers, productId, selectedShop, onShopChange }: {
   const latest = entries.at(-1);
   const median = historyMedian(entries);
   const dated = entries.length;
+  const hasPlot = dated > 0;
+  const plot = useRef<HTMLDivElement>(null);
+  const [{ width, height }, setSize] = useState({ width: 320, height: 145 });
+  useEffect(() => {
+    const node = plot.current;
+    if (!node || !hasPlot) return;
+    const measure = () => {
+      const width = node.clientWidth;
+      const height = node.clientHeight;
+      if (width && height) setSize(size => size.width === width && size.height === height ? size : { width, height });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasPlot]);
   const high = dated ? Math.max(...entries.map(p => p.cents)) : 0;
   const low = dated ? Math.min(...entries.map(p => p.cents)) : 0;
   const start = Date.parse(entries[0]?.date ?? "");
   const end = Date.parse(latest?.date ?? "");
+  const longestPrice = Math.max(euros(high, 4).length, euros(low, 4).length);
+  const left = Math.max(50, Math.ceil(longestPrice * 6.4) + 10);
+  const right = Math.max(left + 8, width - 12);
+  const top = 23;
+  const bottom = height - 31;
   const x = (entry: (typeof entries)[number], index: number) => end > start
-    ? 56 + 248 * (Date.parse(entry.date) - start) / (end - start)
-    : dated > 1 ? 56 + 248 * index / (dated - 1) : 180;
-  const y = (price: number) => high > low ? 111 - 84 * (price - low) / (high - low) : 69;
+    ? left + (right - left) * (Date.parse(entry.date) - start) / (end - start)
+    : dated > 1 ? left + (right - left) * index / (dated - 1) : (left + right) / 2;
+  const y = (price: number) => high > low
+    ? bottom - (bottom - top) * (price - low) / (high - low)
+    : (bottom + top) / 2;
   const points = entries.map((entry, index) => ({ ...entry, x: x(entry, index), y: y(entry.cents) }));
   const guides = high === low ? [high] : [high, low];
   const note = !dated ? "El mínimo incluye precios sin fecha."
@@ -78,27 +101,29 @@ function PriceTrend({ offers, productId, selectedShop, onShopChange }: {
       <ChartStat label="Mediana gráfica" value={median !== null ? euros(median, 4) : "—"} />
       <ChartStat label={shop ? "Mínimo tienda" : "Mínimo histórico"} value={best !== null ? euros(best, 4) : "—"} />
     </dl>
-    {!latest ? <p className="baby-insight-note">Estas ofertas no tienen fecha. Sus precios sí cuentan por tienda.</p>
-      : dated === 1 ? <p className="baby-insight-note">Solo hay un precio guardado con fecha para este producto.</p> : <>
-      <svg viewBox="0 0 320 145" role="img" aria-label="Evolución del precio por unidad" className="baby-trend">
-        {guides.map(price => <g key={price}>
-          <line x1="52" x2="312" y1={y(price)} y2={y(price)} stroke="currentColor" opacity=".17" />
-          <text x="50" y={y(price) + 3} textAnchor="end" className="fill-muted-foreground text-[11px]">{euros(price, 4)}</text>
-        </g>)}
-        {!mixed && <polygon points={` ${points[0].x},117 ${points.map(p => `${p.x},${p.y}`).join(" ")} ${points.at(-1)!.x},117`} className="fill-primary/10" />}
-        {median !== null && high > low && <line x1="52" x2="312" y1={y(median)} y2={y(median)} strokeDasharray="4 3" className="stroke-muted-foreground" opacity=".65" />}
-        {!mixed && <polyline points={points.map(p => `${p.x},${p.y}`).join(" ")} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" className="text-primary" />}
-        {points.map((p, index) => <circle key={p.id} cx={p.x} cy={p.y} r={index === points.length - 1 ? 4 : 2.7} className="fill-primary">
-          <title>{dateLabel(p.date)} · {p.shop}: {euros(p.cents, 4)} / ud.</title>
-        </circle>)}
-        <text x="56" y="138" className="fill-muted-foreground text-[11px]">{dateLabel(entries[0].date)}</text>
-        {end !== start && <text x="304" y="138" textAnchor="end" className="fill-muted-foreground text-[11px]">{dateLabel(latest.date)}</text>}
-      </svg>
+    {!latest ? <div className="baby-insight-empty">Estas ofertas no tienen fecha. Sus precios sí cuentan por tienda.</div> : <>
+      <div className="baby-trend-plot" ref={plot}>
+        <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Evolución del precio por unidad" className="baby-trend">
+          {guides.map(price => <g key={price}>
+            <line x1={left - 3} x2={right + 3} y1={y(price)} y2={y(price)} stroke="currentColor" opacity=".17" />
+            <text x={left - 6} y={y(price) + 4} textAnchor="end" className="fill-muted-foreground text-[11px]">{euros(price, 4)}</text>
+          </g>)}
+          {!mixed && dated > 1 && <polygon points={`${points[0].x},${bottom + 7} ${points.map(p => `${p.x},${p.y}`).join(" ")} ${points.at(-1)!.x},${bottom + 7}`} className="fill-primary/10" />}
+          {median !== null && high > low && <line x1={left - 3} x2={right + 3} y1={y(median)} y2={y(median)} strokeDasharray="4 3" className="stroke-muted-foreground" opacity=".65" />}
+          {!mixed && dated > 1 && <polyline points={points.map(p => `${p.x},${p.y}`).join(" ")} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" className="text-primary" />}
+          {points.map((p, index) => <circle key={p.id} cx={p.x} cy={p.y} r={index === points.length - 1 ? 4 : 2.7} className="fill-primary">
+            <title>{dateLabel(p.date)} · {p.shop}: {euros(p.cents, 4)} / ud.</title>
+          </circle>)}
+          <text x={dated === 1 ? (left + right) / 2 : left} y={height - 10} textAnchor={dated === 1 ? "middle" : "start"} className="fill-muted-foreground text-[11px]">{dateLabel(entries[0].date)}</text>
+          {end !== start && <text x={right} y={height - 10} textAnchor="end" className="fill-muted-foreground text-[11px]">{dateLabel(latest.date)}</text>}
+        </svg>
+      </div>
       <ul className="sr-only" aria-label="Precios de la gráfica">{entries.map(p => <li key={p.id}>{dateLabel(p.date)}, {p.shop}, {euros(p.cents, 4)} por unidad</li>)}</ul>
     </>}
-    {latest && (undated > 0 || (dated > 1 && (mixed || high > low))) && <p className="baby-insight-note">
-      {dated > 1 && mixed ? "Cada punto es una oferta. Elige una tienda para ver su evolución."
-        : dated > 1 && high > low ? "Línea discontinua: mediana." : ""} {undated > 0 && `${undated} sin fecha, fuera de la gráfica.`}
+    {latest && (dated === 1 || undated > 0 || mixed || high > low) && <p className="baby-insight-note">
+      {dated === 1 ? `Solo hay un precio guardado con fecha para ${shop ? "esta tienda" : "este producto"}.`
+        : mixed ? "Cada punto es una oferta. Elige una tienda para ver su evolución."
+        : high > low ? "Línea discontinua: mediana." : ""} {undated > 0 && `${undated} sin fecha, fuera de la gráfica.`}
     </p>}
   </ChartPanel>;
 }
@@ -153,7 +178,7 @@ function PurchaseChart({ data }: { data: ReturnType<typeof purchaseHistory> }) {
           <time dateTime={month} aria-hidden="true">{monthName.format(date).replace(/\.$/, "")}</time>
         </li>;
       })}
-    </ul> : <p className="baby-insight-note">{count ? "No hay compras fechadas en estos seis meses." : "Marca una oferta como comprada para verla aquí."}</p>}
+    </ul> : <div className="baby-insight-empty">{count ? "No hay compras fechadas en estos seis meses." : "Marca una oferta como comprada para verla aquí."}</div>}
     {(undated > 0 || unknownUnits > 0) && <p className="baby-insight-note">
       {undated > 0 && `${undated} sin fecha no aparecen por mes.`} {unknownUnits > 0 && `${unknownUnits} sin cantidad no suman unidades.`}
     </p>}

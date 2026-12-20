@@ -420,7 +420,8 @@ try {
   await expect(evolution.getByText("Mínimo tienda").locator("..").locator("dd")).toContainText("0,25");
   await expect(evolution.getByText("Último por fecha").locator("..").locator("dd")).toContainText("0,25");
   await expect(evolution.getByText("Mediana gráfica").locator("..").locator("dd")).toContainText("0,25");
-  await expect(evolution.getByRole("img")).toHaveCount(0);
+  await expect(evolution.locator("svg circle")).toHaveCount(1);
+  await expect(evolution.locator("polyline")).toHaveCount(0);
   if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-trend-shop.png"});
   await trendStore.selectOption("Tienda B");
   await expect(evolution.getByText("Mínimo tienda").locator("..").locator("dd")).toContainText("0,20");
@@ -547,11 +548,26 @@ try {
     for (const [tabName, heading] of [["Tiendas", "Mejor precio por tienda"], ["Compras", "Unidades compradas por mes"], ["Evolución", "Evolución del precio por unidad"]]) {
       await chartMode.getByRole("button",{name:tabName}).click();
       const [chartBox, dockBox] = await Promise.all([page.getByRole("region",{name:heading}).boundingBox(), dock.boundingBox()]);
-      assert.ok(chartBox.y + chartBox.height < dockBox.y, `${tabName}: the entire chart is above the dock on mobile`);
+      const bottomGap = dockBox.y - (chartBox.y + chartBox.height);
+      assert.ok(bottomGap >= 4 && bottomGap <= 14, `${tabName}: chart fills the screen until the dock (gap ${bottomGap}px)`);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 2), `${tabName}: no extra page scroll`);
       assert.equal(await page.evaluate(() => scrollY), 0);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-charts-" + tabName + ".png"});
     }
+  }
+  if (!process.env.BABY_DESKTOP) {
+    const viewport = page.viewportSize();
+    const plot = page.getByRole("img",{name:"Evolución del precio por unidad"});
+    const plotHeight = Math.round((await plot.boundingBox()).height);
+    await page.setViewportSize({...viewport,height:viewport.height + 160});
+    const tallerPlot = Math.round((await plot.boundingBox()).height);
+    assert.ok(tallerPlot >= plotHeight + 155, "additional viewport height expands the chart itself");
+    await expect.poll(async () => Number((await plot.getAttribute("viewBox")).split(" ").at(-1))).toBe(tallerPlot);
+    const tallerCard = await evolution.boundingBox();
+    const tallerDock = await dock.boundingBox();
+    assert.ok(tallerDock.y - (tallerCard.y + tallerCard.height) <= 14, "only a small gap remains on a taller phone");
+    await page.setViewportSize(viewport);
   }
   await dock.getByRole("button", {name:"Ofertas",exact:true}).click();
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(beforeScroll);
