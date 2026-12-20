@@ -38,6 +38,11 @@ try {
       await page.getByRole("button", { name: /^Favoritas/ }).click();
       const openBaby = page.getByRole("link", { name: `Abrir ${baby}` });
       await expect(openBaby).toBeVisible();
+      const row = await page.locator(".hub-tool-card").first().boundingBox();
+      const appHeader = await page.getByTestId("app-header").boundingBox();
+      assert.ok(row.y - (appHeader.y + appHeader.height) <= (mobile ? 195 : 170),
+        `first card is near the top at ${width}px`);
+
       await expect(page.getByRole("link", { name: /^Abrir / })).toHaveCount(1);
       await page.getByRole("button", { name: "Todas", exact: true }).click();
       await search.fill("bebe");

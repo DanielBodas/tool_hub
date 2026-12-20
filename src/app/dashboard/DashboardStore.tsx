@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
-  ArrowRight, Baby, BriefcaseBusiness, Clock3, Grid2X2, Heart, LayoutGrid, List,
+  ArrowRight, Baby, BriefcaseBusiness, Clock3, Grid2X2, Heart, List,
   Package, PiggyBank, Scale, Search, SlidersHorizontal, X,
 } from "lucide-react";
 import { initialPreferences, readPreferences, savePreferences, searchKey, type HubPreferences } from "./preferences";
@@ -24,7 +24,7 @@ function ToolCard({ tool, favorite, onFavorite, onLaunch }: { tool: HubTool; fav
       <Link href={tool.href} className="hub-tool-link" onClick={onLaunch} aria-label={`Abrir ${tool.name}`}>
         <ToolIcon category={tool.category} />
         <div className="hub-tool-copy">
-          <h3 className="hub-tool-name">{tool.name}</h3>
+          <h2 className="hub-tool-name">{tool.name}</h2>
           <span className="hub-tool-category">{tool.category}</span>
           <span className="hub-tool-description">{tool.description}</span>
         </div>
@@ -96,25 +96,14 @@ export default function DashboardStore({ tools }: { tools: HubTool[] }) {
 
   return (
     <div className="hub-dashboard">
-      <section className="hub-banner hub-dashboard-intro" aria-labelledby="hub-dashboard-title">
-        <div className="hub-banner-orbit" aria-hidden="true" />
-        <div className="hub-dashboard-title">
-          <span className="hub-banner-label"><LayoutGrid size={14} aria-hidden="true" /> Panel personal</span>
+      <section className="hub-catalog" aria-labelledby="hub-dashboard-title">
+        <div className="hub-list-caption">
           <h1 id="hub-dashboard-title">Tus herramientas</h1>
-          <p>Encuentra lo que necesitas o sigue donde lo dejaste.</p>
+          {recent && <Link className="hub-recent" href={recent.href} onClick={() => launch(recent.id)} aria-label={`Volver a ${recent.name}`}>
+            <Clock3 size={15} aria-hidden="true" />
+            <span><small>Último acceso</small><strong>{recent.shortName ?? recent.name}</strong></span>
+          </Link>}
         </div>
-        <div className="hub-recent-slot">
-          {recent ? (
-            <Link className="hub-recent" href={recent.href} onClick={() => launch(recent.id)} aria-label={`Volver a ${recent.name}`}>
-              <Clock3 size={17} aria-hidden="true" />
-              <span><small>Último acceso</small><strong>{recent.shortName ?? recent.name}</strong></span>
-              <ArrowRight size={17} aria-hidden="true" />
-            </Link>
-          ) : <div className="hub-recent"><LayoutGrid size={17} aria-hidden="true" /><span><small>Tu biblioteca</small><strong>{tools.length} {tools.length === 1 ? "herramienta" : "herramientas"}</strong></span></div>}
-        </div>
-      </section>
-
-      <section className="hub-catalog" aria-label="Catálogo de herramientas">
         <div className="hub-surface hub-toolbar">
           <div className="hub-search">
             <Search size={19} aria-hidden="true" />
@@ -122,6 +111,27 @@ export default function DashboardStore({ tools }: { tools: HubTool[] }) {
             <input id="hub-search" type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar herramienta…" />
             {search && <button className="hub-icon" type="button" aria-label="Limpiar búsqueda" onClick={() => setSearch("")}><X size={17} aria-hidden="true" /></button>}
           </div>
+          <details className="hub-options" onToggle={e => { if (!e.currentTarget.open) setConfirmReset(false); }}>
+            <summary className="hub-icon" aria-label="Opciones de visualización" title="Opciones de visualización"><SlidersHorizontal size={19} aria-hidden="true" /></summary>
+            <div className="hub-surface hub-options-panel">
+              <label htmlFor="hub-sort">Orden</label>
+              <select id="hub-sort" className="hub-input" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
+                <option value="name">Nombre (A–Z)</option><option value="plays">Más usadas</option><option value="category">Categoría</option>
+              </select>
+              <div className="hub-segments" role="group" aria-label="Vista">
+                <button type="button" aria-pressed={preferences.view === "grid"} onClick={() => update(p => ({ ...p, view: "grid" }))}><Grid2X2 size={16} aria-hidden="true" /> Tarjetas</button>
+                <button type="button" aria-pressed={preferences.view === "list"} onClick={() => update(p => ({ ...p, view: "list" }))}><List size={16} aria-hidden="true" /> Lista</button>
+              </div>
+              {confirmReset ? <div className="hub-reset">
+                <p>¿Borrar favoritos e historial de este dispositivo?</p>
+                <button type="button" onClick={() => setConfirmReset(false)}>Cancelar</button>
+                <button type="button" onClick={() => {
+                  update(p => ({ ...initialPreferences, view: p.view }));
+                  setConfirmReset(false);
+                }}>Borrar</button>
+              </div> : <button type="button" className="hub-text-button" onClick={() => setConfirmReset(true)}>Restablecer actividad local</button>}
+            </div>
+          </details>
           <div className="hub-toolbar-controls">
             <div className="hub-segments" role="group" aria-label="Filtrar herramientas">
               <button type="button" aria-pressed={!onlyFavorites} onClick={() => { setOnlyFavorites(false); setCategory(""); }}>Todas</button>
@@ -131,39 +141,15 @@ export default function DashboardStore({ tools }: { tools: HubTool[] }) {
               <option value="">Categoría</option>
               {categories.map(item => <option key={item}>{item}</option>)}
             </select>}
-            <details className="hub-options" onToggle={e => { if (!e.currentTarget.open) setConfirmReset(false); }}>
-              <summary className="hub-icon" aria-label="Opciones de visualización" title="Opciones de visualización"><SlidersHorizontal size={19} aria-hidden="true" /></summary>
-              <div className="hub-surface hub-options-panel">
-                <label htmlFor="hub-sort">Orden</label>
-                <select id="hub-sort" className="hub-input" value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-                  <option value="name">Nombre (A–Z)</option><option value="plays">Más usadas</option><option value="category">Categoría</option>
-                </select>
-                <div className="hub-segments" role="group" aria-label="Vista">
-                  <button type="button" aria-pressed={preferences.view === "grid"} onClick={() => update(p => ({ ...p, view: "grid" }))}><Grid2X2 size={16} aria-hidden="true" /> Tarjetas</button>
-                  <button type="button" aria-pressed={preferences.view === "list"} onClick={() => update(p => ({ ...p, view: "list" }))}><List size={16} aria-hidden="true" /> Lista</button>
-                </div>
-                {confirmReset ? <div className="hub-reset">
-                  <p>¿Borrar favoritos e historial de este dispositivo?</p>
-                  <button type="button" onClick={() => setConfirmReset(false)}>Cancelar</button>
-                  <button type="button" onClick={() => {
-                    update(p => ({ ...initialPreferences, view: p.view }));
-                    setConfirmReset(false);
-                  }}>Borrar</button>
-                </div> : <button type="button" className="hub-text-button" onClick={() => setConfirmReset(true)}>Restablecer actividad local</button>}
-              </div>
-            </details>
           </div>
         </div>
 
-        <div className="hub-list-caption">
-          <h2>{onlyFavorites ? "Favoritas" : "Biblioteca"}</h2>
-          <span role="status">{filtered.length} {filtered.length === 1 ? "herramienta" : "herramientas"}</span>
-        </div>
+        <span className="sr-only" role="status">{filtered.length} {filtered.length === 1 ? "herramienta" : "herramientas"}</span>
         {filtered.length ? <ul className="hub-tool-grid" data-view={preferences.view}>
           {filtered.map(tool => <ToolCard key={tool.id} tool={tool} favorite={favoriteIds.has(tool.id)} onFavorite={() => favorite(tool.id)} onLaunch={() => launch(tool.id)} />)}
         </ul> : <div className="hub-surface hub-empty">
           {onlyFavorites ? <Heart size={24} aria-hidden="true" /> : <Search size={24} aria-hidden="true" />}
-          <h3>{query || category ? "No hay coincidencias" : onlyFavorites ? "No hay favoritas todavía" : "No tienes herramientas disponibles"}</h3>
+          <h2>{query || category ? "No hay coincidencias" : onlyFavorites ? "No hay favoritas todavía" : "No tienes herramientas disponibles"}</h2>
           <p>{query || category ? "Prueba otro nombre o categoría." : onlyFavorites ? "Marca una herramienta con el corazón para encontrarla aquí." : "Las herramientas aparecerán aquí cuando tengas acceso."}</p>
           {hasFilters && <button type="button" className="hub-text-button" onClick={clearFilters}>Ver todas</button>}
         </div>}
