@@ -276,6 +276,7 @@ function EditCoordination({ editor, data, close, save, saving, error }: Props<Co
   const [exportError, setExportError] = useState("");
   const [deleteConfirm, setDeleteConfirm] = useState(false);
   const [changed, setChanged] = useState(false);
+  const direct = !!(editor.eventId || editor.newEvent);
   const items = sortedEvents(events);
   const pages = pagination(items.length, page, 4);
   function exportPlan(item: FamilyEvent) {
@@ -298,7 +299,16 @@ function EditCoordination({ editor, data, close, save, saving, error }: Props<Co
   return <Modal title={draft ? events.some((event) => event.id === draft.id) ? "Editar plan" : "Nuevo plan" : "Coordinar el día"} caption={fullDate(editor.day)} close={close} saving={saving}>
     <form onSubmit={async (event) => {
       event.preventDefault();
-      if (draft) { changeEvent(); return; }
+      if (draft) {
+        if (!direct) { changeEvent(); return; }
+        if (!draft.title.trim()) return;
+        const item = { ...draft, title: draft.title.trim() };
+        const updated = events.some((event) => event.id === item.id)
+          ? events.map((event) => event.id === item.id ? item : event)
+          : [...events, item];
+        if (await save(withCoordination(data, editor.day, { pickup, events: updated }))) close();
+        return;
+      }
       if (await save(withCoordination(data, editor.day, { pickup, events }))) close();
     }}>
       <div className="fc-dialog-body">
@@ -347,8 +357,8 @@ function EditCoordination({ editor, data, close, save, saving, error }: Props<Co
         {error && <p className="fc-error" role="alert">{error}</p>}
       </div>
       {draft ? <footer className="fc-dialog-foot">
-        <button type="button" className="fc-soft" onClick={() => { setDraft(null); setDeleteConfirm(false); }}>Volver al día</button>
-        <button type="submit" className="fc-primary" disabled={!draft.title.trim()}>Aplicar plan</button>
+        <button type="button" className="fc-soft" onClick={() => { if (direct) close(); else { setDraft(null); setDeleteConfirm(false); } }} disabled={saving}>Volver al día</button>
+        <button type="submit" className="fc-primary" disabled={!draft.title.trim() || saving}>{saving ? "Guardando…" : direct ? "Guardar plan" : "Aplicar plan"}</button>
       </footer>
         : <SaveFooter saving={saving} disabled={!changed} />}
     </form>

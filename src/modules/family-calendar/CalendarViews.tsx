@@ -115,7 +115,7 @@ export function AgendaDay({ data, day, open, leaveDays, perPage, page, setPage }
     <div className="fc-agenda-plans">{members.map((person) => <PlanButton key={person} data={data} person={person} day={day} showPerson open={open} />)}</div>
     <div className="fc-agenda-actions">
       <button type="button" className="fc-soft" data-pending={coordination.pickup === "pending" || undefined} onClick={() => open({ kind: "coordinate", day })}>
-        <UsersRound size={15} />{coordination.pickup ? coordination.pickup === "pending" ? "Por asignar" : names[coordination.pickup] : "Recogida"}
+        <UsersRound size={15} />{coordination.pickup ? coordination.pickup === "pending" ? "Recogida pendiente" : `Recogida · ${names[coordination.pickup]}` : "Recogida"}
       </button>
       <button type="button" className="fc-soft" onClick={() => open({ kind: "coordinate", day, newEvent: true })} disabled={events.length >= 12}>
         <Plus size={16} /> Añadir plan

@@ -158,14 +158,14 @@ try {
   await page.getByRole("button", { name: "Semana", exact: true }).click();
   await expect(page.getByRole("button", { name: "1 recogida sin cubrir" })).toBeVisible();
   await page.getByRole("button", { name: "1 recogida sin cubrir" }).click();
-  await page.getByRole("button", { name: "Por asignar", exact: true }).click();
+  await page.getByRole("button", { name: "Recogida pendiente", exact: true }).click();
   const download = page.waitForEvent("download");
   await dialog.getByRole("button", { name: "Exportar Plan familiar de prueba" }).click();
   assert.match((await download).suggestedFilename(), /\.ics$/);
   await dialog.getByLabel("Recogida", { exact: true }).selectOption("cristina");
   await dialog.getByRole("button", { name: "Guardar cambios" }).click();
   await expect(page.getByRole("button", { name: "1 recogida sin cubrir" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Cristina", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Recogida · Cristina", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Semana", exact: true }).click();
 
   await page.getByRole("button", { name: /^Daniel, .*Oficina$/ }).first().click();
@@ -221,7 +221,11 @@ try {
   await page.getByRole("button", { name: "Añadir plan", exact: true }).click();
   await expect(dialog.getByLabel("Nombre del plan")).toBeVisible();
   assert.ok(await dialogFits(dialog), "New plan dialog fits at 320×568");
-  await dialog.getByRole("button", { name: "Cerrar" }).click();
+  await dialog.getByLabel("Nombre del plan").fill("Plan directo");
+  await dialog.getByLabel("Hora (opcional)").fill("06:30");
+  await dialog.getByRole("button", { name: "Guardar plan", exact: true }).click();
+  await expect(dialog).not.toBeVisible();
+  await expect(page.getByRole("button", { name: "06:30: Plan directo" })).toBeVisible();
   if (process.env.FAMILY_SHOTS) await page.screenshot({ path: process.env.FAMILY_SHOTS + "-agenda.png" });
   assert.ok(await sizeOK(page), "Custom labels and coordination fit a 320 px viewport");
   assert.deepEqual(errorList, []);
