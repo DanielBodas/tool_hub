@@ -18,10 +18,12 @@ export function ToolSecurityGate({
   toolId,
   toolName,
   userBlocked = false,
+  pinMaxLength = 6,
 }: {
   toolId: string;
   toolName: string;
   userBlocked?: boolean;
+  pinMaxLength?: number;
 }) {
   const { data: session } = useSession();
   const { unlock } = useSecurity();
@@ -163,7 +165,7 @@ export function ToolSecurityGate({
           <form onSubmit={handlePinSubmit} className="space-y-6">
             <div>
               <input
-                type="text"
+                type={pinMaxLength === 6 ? "text" : "password"}
                 required
                 value={pin}
                 onChange={(e) => setPin(e.target.value)}
@@ -173,7 +175,7 @@ export function ToolSecurityGate({
                     : "border-border text-foreground"
                 }`}
                 placeholder="****"
-                maxLength={6}
+                maxLength={pinMaxLength}
                 autoFocus
                 disabled={loading}
                 autoComplete="off"
