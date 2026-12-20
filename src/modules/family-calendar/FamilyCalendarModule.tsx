@@ -1,0 +1,173 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { CalendarRange, ChevronLeft, ChevronRight, RefreshCw, SlidersHorizontal, UsersRound } from "lucide-react";
+import { ToolOpening } from "@/components/ToolOpening";
+import { CalendarEditors, type Editor } from "./CalendarEditors";
+import { addDays, formatDate, members, monthStart, moveMonth, names, planFor, today, weekday, weekStart, type FamilyCalendar } from "./model";
+import { StatusIcon, statusLabel } from "./visuals";
+import "./calendar.css";
+
+const endpoint = "/api/family-calendar";
+type View = "week" | "month";
+const shortDate = (key: string) => formatDate(key, { day: "numeric", month: "short" });
+
+function WeekRows({ data, start, current, open }: { data: FamilyCalendar; start: string; current: string; open: (editor: Editor) => void }) {
+  return <div className="fc-week">
+    <div className="fc-week-head" aria-hidden="true"><span>Día</span>{members.map((p) => <span key={p} data-person={p}><i className="fc-dot" />{names[p]}</span>)}</div>
+    {Array.from({ length: 7 }, (_, i) => addDays(start, i)).map((day) => {
+      const both = members.every((p) => planFor(data, p, day).status === "office");
+      return <div className="fc-day" key={day} data-weekend={weekday(day) > 4 || undefined} data-today={day === current || undefined}>
+        <div className="fc-date" aria-current={day === current ? "date" : undefined}>
+          <span>{formatDate(day, { weekday: "short" }).replace(".", "")}</span>
+          <strong>{Number(day.slice(8))}</strong>
+          {day === current && <small>Hoy</small>}
+        </div>
+        {members.map((p) => {
+          const { status, note } = planFor(data, p, day);
+          const label = status ? statusLabel[status] : "Sin plan";
+          return <button type="button" className="fc-plan" key={p} data-person={p} data-status={status || undefined}
+            aria-label={`${names[p]}, ${shortDate(day)}: ${label}${note ? ". " + note : ""}`}
+            onClick={() => open({ kind: "day", person: p, day })}>
+            <span className="fc-plan-status"><StatusIcon status={status} /><span>{label}</span></span>
+            {note && <span className="fc-note" title={note}>{note}</span>}
+          </button>;
+        })}
+        {both && <span className="fc-sr">Ambos en oficina</span>}
+      </div>;
+    })}
+  </div>;
+}
+
+function MonthGrid({ data, month, current, open }: { data: FamilyCalendar; month: string; current: string; open: (day: string) => void }) {
+  const offset = weekday(month);
+  const days = Number(addDays(moveMonth(month, 1), -1).slice(8));
+  return <>
+    <div className="fc-month">
+      {["L", "M", "X", "J", "V", "S", "D"].map((label) => <span key={label} className="fc-day-letter" aria-hidden="true">{label}</span>)}
+      {Array.from({ length: offset }, (_, i) => <span key={`pad${i}`} />)}
+      {Array.from({ length: days }, (_, i) => addDays(month, i)).map((day) => {
+        const plans = members.map((p) => planFor(data, p, day));
+        return <button key={day} className="fc-month-day" type="button" aria-current={day === current ? "date" : undefined}
+          aria-label={`${shortDate(day)} · ${plans.map((plan, i) => names[members[i]] + ": " + (plan.status ? statusLabel[plan.status] : "Sin plan")).join(", ")}`}
+          onClick={() => open(day)}>
+          <span>{Number(day.slice(8))}</span>
+          <span className="fc-month-pair" aria-hidden="true">{members.map((p, i) => {
+            const status = plans[i].status;
+            return <i key={p} data-person={p} data-status={status ?? undefined}>
+              {status && <StatusIcon status={status} />}
+            </i>;
+          })}</span>
+        </button>;
+      })}
+    </div>
+    <div className="fc-legend"><span data-person="daniel"><i className="fc-dot" />Daniel</span><span data-person="cristina"><i className="fc-dot" />Cristina</span><span className="fc-legend-note">Toca un día para abrir su semana</span></div>
+  </>;
+}
+
+export function FamilyCalendarModule() {
+  const [current, setCurrent] = useState(today);
+  const [anchor, setAnchor] = useState(today);
+  const [view, setView] = useState<View>("week");
+  const [data, setData] = useState<FamilyCalendar | null>(null);
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [saveError, setSaveError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  const generation = useRef(0);
+  const reload = useCallback(async (signal?: AbortSignal) => {
+    const request = ++generation.current;
+    try {
+      const response = await fetch(endpoint, { cache: "no-store", signal });
+      if (!response.ok) throw new Error();
+      const next = await response.json() as FamilyCalendar;
+      if (!signal?.aborted && request === generation.current) { setData(next); setLoadError(""); }
+    } catch {
+      if (!signal?.aborted && request === generation.current) setLoadError("No se pudo actualizar el calendario.");
+    }
+  }, []);
+  useEffect(() => {
+    const controller = new AbortController();
+    void Promise.resolve().then(() => { if (!controller.signal.aborted) void reload(controller.signal); });
+    return () => controller.abort();
+  }, [reload]);
+  useEffect(() => {
+    if (editor) return;
+    let controller: AbortController | undefined;
+    function resume() {
+      if (document.visibilityState !== "visible") return;
+      setCurrent(today());
+      controller?.abort();
+      controller = new AbortController();
+      void reload(controller.signal);
+    }
+    document.addEventListener("visibilitychange", resume);
+    return () => { controller?.abort(); document.removeEventListener("visibilitychange", resume); };
+  }, [editor, reload]);
+
+  async function save(next: FamilyCalendar) {
+    generation.current++;
+    setSaving(true);
+    setSaveError("");
+    try {
+      const response = await fetch(endpoint, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(next) });
+      const result = await response.json();
+      if (!response.ok) { setSaveError(result.error || "No se pudo guardar."); return false; }
+      setData(result);
+      setLoadError("");
+      return true;
+    } catch {
+      setSaveError("No se pudo guardar. Comprueba la conexión e inténtalo otra vez.");
+      return false;
+    } finally { setSaving(false); }
+  }
+  function open(next: Editor) {
+    setSaveError("");
+    setEditor(next);
+  }
+  async function refresh() {
+    setRefreshing(true);
+    try { await reload(); } finally { setRefreshing(false); }
+  }
+  if (!data) return loadError ? <div className="fc-shell"><p className="fc-error" role="alert">{loadError}</p><button className="fc-soft" onClick={refresh} disabled={refreshing}>{refreshing ? "Actualizando…" : "Reintentar"}</button></div> : <ToolOpening />;
+  const start = weekStart(anchor);
+  const month = monthStart(anchor);
+  const both = Array.from({ length: 7 }, (_, i) => addDays(start, i)).filter((day) => members.every((p) => planFor(data, p, day).status === "office"));
+  const blank = members.every((p) => !data.schedules[p].length && !Object.keys(data.overrides[p]).length);
+  function navigate(step: number) {
+    // Stay on a supported range and avoid an invalid calendar at either bound.
+    const next = view === "week" ? addDays(anchor, step * 7) : moveMonth(anchor, step);
+    if (next >= "1901-01-01" && next <= "2198-12-31") setAnchor(next);
+  }
+  return <div className="fc-shell">
+    <div className="fc-toolbar">
+      <div className="fc-segment" role="group" aria-label="Vista del calendario">
+        <button type="button" aria-pressed={view === "week"} onClick={() => setView("week")}>Semana</button>
+        <button type="button" aria-pressed={view === "month"} onClick={() => setView("month")}>Mes</button>
+      </div>
+      <button type="button" className="fc-soft fc-settings" onClick={() => open({ kind: "schedule", person: "daniel", day: current })}><SlidersHorizontal size={17} /> Horario habitual</button>
+    </div>
+    <section className="fc-panel" aria-label="Calendario familiar">
+      <div className="fc-navigation">
+        <button type="button" className="fc-icon" aria-label={view === "week" ? "Semana anterior" : "Mes anterior"} onClick={() => navigate(-1)}><ChevronLeft size={20} /></button>
+        <div className="fc-period">
+          <h1>{view === "week" ? `${shortDate(start)} – ${shortDate(addDays(start, 6))}` : formatDate(month, { month: "long", year: "numeric" })}</h1>
+          {view === "week" && <small>{start.slice(0, 4)}{start.slice(0, 4) !== addDays(start, 6).slice(0, 4) ? ` / ${addDays(start, 6).slice(0, 4)}` : ""}</small>}
+        </div>
+        <button type="button" className="fc-icon" aria-label={view === "week" ? "Semana siguiente" : "Mes siguiente"} onClick={() => navigate(1)}><ChevronRight size={20} /></button>
+        <button type="button" className="fc-soft fc-today" onClick={() => { const key = today(); setCurrent(key); setAnchor(key); }}>Hoy</button>
+      </div>
+      {view === "week" && both.length > 0 && <div className="fc-overlap"><UsersRound size={17} aria-hidden="true" /><span><b>Ambos en oficina</b> · {both.map((day) => formatDate(day, { weekday: "short" }).replace(".", "")).join(", ")}</span></div>}
+      {blank && <div className="fc-empty"><CalendarRange size={19} aria-hidden="true" /><p>Configura vuestra semana habitual una vez. Para un cambio puntual, toca un día.</p></div>}
+      {view === "week" ? <WeekRows data={data} start={start} current={current} open={open} /> :
+        <MonthGrid data={data} month={month} current={current} open={(day) => { setAnchor(day); setView("week"); }} />}
+    </section>
+    <div className="fc-bottom">
+      {loadError && <p className="fc-error" role="alert">{loadError}</p>}
+      <button type="button" className="fc-soft" onClick={refresh} disabled={refreshing}><RefreshCw size={15} />{refreshing ? "Actualizando…" : "Actualizar"}</button>
+    </div>
+    {editor && <CalendarEditors editor={editor} data={data} close={() => setEditor(null)} save={save} saving={saving} error={saveError} />}
+  </div>;
+}
