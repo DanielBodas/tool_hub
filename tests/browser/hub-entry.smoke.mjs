@@ -43,7 +43,14 @@ try {
       await search.fill("bebe");
       await expect(openBaby).toBeVisible();
       await page.getByRole("button", { name: "Limpiar búsqueda" }).click();
-      await page.getByRole("combobox", { name: "Categoría", exact: true }).selectOption("Familia");
+      const category = page.getByRole("combobox", { name: "Categoría", exact: true });
+      const selectStyle = await category.evaluate(el => ({
+        appearance: getComputedStyle(el).appearance,
+        background: getComputedStyle(el).backgroundColor,
+      }));
+      assert.equal(selectStyle.appearance, "none", "use the hub's contrasting select surface in WebKit");
+      assert.equal(selectStyle.background, colorScheme === "dark" ? "rgb(17, 24, 39)" : "rgb(255, 255, 255)");
+      await category.selectOption("Familia");
       await expect(page.getByRole("link", { name: /^Abrir / })).toHaveCount(1);
       await page.getByRole("button", { name: "Todas", exact: true }).click();
       if (process.env.HUB_SCREENSHOTS) await page.screenshot({path: `${process.env.HUB_SCREENSHOTS}-${width}-dashboard.png`});
