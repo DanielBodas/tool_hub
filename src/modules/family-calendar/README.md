@@ -8,7 +8,7 @@ Pruebas: `node --test src/modules/family-calendar/model.test.ts`. El flujo `test
 
 En **Configuración → Tipos de día** se pueden crear tipos compartidos para ambos. Las fechas y horarios guardan el identificador, no el nombre: renombrar conserva las asignaciones y archivar lo oculta al elegir sin perder los días ya anotados.
 
-En la semana, toca el número del día para editar su coordinación. Una recogida solo aparece como pendiente si se marca expresamente; planes y notas conviven con el horario de trabajo. Los horarios A/B empiezan por A en la semana de vigencia. Vacaciones y permisos pueden quedar por confirmar. Exportar un plan genera una copia .ics; no enlaza ni invita a otros calendarios.
+En la semana, toca la fecha en Agenda. La jornada de cada persona se muestra aparte de sus citas y actividades, que admiten varias horas y responsables independientes. Una recogida es un tipo de plan; solo cuenta como pendiente si se deja sin asignar. Las recogidas anteriores aparecen en la agenda y se conservan hasta que se editen o se borren. Los horarios A/B empiezan por A en la semana de vigencia. Vacaciones y permisos pueden quedar por confirmar. Exportar un plan genera una copia .ics; no enlaza ni invita a otros calendarios.
 
 El panel de avisos puede consultar únicamente los días de permiso del usuario que también tiene acceso al planificador, sin guardar una copia. En Preview solo consulta la base aislada de la rama. El aviso descargable del domingo está disponible si hay recogidas sin cubrir la semana siguiente; es una copia y no se cancela automáticamente.
 

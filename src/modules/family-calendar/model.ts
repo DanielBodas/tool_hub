@@ -26,9 +26,10 @@ export function availableStatuses(types: DayType[], selected: Status | null = nu
 export const weekdays = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
 export type Schedule = { from: string; days: (Status | null)[]; daysB?: (Status | null)[] };
 export type Plan = { status: Status; note: string; tentative?: boolean };
-export type Audience = Member | "both";
+export type Audience = Member | "both" | "pending";
 export type Pickup = Member | "pending";
-export type FamilyEvent = { id: string; title: string; time: string; audience: Audience };
+export type FamilyEvent = { id: string; title: string; time: string; audience: Audience; kind?: "pickup" };
+export const maxDailyEvents = 12;
 export type DayCoordination = { pickup?: Pickup; events: FamilyEvent[] };
 export function sortedEvents<T extends Pick<FamilyEvent, "time">>(events: readonly T[]): T[] {
   return [...events].sort((a, b) => a.time === b.time ? 0 : !a.time ? 1 : !b.time ? -1 : a.time.localeCompare(b.time));
@@ -83,10 +84,14 @@ export function withCoordination(data: FamilyCalendar, key: string, day: DayCoor
   else delete coordination[key];
   return { ...data, coordination };
 }
+export function pendingPickupCount(day: DayCoordination) {
+  return Number(day.pickup === "pending") +
+    day.events.filter((event) => event.kind === "pickup" && event.audience === "pending").length;
+}
 export function weekSummary(data: FamilyCalendar, start: string, from = start) {
   const days = Array.from({ length: 7 }, (_, i) => addDays(start, i));
   return {
-    pickups: days.filter((day) => day >= from && coordinationFor(data, day).pickup === "pending"),
+    pickups: days.flatMap((day) => day >= from ? Array<string>(pendingPickupCount(coordinationFor(data, day))).fill(day) : []),
     office: days.filter((day) => members.every((person) => {
       const plan = planFor(data, person, day);
       return plan.status === "office" && !plan.tentative;
@@ -149,12 +154,13 @@ export function validCalendar(v: unknown): v is CompatibleCalendar {
     for (const [day, coordination] of Object.entries(v.coordination)) {
       if (!isDate(day) || !record(coordination) ||
         (coordination.pickup !== undefined && !["daniel", "cristina", "pending"].some((p) => p === coordination.pickup)) ||
-        !Array.isArray(coordination.events) || coordination.events.length > 12) return false;
+        !Array.isArray(coordination.events) || coordination.events.length > maxDailyEvents) return false;
       for (const event of coordination.events) {
         if (!record(event) || typeof event.id !== "string" || !eventId.test(event.id) || eventIds.has(event.id) ||
             typeof event.title !== "string" || !event.title.trim() || event.title.length > 72 ||
             (event.time !== "" && (typeof event.time !== "string" || !timeValue.test(event.time))) ||
-            !["daniel", "cristina", "both"].some((p) => p === event.audience)) return false;
+            (event.kind !== undefined && event.kind !== "pickup") ||
+            !["daniel", "cristina", "both", "pending"].some((p) => p === event.audience)) return false;
         eventIds.add(event.id);
       }
     }

@@ -89,3 +89,23 @@ test("agenda orders timed entries and keeps untimed entries after them without m
   assert.deepEqual(sortedEvents(events).map((e) => e.id), ["a", "b", "b2", "c"]);
   assert.deepEqual(events.map((e) => e.id), ["c", "b", "a", "b2"]);
 });
+
+test("each pickup has its own assignment and can trigger a review", async () => {
+  const { withCoordination, weekSummary, nextSundayReview, pendingPickupCount, validCalendar } = await import("./model.ts");
+  const date = "2026-12-28";
+  const events = [
+    { id: "00000000-0000-4000-8000-000000000001", title: "Médico", time: "09:00", audience: "pending" },
+    { id: "00000000-0000-4000-8000-000000000002", title: "Natación", time: "18:00", audience: "cristina" },
+    { id: "00000000-0000-4000-8000-000000000003", title: "Recogida A", time: "16:00", audience: "pending", kind: "pickup" },
+    { id: "00000000-0000-4000-8000-000000000004", title: "Recogida B", time: "19:00", audience: "pending", kind: "pickup" },
+  ] as const;
+  const calendar = withCoordination(empty, date, { events: [...events] });
+  assert.equal(validCalendar(calendar), true);
+  assert.equal(pendingPickupCount(calendar.coordination[date]), 2);
+  assert.deepEqual(weekSummary(calendar, date).pickups, [date, date]);
+  assert.equal(nextSundayReview(calendar, "2026-12-27"), "2026-12-27");
+  const assigned = withCoordination(calendar, date, { events: events.map((event) =>
+    "kind" in event ? { ...event, audience: "cristina" } : event) });
+  assert.equal(pendingPickupCount(assigned.coordination[date]), 0);
+  assert.equal(nextSundayReview(assigned, "2026-12-27"), null);
+});

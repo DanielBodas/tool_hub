@@ -24,3 +24,10 @@
 .fc-compact-dialog .fc-editor-pages button { border: 1px solid var(--border); }
 .fc-compact-dialog .fc-type-edit > span:last-child:not(:only-child) { min-width: 0; }
 .fc-compact-dialog .fc-editor-list-line { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+.fc-compact-dialog .fc-plan-choices { min-width: 0; border: 0; padding: 0; margin: 0; }
+.fc-plan-choices legend { margin-bottom: 4px; color: var(--foreground); font-size: .82rem; font-weight: 680; }
+.fc-compact-dialog .fc-plan-choices .fc-segment { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0,1fr); }
+.fc-compact-dialog .fc-plan-choices button { min-height: 44px; padding-inline: 3px; white-space: normal; font-size: .74rem; }
+.fc-compact-dialog .fc-event-details { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+.fc-compact-dialog .fc-event-tools { display: flex; flex-wrap: wrap; gap: 5px; }

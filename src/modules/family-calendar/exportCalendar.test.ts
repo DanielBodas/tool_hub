@@ -12,7 +12,7 @@ test("all-day export is calendar-local, uses a stable UID and does not send an i
   assert.match(ics, /UID:plan-123@family-calendar.toolhub\r\n/);
   assert.match(exportPlan({ title: "Otra comida" }), /UID:plan-123@family-calendar.toolhub\r\n/);
   assert.match(ics, /DTSTAMP:20261220T140000Z\r\n/);
-  assert.match(ics, /DESCRIPTION:Para: Daniel y Cristina\r\n/);
+  assert.match(ics, /DESCRIPTION:Se encarga: Daniel y Cristina\r\n/);
   assert.doesNotMatch(ics, /ATTENDEE|METHOD:REQUEST/);
   assert.ok(ics.endsWith("END:VCALENDAR\r\n"));
 });

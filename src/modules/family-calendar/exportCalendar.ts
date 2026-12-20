@@ -3,7 +3,7 @@ export type ExportFamilyPlan = {
   title: string;
   date: string;
   time: string;
-  audience: "daniel" | "cristina" | "both";
+  audience: "daniel" | "cristina" | "both" | "pending";
 };
 
 const madrid = new Intl.DateTimeFormat("en-GB", {
@@ -16,7 +16,7 @@ const madrid = new Intl.DateTimeFormat("en-GB", {
   second: "2-digit",
   hourCycle: "h23",
 });
-const audienceLabels = { daniel: "Daniel", cristina: "Cristina", both: "Daniel y Cristina" };
+const audienceLabels = { daniel: "Daniel", cristina: "Cristina", both: "Daniel y Cristina", pending: "Sin asignar" };
 const hour = 60 * 60 * 1000;
 
 function civilDate(value: string) {
@@ -82,7 +82,7 @@ function eventFile(plan: ExportFamilyPlan, now: Date, reminder: boolean) {
     "DTSTAMP:" + utcStamp(now),
     start,
     "SUMMARY:" + escapeText(plan.title),
-    ...(!reminder ? ["DESCRIPTION:" + escapeText("Para: " + audienceLabels[plan.audience])] : [
+    ...(!reminder ? ["DESCRIPTION:" + escapeText("Se encarga: " + audienceLabels[plan.audience])] : [
       "BEGIN:VALARM",
       "ACTION:DISPLAY",
       "TRIGGER:-PT15M",

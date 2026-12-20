@@ -2,13 +2,13 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Archive, ArrowLeft, CalendarRange, ChevronLeft, ChevronRight, Download, Plus, RotateCcw, StickyNote, X } from "lucide-react";
-import { activeSchedule, availableStatuses, builtInLabels, coordinationFor, customIcons, formatDate, labelKey, maxDayTypes, maxTypeLabel, members, names, planFor, range, sortedEvents, typeLabel, weekdays, withCoordination, withPlan, withSchedule, type CustomIcon, type CustomStatus, type DayType, type FamilyCalendar, type FamilyEvent, type Pickup, type Member, type Status } from "./model";
+import { activeSchedule, availableStatuses, builtInLabels, coordinationFor, customIcons, formatDate, labelKey, maxDailyEvents, maxDayTypes, maxTypeLabel, members, names, planFor, range, typeLabel, weekdays, withCoordination, withPlan, withSchedule, type CustomIcon, type CustomStatus, type DayType, type FamilyCalendar, type FamilyEvent, type Member, type Status } from "./model";
 import { DayTypeIcon, StatusIcon, iconLabels } from "./visuals";
 import { downloadFamilyPlan } from "./exportCalendar";
 import "./calendar-compact-editors.css";
 
 export type DatedEditor = { kind: "day" | "schedule"; person: Member; day: string };
-export type CoordinationEditor = { kind: "coordinate"; day: string; eventId?: string; newEvent?: boolean };
+export type CoordinationEditor = { kind: "coordinate"; day: string; eventId?: string; legacyPickup?: boolean };
 export type Editor = DatedEditor | CoordinationEditor | { kind: "types" };
 type Props<E = Editor> = { editor: E; data: FamilyCalendar; close: () => void; save: (data: FamilyCalendar) => Promise<boolean>; saving: boolean; error: string };
 const fullDate = (key: string) => formatDate(key, { weekday: "long", day: "numeric", month: "long" });
@@ -263,104 +263,74 @@ function TypesEditor({ data, close, save, saving, error }: Omit<Props, "editor">
   </Modal>;
 }
 
-const newFamilyEvent = (): FamilyEvent => ({ id: crypto.randomUUID(), title: "", time: "", audience: "both" });
-
-function EditCoordination({ editor, data, close, save, saving, error }: Props<CoordinationEditor>) {
+function EditEvent({ editor, data, close, save, saving, error }: Props<CoordinationEditor>) {
   const saved = coordinationFor(data, editor.day);
-  const [pickup, setPickup] = useState<Pickup | undefined>(saved.pickup);
-  const [events, setEvents] = useState(saved.events);
-  const [draft, setDraft] = useState<FamilyEvent | null>(() =>
-    (editor.eventId ? saved.events.find((plan) => plan.id === editor.eventId) : undefined)
-      ?? (editor.newEvent && saved.events.length < 12 ? newFamilyEvent() : null));
-  const [page, setPage] = useState(0);
+  const existing = saved.events.find((event) => event.id === editor.eventId);
+  const legacy = editor.legacyPickup ? saved.pickup : undefined;
+  const [draft, setDraft] = useState<FamilyEvent>(() => existing ??
+    { id: crypto.randomUUID(), title: legacy ? "Recogida" : "", time: "", audience: legacy ?? "pending", kind: legacy ? "pickup" : undefined });
   const [exportError, setExportError] = useState("");
   const [deleteConfirm, setDeleteConfirm] = useState(false);
-  const [changed, setChanged] = useState(false);
-  const direct = !!(editor.eventId || editor.newEvent);
-  const items = sortedEvents(events);
-  const pages = pagination(items.length, page, 4);
-  function exportPlan(item: FamilyEvent) {
-    setExportError("");
-    try { downloadFamilyPlan({ ...item, date: editor.day }); }
-    catch (e) { setExportError(e instanceof Error ? e.message : "No se pudo exportar."); }
-  }
-  function isSaved(item: FamilyEvent) {
-    return saved.events.some((event) => event.id === item.id && event.title === item.title && event.time === item.time && event.audience === item.audience);
-  }
-  function changeEvent() {
-    if (!draft?.title.trim()) return;
-    const event = { ...draft, title: draft.title.trim() };
-    const updated = events.some((e) => e.id === event.id) ? events.map((e) => e.id === event.id ? event : e) : [...events, event];
-    setEvents(updated);
-    setPage(Math.max(0, Math.floor(sortedEvents(updated).findIndex(({ id }) => id === event.id) / 4)));
-    setDraft(null);
-    setChanged(true);
-  }
-  return <Modal title={draft ? events.some((event) => event.id === draft.id) ? "Editar plan" : "Nuevo plan" : "Coordinar el día"} caption={fullDate(editor.day)} close={close} saving={saving}>
+  const isEditing = !!(existing || legacy);
+  const roomForEvent = !!existing || saved.events.length < maxDailyEvents;
+  const title = draft.title.trim() || (draft.kind === "pickup" ? "Recogida" : "");
+  const store = async (events: FamilyEvent[]) => {
+    if (await save(withCoordination(data, editor.day, { pickup: legacy ? undefined : saved.pickup, events }))) close();
+  };
+  return <Modal title={isEditing ? "Editar plan" : "Nuevo plan"} caption={fullDate(editor.day)} close={close} saving={saving}>
     <form onSubmit={async (event) => {
       event.preventDefault();
-      if (draft) {
-        if (!direct) { changeEvent(); return; }
-        if (!draft.title.trim()) return;
-        const item = { ...draft, title: draft.title.trim() };
-        const updated = events.some((event) => event.id === item.id)
-          ? events.map((event) => event.id === item.id ? item : event)
-          : [...events, item];
-        if (await save(withCoordination(data, editor.day, { pickup, events: updated }))) close();
-        return;
-      }
-      if (await save(withCoordination(data, editor.day, { pickup, events }))) close();
+      if (!title || !roomForEvent || saving) return;
+      const item = { ...draft, title };
+      await store(existing ? saved.events.map((event) => event.id === item.id ? item : event) : [...saved.events, item]);
     }}>
       <div className="fc-dialog-body">
-        {draft ? <>
-          <label className="fc-label">Nombre del plan<input required maxLength={72} value={draft.title} placeholder="Ej. Pediatra"
+        <fieldset className="fc-plan-choices">
+          <legend>Tipo de plan</legend>
+          <div className="fc-segment">
+            <button type="button" aria-pressed={!draft.kind} onClick={() => setDraft({ ...draft, kind: undefined })}>Actividad</button>
+            <button type="button" aria-pressed={draft.kind === "pickup"} onClick={() => setDraft({ ...draft, kind: "pickup" })}>Recogida</button>
+          </div>
+        </fieldset>
+        <div className="fc-dates fc-event-details">
+          <label>Nombre del plan<input maxLength={72} required={!draft.kind} value={draft.title}
+            placeholder={draft.kind ? "Ej. Recogida del cole" : "Ej. Pediatra"}
             onChange={(e) => setDraft({ ...draft, title: e.target.value })} /></label>
-          <div className="fc-dates">
-            <label>Hora (opcional)<input aria-label="Hora (opcional)" type="time" value={draft.time} onChange={(e) => setDraft({ ...draft, time: e.target.value })} /></label>
-            <label>Para quién<select aria-label="Para quién" value={draft.audience} onChange={(e) => setDraft({ ...draft, audience: e.target.value as FamilyEvent["audience"] })}>
-              <option value="both">Ambos</option>{members.map((p) => <option key={p} value={p}>{names[p]}</option>)}
-            </select></label>
+          <label>Hora (opcional)<input type="time" value={draft.time} onChange={(e) => setDraft({ ...draft, time: e.target.value })} /></label>
+        </div>
+        <fieldset className="fc-plan-choices">
+          <legend>¿Quién se encarga?</legend>
+          <div className="fc-segment fc-owner-choices">
+            {["daniel", "cristina", "both", "pending"].map((item) => {
+              const person = item as FamilyEvent["audience"];
+              return <button key={person} type="button" aria-pressed={draft.audience === person}
+                data-person={person === "daniel" || person === "cristina" ? person : undefined}
+                onClick={() => setDraft({ ...draft, audience: person })}>
+                {person === "pending" ? "Sin asignar" : person === "both" ? "Ambos" : names[person]}
+              </button>;
+            })}
           </div>
-          {events.some((e) => e.id === draft.id) && <button type="button" className="fc-soft" onClick={() => {
+        </fieldset>
+        {draft.kind === "pickup" && draft.audience === "pending" && <p className="fc-hint">Se marcará como recogida pendiente hasta que elijáis quién va.</p>}
+        {isEditing && <div className="fc-event-tools">
+          {existing && <button type="button" className="fc-soft" onClick={() => {
+            setExportError("");
+            try { downloadFamilyPlan({ ...existing, date: editor.day }); }
+            catch (e) { setExportError(e instanceof Error ? e.message : "No se pudo exportar."); }
+          }}><Download size={15} aria-hidden="true" /> Exportar .ics</button>}
+          <button type="button" className="fc-soft" disabled={saving} onClick={async () => {
             if (!deleteConfirm) { setDeleteConfirm(true); return; }
-            setEvents(events.filter((e) => e.id !== draft.id));
-            setChanged(true);
-            setDraft(null);
-            setDeleteConfirm(false);
-          }}>{deleteConfirm ? "Confirmar quitar plan" : "Quitar plan"}</button>}
-          {isSaved(draft) && <button type="button" className="fc-soft" onClick={() => exportPlan(draft)}><Download size={17} aria-hidden="true" /> Exportar plan (.ics)</button>}
-        </> : <>
-          <label className="fc-label">Recogida<select aria-label="Recogida" value={pickup ?? ""} onChange={(e) => {
-            const p = e.target.value;
-            setPickup(p === "pending" || p === "daniel" || p === "cristina" ? p : undefined);
-            setChanged(true);
-          }}><option value="">No hay que organizarla</option><option value="pending">Por asignar</option>
-            {members.map((p) => <option key={p} value={p}>{names[p]}</option>)}</select></label>
-          <div className="fc-types-list"><h3>Planes familiares</h3>
-            {items.slice(pages.start, pages.end).map((item) => <div key={item.id}>
-              <button type="button" className="fc-type-edit" aria-label={`Editar plan ${item.title}`} title={item.title} onClick={() => {
-                setDraft(item); setDeleteConfirm(false);
-              }}>{item.time && <span className="fc-event-time">{item.time}</span>}<span className="fc-editor-list-line">{item.title}</span></button>
-              {isSaved(item) &&
-                <button type="button" className="fc-icon" aria-label={`Exportar ${item.title}`} title="Descargar copia .ics"
-                  onClick={() => exportPlan(item)}><Download size={17} /></button>}
-            </div>)}
-          </div>
-          <Pages {...pages} onChange={setPage} label="Planes familiares" />
-          <button type="button" className="fc-soft" disabled={events.length >= 12} onClick={() => {
-            setDraft(newFamilyEvent());
-            setDeleteConfirm(false);
-          }}><Plus size={16} aria-hidden="true" /> Añadir plan</button>
-          {events.length > 0 && <p className="fc-hint">Puedes exportar un plan guardado como copia .ics, sin sincronizar calendarios.</p>}
-        </>}
+            await store(saved.events.filter((e) => e.id !== existing?.id));
+          }}>{deleteConfirm ? "Confirmar borrado" : "Quitar plan"}</button>
+        </div>}
+        {!roomForEvent && <p className="fc-hint">Quita otro plan para poder guardar los cambios en esta recogida.</p>}
         {exportError && <p className="fc-error" role="alert">{exportError}</p>}
         {error && <p className="fc-error" role="alert">{error}</p>}
       </div>
-      {draft ? <footer className="fc-dialog-foot">
-        <button type="button" className="fc-soft" onClick={() => { if (direct) close(); else { setDraft(null); setDeleteConfirm(false); } }} disabled={saving}>Volver al día</button>
-        <button type="submit" className="fc-primary" disabled={!draft.title.trim() || saving}>{saving ? "Guardando…" : direct ? "Guardar plan" : "Aplicar plan"}</button>
+      <footer className="fc-dialog-foot">
+        <button type="button" className="fc-soft" onClick={close} disabled={saving}>Cancelar</button>
+        <button type="submit" className="fc-primary" disabled={!title || !roomForEvent || saving}>{saving ? "Guardando…" : "Guardar plan"}</button>
       </footer>
-        : <SaveFooter saving={saving} disabled={!changed} />}
     </form>
   </Modal>;
 }
@@ -368,6 +338,6 @@ function EditCoordination({ editor, data, close, save, saving, error }: Props<Co
 export function CalendarEditors(props: Props) {
   const { editor, ...shared } = props;
   if (editor.kind === "types") return <TypesEditor {...shared} />;
-  if (editor.kind === "coordinate") return <EditCoordination key={editor.day + (editor.eventId ?? "") + !!editor.newEvent} {...shared} editor={editor} />;
+  if (editor.kind === "coordinate") return <EditEvent key={editor.day + (editor.eventId ?? "") + !!editor.legacyPickup} {...shared} editor={editor} />;
   return editor.kind === "day" ? <DayEditor {...shared} editor={editor} /> : <ScheduleEditor {...shared} editor={editor} />;
 }

@@ -229,7 +229,7 @@ export function FamilyCalendarModule() {
         <PageStepper page={monthPage} count={monthPages} label="Semanas del mes" onChange={setSectionPage} />
       </>}
       {view === "day" && <AgendaDay data={data} day={anchor} open={open} leaveDays={leaveDays}
-        perPage={Math.max(1, Math.min(12, Math.floor((space - 315) / 58)))} page={sectionPage ?? 0} setPage={setSectionPage} />}
+        perPage={Math.max(1, Math.min(13, Math.floor((space - 255) / 66)))} page={sectionPage ?? 0} setPage={setSectionPage} />}
     </section>
     {loadError && <p className="fc-error" role="alert">{loadError}</p>}
     {editor && <CalendarEditors editor={editor} data={data} close={() => setEditor(null)} save={save} saving={saving} error={saveError} />}
