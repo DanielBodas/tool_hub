@@ -440,6 +440,12 @@ try {
   await chartMode.getByRole("button",{name:"Tiendas"}).click();
   await expect(byShop.getByRole("listitem").first()).toContainText("Tienda B");
   await expect(byShop.getByRole("listitem").first()).toContainText("0,20");
+  await expect(byShop.getByRole("listitem")).toHaveCount(2);
+  if (!process.env.BABY_DESKTOP) {
+    const [chartBox, dockBox] = await Promise.all([byShop.boundingBox(), dock.boundingBox()]);
+    const bottomGap = dockBox.y - (chartBox.y + chartBox.height);
+    assert.ok(bottomGap >= 4 && bottomGap <= 14, `short shop list fills the screen (gap ${bottomGap}px)`);
+  }
   await expect(page.getByRole("img", {name:"Evolución del precio por unidad"})).toHaveCount(0);
   await chartMode.getByRole("button",{name:"Compras"}).click();
   await expect(purchaseChart).toContainText("Marca una oferta como comprada");
@@ -538,14 +544,23 @@ try {
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await checkPinned("Gráficas", page.getByRole("combobox",{name:"Producto de la gráfica"}));
   await chartMode.getByRole("button",{name:"Tiendas"}).click();
-  await expect(byShop.getByRole("listitem")).toHaveCount(3);
-  await expect(byShop.getByText("1–3 de 25 tiendas")).toBeVisible();
-  await byShop.getByRole("button",{name:"Más tiendas"}).click();
-  await expect(byShop.getByText("4–6 de 25 tiendas")).toBeVisible();
-  await byShop.getByRole("button",{name:"Tiendas anteriores"}).click();
-  await expect(byShop.getByText("1–3 de 25 tiendas")).toBeVisible();
+  const shops = byShop.getByRole("list", {name:"Tiendas ordenadas por precio"});
+  await expect(shops.getByRole("listitem")).toHaveCount(25);
+  await expect(byShop.getByRole("button")).toHaveCount(0);
+  const lastShop = shops.getByRole("listitem").last();
+  await lastShop.scrollIntoViewIfNeeded();
+  assert.ok(await page.evaluate(() => scrollY > 0), "the full ranking uses normal document scroll");
+  await checkPinned("Gráficas", page.getByRole("combobox",{name:"Producto de la gráfica"}));
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   if (!process.env.BABY_DESKTOP) {
-    for (const [tabName, heading] of [["Tiendas", "Mejor precio por tienda"], ["Compras", "Unidades compradas por mes"], ["Evolución", "Evolución del precio por unidad"]]) {
+    const [last, nav] = await Promise.all([lastShop.boundingBox(), dock.boundingBox()]);
+    assert.ok(last.y + last.height <= nav.y && last.y >= 0, "last shop is readable above the mobile dock");
+  }
+  await page.evaluate(() => scrollTo(0, 0));
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+  if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-charts-Tiendas.png"});
+  if (!process.env.BABY_DESKTOP) {
+    for (const [tabName, heading] of [["Compras", "Unidades compradas por mes"], ["Evolución", "Evolución del precio por unidad"]]) {
       await chartMode.getByRole("button",{name:tabName}).click();
       const [chartBox, dockBox] = await Promise.all([page.getByRole("region",{name:heading}).boundingBox(), dock.boundingBox()]);
       const bottomGap = dockBox.y - (chartBox.y + chartBox.height);

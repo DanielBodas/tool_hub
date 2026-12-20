@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, LineChart, ShoppingBag, Store } from "lucide-react";
+import { LineChart, ShoppingBag, Store } from "lucide-react";
 import { BabySectionHeading, BabySegments, BabySelector } from "./BabyControls";
 import { InventoryEmpty } from "./InventoryVisuals";
 import { dateLabel, euros, historyMedian, priceHistory, pricesByShop, purchaseHistory, shopOptions, type Offer } from "./model";
@@ -27,7 +27,7 @@ export function OfferCharts({ offers, productId, view, onChange, trendShop, onTr
         aria-pressed={view === id} onClick={() => onChange(id)}><Icon size={16} aria-hidden="true" />{title}</button>)}
     </BabySegments>
     {view === "prices" ? <PriceTrend offers={offers} productId={productId} selectedShop={trendShop} onShopChange={onTrendShopChange} />
-      : view === "shops" ? <ShopChart key={productId} shops={pricesByShop(offers, productId)} />
+      : view === "shops" ? <ShopChart shops={pricesByShop(offers, productId)} />
       : <PurchaseChart data={purchaseHistory(offers, productId)} />}
   </div>;
 }
@@ -129,33 +129,24 @@ function PriceTrend({ offers, productId, selectedShop, onShopChange }: {
 }
 
 function ShopChart({ shops }: { shops: ReturnType<typeof pricesByShop> }) {
-  const [page, setPage] = useState(0);
-  const pageSize = 3;
-  const pages = Math.ceil(shops.length / pageSize);
-  const current = Math.min(page, Math.max(0, pages - 1));
   const cheapest = shops[0]?.best ?? 0;
   const max = shops.at(-1)?.best ?? 0;
   return <ChartPanel title="Mejor precio por tienda" note="Precios guardados por ti, no precios actuales.">
-    <ul className="baby-chart-shops">
-      {shops.slice(current * pageSize, (current + 1) * pageSize).map((shop, index) => {
-        const first = index === 0 && current === 0;
+    <ul className="baby-chart-shops" aria-label="Tiendas ordenadas por precio">
+      {shops.map(shop => {
+        const isBest = shop.best === cheapest;
         const delta = cheapest > 0 ? Math.round((shop.best / cheapest - 1) * 100) : null;
         return <li key={shop.shop}>
           <div className="flex items-baseline justify-between gap-2 text-sm"><span className="min-w-0 wrap-anywhere font-semibold">{shop.shop}</span><strong className="shrink-0 tabular-nums">{euros(shop.best, 4)} / ud.</strong></div>
-          <div className="baby-chart-track" aria-hidden="true"><div className={first ? "bg-primary" : "bg-primary/45"}
+          <div className="baby-chart-track" aria-hidden="true"><div className={isBest ? "bg-primary" : "bg-primary/45"}
             style={{ width: `${max ? shop.best / max * 100 : 0}%` }} /></div>
           <p className="flex flex-wrap justify-between gap-x-2 text-[11px] text-muted-foreground">
             <time dateTime={shop.date || undefined}>{dateLabel(shop.date)}</time>
-            <span>{first ? "Mejor registrado" : delta && delta > 0 ? `+${delta}% vs. mínimo` : `${shop.count} ${shop.count === 1 ? "precio" : "precios"}`}</span>
+            <span>{isBest ? "Mejor registrado" : delta && delta > 0 ? `+${delta}% vs. mínimo` : `${shop.count} ${shop.count === 1 ? "precio" : "precios"}`}</span>
           </p>
         </li>;
       })}
     </ul>
-    {pages > 1 && <div className="baby-chart-pagination">
-      <button className="baby-icon-button" type="button" aria-label="Tiendas anteriores" disabled={current === 0} onClick={() => setPage(current - 1)}><ChevronLeft size={17} aria-hidden="true" /></button>
-      <p className="baby-insight-note" aria-live="polite">{current * pageSize + 1}–{Math.min((current + 1) * pageSize, shops.length)} de {shops.length} tiendas</p>
-      <button className="baby-icon-button" type="button" aria-label="Más tiendas" disabled={current + 1 >= pages} onClick={() => setPage(current + 1)}><ChevronRight size={17} aria-hidden="true" /></button>
-    </div>}
   </ChartPanel>;
 }
 
