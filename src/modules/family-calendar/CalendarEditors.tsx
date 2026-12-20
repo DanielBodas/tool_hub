@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Archive, ArrowLeft, CalendarRange, ChevronLeft, ChevronRight, Download, Plus, RotateCcw, StickyNote, X } from "lucide-react";
-import { activeSchedule, availableStatuses, builtInLabels, coordinationFor, customIcons, formatDate, labelKey, maxDailyEvents, maxDayTypes, maxTypeLabel, members, names, planFor, range, typeLabel, weekdays, withCoordination, withPlan, withSchedule, type CustomIcon, type CustomStatus, type DayType, type FamilyCalendar, type FamilyEvent, type Member, type Status } from "./model";
+import { activeSchedule, availableStatuses, builtInLabels, coordinationFor, customIcons, formatDate, labelKey, maxDailyEvents, maxDayTypes, maxTypeLabel, members, names, planFor, range, scheduleDays, typeLabel, weekdays, withCoordination, withPlan, withSchedule, type CustomIcon, type CustomStatus, type DayType, type FamilyCalendar, type FamilyEvent, type Member, type Status } from "./model";
 import { DayTypeIcon, StatusIcon, iconLabels } from "./visuals";
 import { downloadFamilyPlan } from "./exportCalendar";
 import "./calendar-compact-editors.css";
@@ -133,54 +133,40 @@ function DayEditor({ editor, data, close, save, saving, error }: Props<DatedEdit
 function ScheduleEditor({ editor, data, close, save, saving, error }: Props<DatedEditor>) {
   const [person, setPerson] = useState(editor.person);
   const [from, setFrom] = useState(editor.day);
-  const [days, setDays] = useState<(Status | null)[]>(activeSchedule(data.schedules[editor.person], editor.day)?.days ?? Array(7).fill(null));
-  const [daysB, setDaysB] = useState<(Status | null)[] | undefined>(activeSchedule(data.schedules[editor.person], editor.day)?.daysB);
-  const [week, setWeek] = useState<"A" | "B">("A");
-  const [editDays, setEditDays] = useState(false);
-  const visibleDays = week === "B" && daysB ? daysB : days;
   const versions = data.schedules[person];
+  const active = from ? activeSchedule(versions, from) : undefined;
+  const [days, setDays] = useState<(Status | null)[]>(() => active ? scheduleDays(active, editor.day) : Array(7).fill(null));
+  const [editDays, setEditDays] = useState(false);
+  function selectStart(member: Member, date: string) {
+    setFrom(date);
+    const schedule = date ? activeSchedule(data.schedules[member], date) : undefined;
+    setDays(schedule ? scheduleDays(schedule, date) : Array(7).fill(null));
+  }
   const next = versions.find((s) => s.from > from);
   return <Modal title="Horario habitual" caption={editDays ? `${names[person]} · Desde el ${formatDate(from, { day: "numeric", month: "long" })}` : "Los cambios empiezan en la fecha que elijas."} close={close} saving={saving}>
     <form onSubmit={async (e) => {
       e.preventDefault();
       if (!editDays) { if (from) setEditDays(true); return; }
-      if (from && await save(withSchedule(data, person, { from, days, ...(daysB ? { daysB } : {}) }))) close();
+      if (from && await save(withSchedule(data, person, { from, days }))) close();
     }}>
       <div className="fc-dialog-body">
         {!editDays ? <>
-          <PersonChoice person={person} change={(p) => {
-            setPerson(p);
-            const selected = activeSchedule(data.schedules[p], from);
-            setDays(selected?.days ?? Array(7).fill(null));
-            setDaysB(selected?.daysB);
-            setWeek("A");
-          }} />
-          <label className="fc-label">Válido desde<input type="date" min="1900-01-01" max="2199-12-31" required value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+          <PersonChoice person={person} change={(p) => { setPerson(p); selectStart(p, from); }} />
+          <label className="fc-label">Válido desde<input type="date" min="1900-01-01" max="2199-12-31" required value={from}
+            onChange={(e) => selectStart(person, e.target.value)} /></label>
           {versions.length > 0 && <label className="fc-label">Horarios guardados<select value={versions.some((s) => s.from === from) ? from : ""} onChange={(e) => {
-            const selected = versions.find((s) => s.from === e.target.value);
-            setFrom(selected?.from ?? editor.day);
-            const version = selected ?? activeSchedule(versions, editor.day);
-            setDays(version?.days ?? Array(7).fill(null));
-            setDaysB(version?.daysB);
-            setWeek("A");
+            selectStart(person, e.target.value || editor.day);
           }}><option value="">Nueva versión</option>{versions.map((s) => <option key={s.from} value={s.from}>{formatDate(s.from, { dateStyle: "medium" })}</option>)}</select></label>}
-          <label className="fc-check"><input type="checkbox" checked={!!daysB} onChange={(event) => {
-            setDaysB(event.target.checked ? [...days] : undefined);
-            setWeek("A");
-          }} /> Alternar semanas A y B</label>
-          {daysB && <p className="fc-hint">La semana de la fecha de inicio es la A.</p>}
+          <p className="fc-hint">Define una semana habitual. Si un día cambia, edítalo directamente desde el calendario.</p>
         </> : <>
-          {daysB && <div className="fc-segment" role="group" aria-label="Semana del patrón">{(["A", "B"] as const).map((w) =>
-            <button type="button" key={w} aria-pressed={week === w} onClick={() => setWeek(w)}>Semana {w}</button>)}</div>}
           <div className="fc-week-editor fc-week-editor-compact">
-            {weekdays.map((day, i) => <label key={day}><span>{day}</span><select value={visibleDays[i] ?? ""} onChange={(e) => {
-              const status = availableStatuses(data.dayTypes, visibleDays[i]).find((s) => s === e.target.value) ?? null;
-              const updated = visibleDays.map((dayStatus, j) => i === j ? status : dayStatus);
-              if (week === "B") setDaysB(updated);
-              else setDays(updated);
-            }}><option value="">Sin plan</option>{availableStatuses(data.dayTypes, visibleDays[i]).map((s) => <option key={s} value={s}>{typeLabel(s, data.dayTypes)}</option>)}</select></label>)}
+            {weekdays.map((day, i) => <label key={day}><span>{day}</span><select value={days[i] ?? ""} onChange={(e) => {
+              const status = availableStatuses(data.dayTypes, days[i]).find((s) => s === e.target.value) ?? null;
+              setDays((current) => current.map((dayStatus, j) => i === j ? status : dayStatus));
+            }}><option value="">Sin plan</option>{availableStatuses(data.dayTypes, days[i]).map((s) => <option key={s} value={s}>{typeLabel(s, data.dayTypes)}</option>)}</select></label>)}
           </div>
         </>}
+        {active?.daysB && <p className="fc-hint">Aquí había un horario alterno. Al guardar, se repetirá la semana que ves desde la fecha elegida.</p>}
         <p className="fc-hint">{next ? `Se aplica hasta que entre el horario del ${formatDate(next.from, { dateStyle: "medium" })}. ` : ""}Las excepciones que ya guardaste se conservan.</p>
         {error && <p className="fc-error" role="alert">{error}</p>}
       </div>

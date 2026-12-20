@@ -194,14 +194,29 @@ try {
   await dialog.getByRole("button", { name: "Guardar cambios" }).click();
   await expect(page.getByRole("button", { name: /Daniel, .*Vacaciones por confirmar/ })).toHaveCount(1);
 
+  const previous = await (await context.request.get(path)).json();
+  const fixedStart = Object.keys(previous.coordination)[0];
+  const oldStart = new Date(Date.parse(fixedStart + "T12:00:00Z") - 7 * 86400000).toISOString().slice(0, 10);
+  previous.schedules.daniel = previous.schedules.daniel.filter((schedule) => schedule.from < oldStart);
+  previous.schedules.daniel.push({ from: oldStart, days: Array(7).fill("office"), daysB: Array(7).fill("remote") });
+  assert.equal((await context.request.put(path, { headers, data: previous })).status(), 200);
+  const refreshed = page.waitForResponse((response) => response.url().endsWith(path) && response.request().method() === "GET" && response.ok());
+  await openSettings(page, "Actualizar");
+  await refreshed;
   await openSettings(page, "Horario habitual");
-  await dialog.getByLabel("Alternar semanas A y B").check();
+  await expect(dialog.getByLabel("Alternar semanas A y B")).toHaveCount(0);
+  await dialog.getByLabel("Válido desde").fill(fixedStart);
   await dialog.getByRole("button", { name: "Editar días" }).click();
-  await dialog.getByRole("button", { name: "Semana B" }).click();
+  await expect(dialog.getByRole("button", { name: "Semana B" })).toHaveCount(0);
+  await expect(dialog.getByLabel("Jueves")).toHaveValue("remote");
   await dialog.getByLabel("Jueves").selectOption("office");
   await dialog.getByRole("button", { name: "Guardar cambios" }).click();
+  await expect(dialog).not.toBeVisible();
   const expanded = await (await context.request.get(path)).json();
-  assert.ok(expanded.schedules.daniel.some((s) => s.daysB?.[3] === "office"));
+  assert.ok(expanded.schedules.daniel.some((s) => s.from === oldStart && s.daysB?.[3] === "remote"));
+  assert.deepEqual(expanded.schedules.daniel.find((s) => s.from === fixedStart), {
+    from: fixedStart, days: ["remote", "remote", "remote", "office", "remote", "remote", "remote"],
+  });
 
   await openSettings(page, "Avisos y permisos");
   await page.getByLabel("Mostrar mis permisos de nacimiento").check();
