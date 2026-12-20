@@ -1,5 +1,6 @@
 "use client";
 
+import { ToolOpening } from "@/components/ToolOpening";
 import "./workspace.css";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { BarChart3, Bell, BellPlus, Calculator, Check, ChevronRight, CircleAlert, House, Minus, Package, Pencil, Plus, RotateCcw, ShoppingBag, Store, Tag, Trash2 } from "lucide-react";
@@ -403,7 +404,7 @@ export function BabyInventoryModule() {
         <EditorError error={error} />
       </form>
     </BabyDialog>}
-    {loading ? <p role="status" className="p-3 text-sm text-muted-foreground">Cargando tus datos…</p> : loadFailed ? <div className={`${surface} ${compactForm}`}>
+    {loading ? <ToolOpening /> : loadFailed ? <div className={`${surface} ${compactForm}`}>
       <p role="alert">No se pudo cargar el inventario.</p><button className={secondary} onClick={() => { setLoading(true); setLoadFailed(false); setLoadVersion(v => v + 1); }}>Reintentar</button>
     </div> : tab === "stock" ? <>
       <span className="sr-only" aria-live="polite">{stockPending ? "Guardando stock" : ""}</span>

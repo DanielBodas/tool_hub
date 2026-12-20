@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useMemo, useEffect } from "react";
-import { LoadingScreen } from "@/components/LoadingScreen";
+import { ToolOpening } from "@/components/ToolOpening";
 import {
   RefreshCw,
   Settings,
@@ -2077,14 +2077,7 @@ export function BabyLeavePlannerModule() {
         </div>
       )}
 
-      {/* Synchronizing Loading overlay */}
-      {!isLoaded && (
-        <LoadingScreen
-          title="Sincronizando planificación"
-          description="Recuperando permisos, eventos y festivos..."
-          overlay
-        />
-      )}
+      {!isLoaded && <ToolOpening />}
 
       {/* Dual Sidebars with handles */}
       {isLoaded && (

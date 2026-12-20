@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
-import { LoadingScreen } from "@/components/LoadingScreen";
+import { ToolOpening } from "@/components/ToolOpening";
 import { NumberStepper, SegmentStrip, YesNo, groupTone } from "./VisualControls";
 import {OfferFormGroup,OfferFormNavigation,OfferFormProgress,type OfferFormSection} from "./OfferFormSections";
 import { OfferDetailSummary } from "./OfferDetailSummary";
@@ -834,15 +834,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
     <button type="button" className={primaryButton} onClick={()=>{setStatusMessage("");setIsLoading(true);reloadWorkspace(n=>n+1);}}>Reintentar carga</button>
     <button type="button" className={compactButton} onClick={onExample}>Ver ejemplo con dos puestos</button>
   </section>;
-  if (isLoading) {
-    return (
-      <LoadingScreen
-        title="Cargando evaluador de empleo"
-        description="Recuperando ofertas, criterios y comparativas..."
-        compact
-      />
-    );
-  }
+  if (isLoading) return <ToolOpening />;
 
   return (
     <div className="w-full max-w-6xl mx-auto space-y-2.5 pb-5 [color-scheme:light_dark] [overflow-wrap:anywhere]">

@@ -124,3 +124,15 @@ select.hub-input {
   .hub-tool-link { padding: .88rem .6rem .88rem .8rem; }
   .hub-tool-name { font-size: .96rem; }
 }
+
+/*
+ * Route resolution and client bootstrap signal the same persistent surface.
+ * Ignore dormant streamed/Offscreen nodes. Only the workspace is swapped, so
+ * the root header stays available even if the request is taking a while.
+ */
+.tool-opening-feedback { display: var(--tool-feedback-display, none); }
+.tool-opening-content { display: var(--tool-content-display, flex); }
+.tool-opening-shell:has(> .tool-opening-content [data-tool-opening]:not([hidden] *, [style*="display: none"], [style*="display: none"] *)) {
+  --tool-feedback-display: flex;
+  --tool-content-display: none;
+}

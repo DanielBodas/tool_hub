@@ -21,6 +21,11 @@ A mini-tool directory **must** contain:
 - `<ToolName>Module.tsx`: The core React component representing the tool UI and business logic.
 - Utility functions or helper files needed by the tool.
 
+### Carga de una herramienta
+- El layout raíz muestra una sola pantalla de carga, por debajo de la cabecera común. El estado de la ruta lo gestiona ToolHub automáticamente.
+- Si el módulo también espera datos en el cliente, usa `<ToolOpening />` mientras termina esa primera carga. No es otra pantalla, solo una señal para mantener visible la carga común. No añadas un splash, temporizador ni un indicador a pantalla completa en el módulo.
+- Una actualización parcial o un guardado usa feedback junto al control. Los errores y el acceso por PIN se muestran como contenido normal cuando la carga termina.
+
 ### 🔍 2.2 Dynamic Tool Discovery
 Tools are automatically discovered by scanning `src/modules/` at server runtime via `src/config/tools.ts`.  
 - **No manual tool registry edits are required.**

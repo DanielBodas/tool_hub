@@ -1,1 +1,1 @@
-export { LoadingScreen as default } from "@/components/LoadingScreen";
+export { ToolRoutePending as default } from "@/components/ToolOpening";

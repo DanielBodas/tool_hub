@@ -5,6 +5,7 @@ import "./hub.css";
 import { AuthProvider } from "@/components/AuthProvider";
 import { SecurityProvider } from "@/components/SecurityProvider";
 import { AppHeader } from "@/components/AppHeader";
+import { LoadingScreen } from "@/components/LoadingScreen";
 import { launchScreens } from "@/lib/hub-launch-screens";
 import { cookies } from "next/headers";
 import { getTools } from "@/config/tools";
@@ -75,7 +76,12 @@ export default async function RootLayout({
         <AuthProvider>
           <SecurityProvider initialUnlockedTools={initialUnlockedTools}>
             <AppHeader tools={toolTitles} />
-            <main id="app-workspace" className="flex flex-1 min-w-0 flex-col">{children}</main>
+            <main id="app-workspace" className="tool-opening-shell flex flex-1 min-w-0 flex-col">
+              <div className="tool-opening-feedback flex-1 flex-col" data-testid="tool-opening-feedback">
+                <LoadingScreen />
+              </div>
+              <div className="tool-opening-content flex-1 min-w-0 flex-col">{children}</div>
+            </main>
           </SecurityProvider>
         </AuthProvider>
       </body>
