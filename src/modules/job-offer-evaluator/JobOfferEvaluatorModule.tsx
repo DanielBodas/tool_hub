@@ -1,4 +1,5 @@
 "use client";
+import { useWorkspace } from "@/components/WorkspaceProvider";
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { ToolOpening } from "@/components/ToolOpening";
@@ -62,10 +63,11 @@ type ActiveTab = "comparison" | "offers_crud" | "settings";
 const defaultTemplate=createDecisionPreset();
 
 export function JobOfferEvaluatorModule() {
+  const { storageKey } = useWorkspace();
   const [example,setExample]=useState<DecisionWorkspace>();
   const openExample=()=>{
     let stored:DecisionWorkspace|null=null;
-    try{stored=readDecisionExample(JSON.parse(localStorage.getItem(exampleKey)??"null"));}catch{}
+    try{stored=readDecisionExample(JSON.parse(sessionStorage.getItem(storageKey(exampleKey))??"null"));}catch{}
     setExample(stored??{...defaultTemplate,offers:createDecisionDemoOffers(),fuel:DEFAULT_FUEL_SETTINGS,mealSaving:DEFAULT_MEAL_SAVING,gates:{maxCommuteHoursPerWeek:4}});
     window.scrollTo({top:0,behavior:"instant"});
   };
@@ -76,6 +78,7 @@ export function JobOfferEvaluatorModule() {
 function JobOffersWorkspace({sandbox,onExample,onExit}:{
   sandbox?:DecisionWorkspace;onExample:()=>void;onExit:()=>void;
 }) {
+  const { scopedFetch, storageKey, readOnly } = useWorkspace();
   const [groups, setGroups] = useState<ConceptGroup[]>(sandbox?.groups??defaultTemplate.groups);
   const [concepts, setConcepts] = useState<Concept[]>(sandbox?.concepts??defaultTemplate.concepts);
   const [offers, setOffers] = useState<JobOffer[]>(sandbox?.offers??[]);
@@ -160,7 +163,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
   const [loadAttempt,reloadWorkspace]=useState(0);
   const [hasBackup,setHasBackup]=useState(false);
   const unsynced=useRef<string|null>(null);
-  const localKey = "toolhub_job_offer_decision_draft";
+  const localKey = storageKey("job_offer_decision_draft");
   const [canRetry, setCanRetry] = useState(false);
   const [conflict, setConflict] = useState(false);
   useEffect(() => {
@@ -169,7 +172,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
     async function loadData() {
       let draft: {offers:JobOffer[];concepts:Concept[];groups:ConceptGroup[];fuel?:FuelSettings;mealSaving?:number;gates?:DecisionGates;revision:string|null} | null = null;
       try {
-        const candidate=JSON.parse(localStorage.getItem(localKey)??"null");
+        const candidate=JSON.parse(sessionStorage.getItem(localKey)??"null");
         if(candidate&&Array.isArray(candidate.offers)&&Array.isArray(candidate.groups)&&Array.isArray(candidate.concepts)&&
           candidate.offers.every((o:JobOffer|null)=>o&&typeof o.id==="string"&&typeof o.title==="string"&&typeof o.company==="string"&&o.values&&typeof o.values==="object")&&
           candidate.groups.every((g:ConceptGroup|null)=>g&&typeof g.id==="string"&&typeof g.name==="string")&&
@@ -182,7 +185,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
         setGates(initializeConceptGates(data.gates,data.concepts,current?annualizeGrossSalary(current.values,data.concepts):null));
       };
       try {
-        const res=await fetch("/api/job-offer-evaluator",{cache:"no-store",signal:AbortSignal.timeout(12000)});
+        const res=await scopedFetch("/api/job-offer-evaluator",{cache:"no-store",signal:AbortSignal.timeout(12000)});
         if(!res.ok) throw Error("Workspace unavailable");
         const data=await res.json();
         if(disposed)return;
@@ -206,7 +209,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
     return ()=>{disposed=true;};
   }, [loadAttempt,sandbox]);
 
-  const mutationsBlocked=loadBlocked||conflict||isSaving;
+  const mutationsBlocked=readOnly||loadBlocked||conflict||isSaving;
 
   useEffect(()=>{
     if(!canRetry&&!isSaving&&!conflict)return;
@@ -219,7 +222,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
 
   function savePreview(data:DecisionWorkspace){
     if(!sandbox)return;
-    try{localStorage.setItem(exampleKey,JSON.stringify(data));setLocalWarning(false);setStatusMessage("Guardado");}
+    try{if(!readOnly)sessionStorage.setItem(storageKey(exampleKey),JSON.stringify(data));setLocalWarning(false);setStatusMessage("Guardado");}
     catch{setLocalWarning(true);setStatusMessage("No se pudo guardar en este navegador. Los cambios se perderán al salir.");}
   }
 
@@ -239,11 +242,11 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
     const snapshot={offers:nextOffers,concepts:nextConcepts,groups:nextGroups,fuel:nextFuel,mealSaving:nextMealSaving,gates:nextGates,revision:revision.current};
     unsynced.current=JSON.stringify(snapshot);
     let backedUp=false;
-    try{localStorage.setItem(localKey,unsynced.current);backedUp=true;}catch{}
+    try{if(!readOnly)sessionStorage.setItem(localKey,unsynced.current);backedUp=true;}catch{}
     setHasBackup(backedUp);
     setStatusMessage("Guardando…");
     try{
-      const res=await fetch("/api/job-offer-evaluator",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:"full_sync",...snapshot}),signal:AbortSignal.timeout(12000)});
+      const res=await scopedFetch("/api/job-offer-evaluator",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({type:"full_sync",...snapshot}),signal:AbortSignal.timeout(12000)});
       if(res.status===409){
         setConflict(true);setCanRetry(false);
         setStatusMessage("Otra pestaña guardó antes. Tus cambios no se han sobrescrito: descarga el borrador antes de descartarlo.");
@@ -251,7 +254,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
       }
       if(!res.ok)throw Error(res.status===400||res.status===413?"invalid":"offline");
       const data=await res.json();revision.current=data.revision;
-      try {if(localStorage.getItem(localKey)===unsynced.current)localStorage.removeItem(localKey);} catch {}
+      try {if(sessionStorage.getItem(localKey)===unsynced.current)sessionStorage.removeItem(localKey);} catch {}
       unsynced.current=null;
       setCanRetry(false);setStatusMessage("Guardado");
     }catch(error){
@@ -266,7 +269,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
 
   function downloadDraft(){
     let raw=unsynced.current;
-    try{raw??=localStorage.getItem(localKey);}catch{}
+    try{raw??=sessionStorage.getItem(localKey);}catch{}
     if(!raw)return;
     const url=URL.createObjectURL(new Blob([raw],{type:"application/json"}));
     const a=document.createElement("a");a.href=url;a.download="borrador-ofertas.json";a.click();
@@ -845,7 +848,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
           <button type="button" className={compactButton} onClick={downloadDraft}>Descargar borrador</button>
           {conflict&&<button type="button" className={compactButton} onClick={()=>{
             if(confirm("¿Abrir la versión de la nube y quitar el borrador local?")){
-              try{if(!unsynced.current||localStorage.getItem(localKey)===unsynced.current)localStorage.removeItem(localKey);}catch{}
+              try{if(!unsynced.current||sessionStorage.getItem(localKey)===unsynced.current)sessionStorage.removeItem(localKey);}catch{}
               unsynced.current=null;window.location.reload();
             }
           }}>Recargar desde la nube</button>}

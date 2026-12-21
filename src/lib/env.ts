@@ -39,7 +39,7 @@ export function loadAllToolEnvs() {
             value = value.slice(1, -1);
           }
 
-          if (key) {
+          if (key && process.env[key] === undefined) {
             process.env[key] = value;
           }
         }

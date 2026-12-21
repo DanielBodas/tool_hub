@@ -9,7 +9,7 @@ import { useSecurity } from "./SecurityProvider";
 
 type ToolTitle = { id: string; name: string; shortName?: string };
 
-export function AppHeader({ tools }: { tools: ToolTitle[] }) {
+export function AppHeader({ tools, preview }: { tools: ToolTitle[]; preview: boolean }) {
   const pathname = usePathname();
   const { lock } = useSecurity();
   const toolId = pathname?.startsWith("/tools/") ? pathname.split("/")[2] : undefined;
@@ -25,7 +25,7 @@ export function AppHeader({ tools }: { tools: ToolTitle[] }) {
                 <ArrowLeft size={15} aria-hidden="true" /> Panel
               </Link>
               <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5">
-                <BrandLogo className="hidden h-4 w-4 shrink-0 rounded-sm sm:block" aria-hidden="true" />
+                {preview && <span className="shrink-0 rounded px-1 py-0.5 text-[9px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300">TEST</span>}<BrandLogo className="hidden h-4 w-4 shrink-0 rounded-sm sm:block" aria-hidden="true" />
                 <span className="truncate text-xs font-extrabold" title={tool?.name}>
                   <span className="sm:hidden">{tool?.shortName ?? tool?.name ?? "Herramienta"}</span>
                   <span className="hidden sm:inline">{tool?.name ?? "Herramienta"}</span>
@@ -39,7 +39,7 @@ export function AppHeader({ tools }: { tools: ToolTitle[] }) {
             <>
               <Link href="/dashboard" className="flex min-w-0 items-center gap-2 font-black text-sm tracking-tight text-foreground">
                 <BrandLogo className="h-6 w-6 shrink-0 rounded-md" />
-                <span className="truncate">ToolHub</span>
+                <span className="truncate">ToolHub</span>{preview && <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300">TEST</span>}
               </Link>
               <HeaderNav />
             </>

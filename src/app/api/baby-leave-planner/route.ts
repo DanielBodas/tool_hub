@@ -1,10 +1,6 @@
+import { authorizeTool, toolDatabase } from "@/lib/toolAccess";
 import { NextResponse } from "next/server";
-import clientPromise from "@/lib/mongodb";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
-import { cookies } from "next/headers";
 import { loadAllToolEnvs } from "@/lib/env";
-import { isUserAllowedForTool } from "@/lib/toolAccess";
 
 loadAllToolEnvs();
 
@@ -32,34 +28,16 @@ interface DBEvent {
   updatedAt?: Date;
 }
 
-async function isAuthorized(): Promise<boolean> {
-  const session = await getServerSession(authOptions);
-  if (session) {
-    const isAllowed = isUserAllowedForTool(
-      "baby-leave-planner",
-      session.user?.email,
-      session.user?.role,
-    );
-    if (isAllowed) return true;
-  }
 
-  const cookieStore = await cookies();
-  const isUnlocked =
-    cookieStore.get("auth_tool_baby-leave-planner")?.value === "true" ||
-    cookieStore.get("auth_dashboard")?.value === "true";
 
-  return isUnlocked;
-}
-
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const authorized = await isAuthorized();
-    if (!authorized) {
+    const access = await authorizeTool("baby-leave-planner", request);
+    if (!access) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const client = await clientPromise;
-    const db = client.db(getDbName());
+    const db = await toolDatabase(access, getDbName());
 
     // 1. Fetch all events from the dedicated 'events' collection
     const eventsDocs = (await db
@@ -126,17 +104,15 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const authorized = await isAuthorized();
-    if (!authorized) {
+    const access = await authorizeTool("baby-leave-planner", request);
+    if (!access) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const session = await getServerSession(authOptions);
-    const currentUserId = session?.user?.email || "admin@example.com";
+    const currentUserId = access.principal.email;
 
     const body = await request.json();
-    const client = await clientPromise;
-    const db = client.db(getDbName());
+    const db = await toolDatabase(access, getDbName());
 
     // 1. Save general settings (birthDate, balances, festivos)
     const { birthDate, balances, festivos, events } = body;

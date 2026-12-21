@@ -7,7 +7,7 @@ import { SecurityProvider } from "@/components/SecurityProvider";
 import { AppHeader } from "@/components/AppHeader";
 import { LoadingScreen } from "@/components/LoadingScreen";
 import { launchScreens } from "@/lib/hub-launch-screens";
-import { cookies } from "next/headers";
+import { isPreview } from "@/lib/access-policy";
 import { getTools } from "@/config/tools";
 
 const geistSans = Geist({
@@ -50,18 +50,8 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const [cookieStore, tools] = await Promise.all([cookies(), getTools()]);
+  const tools = await getTools();
   const toolTitles = tools.map(({ id, name, shortName }) => ({ id, name, shortName }));
-  const initialUnlockedTools: string[] = [];
-
-  for (const cookie of cookieStore.getAll()) {
-    if (cookie.name === "auth_dashboard" && cookie.value === "true") {
-      initialUnlockedTools.push("dashboard");
-    } else if (cookie.name.startsWith("auth_tool_") && cookie.value === "true") {
-      initialUnlockedTools.push(cookie.name.replace("auth_tool_", ""));
-    }
-  }
-
   return (
     <html lang="es">
       <head>
@@ -74,8 +64,8 @@ export default async function RootLayout({
         className={`${geistSans.variable} ${geistMono.variable} antialiased min-h-dvh flex flex-col bg-background text-foreground transition-colors duration-300`}
       >
         <AuthProvider>
-          <SecurityProvider initialUnlockedTools={initialUnlockedTools}>
-            <AppHeader tools={toolTitles} />
+          <SecurityProvider>
+            <AppHeader tools={toolTitles} preview={isPreview()} />
             <main id="app-workspace" className="tool-opening-shell flex flex-1 min-w-0 flex-col">
               <div className="tool-opening-feedback flex-1 flex-col" data-testid="tool-opening-feedback">
                 <LoadingScreen />

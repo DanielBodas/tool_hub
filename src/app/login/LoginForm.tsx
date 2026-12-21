@@ -3,7 +3,7 @@
 import { signIn } from "next-auth/react";
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, KeyRound, LayoutGrid, ShieldCheck } from "lucide-react";
+import { ArrowRight, LayoutGrid, ShieldCheck } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
 
 const destination = "/dashboard";
@@ -18,17 +18,12 @@ function GoogleMark() {
   </svg>;
 }
 
-export function LoginForm() {
+export function LoginForm({ preview }: { preview: boolean }) {
   const router = useRouter();
   const [code, setCode] = useState("");
-  const [method, setMethod] = useState<Method>("google");
+  const method: Method = preview ? "pin" : "google";
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
-
-  function select(next: Method) {
-    setMethod(next);
-    setError("");
-  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -69,13 +64,8 @@ export function LoginForm() {
         <section className="hub-surface hub-entry-access" aria-labelledby="hub-access-title">
           <div>
             <h2 id="hub-access-title">Entrar en ToolHub</h2>
-            <p className="hub-subtle">Elige cómo iniciar sesión.</p>
+            <p className="hub-subtle">{preview ? "Validación privada · acceso de administrador" : "Inicia sesión con tu cuenta autorizada."}</p>
           </div>
-          <div className="hub-segments" role="group" aria-label="Método de acceso">
-            <button type="button" aria-pressed={method === "google"} disabled={pending} onClick={() => select("google")}><GoogleMark /> Google</button>
-            <button type="button" aria-pressed={method === "pin"} disabled={pending} onClick={() => select("pin")}><KeyRound size={17} aria-hidden="true" /> Código</button>
-          </div>
-
           <form onSubmit={submit} className="hub-entry-form" aria-busy={pending}>
             <div className="hub-entry-field">
               {method === "pin" ? <>
@@ -87,7 +77,7 @@ export function LoginForm() {
             </div>
             {error && <p id="hub-entry-error" role="alert" className="hub-entry-error">{error}</p>}
             <button className="hub-primary" type="submit" disabled={pending}>
-              {pending ? (method === "google" ? "Abriendo Google…" : "Comprobando…") : (method === "google" ? "Entrar con Google" : "Entrar con código")}
+              {method === "google" && !pending && <GoogleMark/>}{pending ? (method === "google" ? "Abriendo Google…" : "Comprobando…") : (method === "google" ? "Entrar con Google" : "Entrar con código")}
               <ArrowRight size={17} aria-hidden="true" />
             </button>
           </form>

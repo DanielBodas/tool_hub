@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useSecurity } from "./SecurityProvider";
-import { LogOut, LogIn, Download, Share, X } from "lucide-react";
+import { LogOut, LogIn, Download, Share, X, ShieldCheck } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { usePathname } from "next/navigation";
 
@@ -82,6 +82,7 @@ export function HeaderNav() {
 
         {isUnlocked ? (
           <div className="flex items-center gap-1.5 sm:gap-2">
+            {session?.user?.role === "admin" && <Link href="/admin" aria-label="Administrar usuarios y accesos" title="Administración" className="flex items-center gap-1 min-h-8 rounded-lg px-2 text-primary hover:bg-primary/10"><ShieldCheck size={17}/><span className="hidden sm:inline text-xs font-bold">Administración</span></Link>}
             {session?.user?.name && (
               <span className="text-[11px] font-semibold text-muted-foreground hidden md:inline-block max-w-[100px] truncate">
                 {session.user.name}

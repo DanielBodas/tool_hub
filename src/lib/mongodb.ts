@@ -4,7 +4,9 @@ import fs from "fs";
 import path from "path";
 import net from "net";
 
-const uri = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/platform-db";
+const preview = process.env.VERCEL_ENV === "preview";
+const uri = preview ? process.env.TOOLHUB_PREVIEW_MONGODB_URI || "" :
+  process.env.MONGODB_URI || (!process.env.VERCEL ? "mongodb://127.0.0.1:27017/platform-db" : "");
 
 // -----------------------------------------------------------------------------
 // GRACEFUL MOCK MONGODB CLIENT FALLBACK FOR ENVIRONMENTS WITHOUT RUNNING MONGO
@@ -175,7 +177,8 @@ const options = {
 };
 
 async function createClientPromise(): Promise<any> {
-  const isLocalHost = uri.includes("localhost") || uri.includes("127.0.0.1");
+  if (!uri) throw new Error("Missing isolated MongoDB configuration");
+  const isLocalHost = !process.env.VERCEL && (uri.includes("localhost") || uri.includes("127.0.0.1"));
 
   if (isLocalHost) {
     const isRunning = await checkMongoRunning();

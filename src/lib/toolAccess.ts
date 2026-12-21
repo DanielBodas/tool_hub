@@ -1,109 +1,74 @@
-import { loadAllToolEnvs } from "./env.ts";
+import { getServerSession } from "next-auth";
+import { authOptions } from "./auth";
+import { getTools } from "@/config/tools";
+import { loadAllToolEnvs } from "./env";
+import { canAccess, isEmail, isPreview, normalizeEmail, principalFor, workspaceFor, workspaceToken, sameText, hash, logicalNamespace, type AccessPolicy, type Workspace, type Principal } from "./access-policy";
+import type { Collection } from "mongodb";
 
-/**
- * Determines whether an authenticated user is allowed direct access to a specific tool
- * based on the tool's ALLOWED_USERS environment variable.
- *
- * Rules:
- *  - Admin users (role === "admin") always have direct access.
- *  - If <TOOL_ID_UPPER>_ALLOWED_USERS is empty or not set, NO standard Google user has direct access.
- *    (They must be explicitly listed or use the tool PIN).
- *  - If <TOOL_ID_UPPER>_ALLOWED_USERS contains a comma-separated list of emails,
- *    only those exact emails (case-insensitive) have direct access.
- *
- * @param toolId    - The kebab-case tool ID (e.g. "finance-tracker")
- * @param userEmail - The email from the Google/NextAuth session
- * @param userRole  - The role from the session token (e.g. "admin" | "user")
- * @returns true if the user is allowed direct access, false if blocked / must use PIN
- */
-export function isUserAllowedForTool(
-  toolId: string,
-  userEmail: string | null | undefined,
-  userRole: string | null | undefined,
-): boolean {
-  // Admins always have unrestricted access
-  if (userRole === "admin") return true;
-
-  // No email → no access
-  if (!userEmail) return false;
-
-  loadAllToolEnvs();
-
-  const envVarName = `${toolId.replace(/-/g, "_").toUpperCase()}_ALLOWED_USERS`;
-  const allowedUsersRaw = process.env[envVarName];
-
-  // If the variable is not set or empty, nobody from Google has direct access
-  if (!allowedUsersRaw || allowedUsersRaw.trim() === "") {
-    return false;
-  }
-
-  // Parse and compare emails (case-insensitive, trimmed)
-  const allowedEmails = allowedUsersRaw
-    .split(",")
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
-
-  return allowedEmails.includes(userEmail.toLowerCase());
+type Stored = AccessPolicy & { _id: string };
+export async function currentPrincipal() {
+  const user = (await getServerSession(authOptions))?.user;
+  return principalFor(user?.identity, user?.email);
 }
-
-/**
- * Determines whether a tool should be visible on the dashboard for users without direct access,
- * based on the tool's environment variables (e.g. <TOOL_ID_UPPER>_VISIBLE_WITHOUT_ACCESS).
- *
- * Defaults to false if not configured or set to false/0.
- */
-export function isToolVisibleWithoutAccess(toolId: string): boolean {
+async function policyCollection(): Promise<Collection<Stored>> {
+  const { default: promise } = await import("./mongodb");
+  const client = await promise;
+  const preview = isPreview();
+  const branch = process.env.VERCEL_GIT_COMMIT_REF;
+  if (preview && !branch) throw new Error("Missing validation branch");
+  return client.db(preview ? "toolhub_validation" : "toolhub_access").collection(preview ? "policy_" + hash(branch!) : "policy");
+}
+export async function readPolicy(): Promise<AccessPolicy> {
+  const tools = await getTools();
+  const saved = await (await policyCollection()).findOne({ _id: "access-v1" });
+  if (saved) return { revision: saved.revision, users: saved.users, tools: saved.tools };
+  // One-time migration: existing allowlists are preserved until the first admin save.
   loadAllToolEnvs();
-
-  const toolKey = toolId.replace(/-/g, "_").toUpperCase();
-  const envVarNames = [
-    `${toolKey}_VISIBLE_WITHOUT_ACCESS`,
-    `${toolKey}_PUBLIC_VISIBLE`,
-    `${toolKey}_VISIBLE_UNAUTHORIZED`,
-    `${toolKey}_VISIBLE_TO_ALL`,
-  ];
-
-  for (const varName of envVarNames) {
-    const rawVal = process.env[varName];
-    if (rawVal !== undefined) {
-      const val = rawVal.trim().toLowerCase();
-      if (val === "true" || val === "1" || val === "yes") {
-        return true;
-      }
+  const grants = new Map<string, string[]>();
+  if (!isPreview()) for (const tool of tools) {
+    for (const email of (process.env[tool.id.replace(/-/g, "_").toUpperCase() + "_ALLOWED_USERS"] || "").split(",").map(normalizeEmail)) {
+      if (!isEmail(email)) continue;
+      grants.set(email, [...new Set([...(grants.get(email) || []), tool.id])]);
     }
   }
-
-  return false;
+  return { revision: null, users: [...grants].map(([email, tools]) => ({ email, tools })), tools: tools.map(t => ({id:t.id, mode:"shared", version:0})) };
 }
-
-/**
- * Determines whether a tool card should be displayed on the dashboard for a user.
- *
- * Rules:
- *  1. Admin users (role === "admin") see all tools.
- *  2. Users with the auth_dashboard cookie see all tools.
- *  3. Users with the auth_tool_<toolId> cookie see this tool.
- *  4. Whitelisted users (isUserAllowedForTool === true) see this tool.
- *  5. Otherwise, the tool is visible ONLY if <TOOL_ID_UPPER>_VISIBLE_WITHOUT_ACCESS is true.
- */
-export function isToolVisibleForUser(
-  toolId: string,
-  userEmail: string | null | undefined,
-  userRole: string | null | undefined,
-  cookieStore?: { get: (name: string) => { value: string } | undefined } | null,
-): boolean {
-  // Admins see all tools
-  if (userRole === "admin") return true;
-
-  // Unlocked dashboard cookie grants access to all tools
-  if (cookieStore?.get("auth_dashboard")?.value === "true") return true;
-
-  // Specific tool cookie grants access to this tool
-  if (cookieStore?.get(`auth_tool_${toolId}`)?.value === "true") return true;
-
-  // Whitelisted user email grants access
-  if (isUserAllowedForTool(toolId, userEmail, userRole)) return true;
-
-  // User has no direct access: fallback to tool's visibility environment variable
-  return isToolVisibleWithoutAccess(toolId);
+export async function savePolicy(next: AccessPolicy, expected: string | null) {
+  const collection = await policyCollection();
+  try {
+    const result = await collection.updateOne({ _id: "access-v1", revision: expected }, { $set: next }, { upsert: expected === null });
+    return result.modifiedCount === 1 || result.upsertedCount === 1;
+  } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === 11000) return false;
+    throw error;
+  }
+}
+export async function readToolContext(toolId: string, viewAs?: string, principal?: Principal | null) {
+  const actor = principal === undefined ? await currentPrincipal() : principal;
+  if (!actor) return null;
+  try { return workspaceFor(await readPolicy(), actor, toolId, viewAs); } catch { return null; }
+}
+export async function authorizeTool(toolId: string, request: Request) {
+  const viewAs = request.headers.get("x-toolhub-view-user") || undefined;
+  const access = await readToolContext(toolId, viewAs);
+  if (!access) return null;
+  const token = request.headers.get("x-toolhub-workspace");
+  const mutation = request.method !== "GET" && request.method !== "HEAD";
+  if (mutation && (access.readOnly || !token || request.headers.get("sec-fetch-site") === "cross-site")) return null;
+  if ((viewAs && !token) || (token && !sameText(token, workspaceToken(access)))) return null;
+  return access;
+}
+export async function toolDatabase(workspace: Workspace, name: string) {
+  const { default: promise } = await import("./mongodb");
+  const client = await promise;
+  const { database, prefix } = logicalNamespace(workspace, name);
+  const db = client.db(database);
+  // A logical workspace has no reference to another user's collections.
+  return { collection: (collection: string) => db.collection(prefix + collection) };
+}
+export function visibleTools(policy: AccessPolicy, principal: Principal, ids: string[]) {
+  return ids.filter(id => canAccess(policy, principal, id));
+}
+export function publicWorkspace(workspace: Workspace) {
+  return { token: workspaceToken(workspace), mode: workspace.mode, readOnly: workspace.readOnly, owner: workspace.owner, viewAs: workspace.readOnly ? workspace.owner : undefined };
 }
