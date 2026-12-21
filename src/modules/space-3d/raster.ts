@@ -2,8 +2,9 @@ import type { Geometry } from "./geometry";
 export type View = { az:number; el:number; zoom:number; cut:boolean; roof:boolean; x:number; y:number; low:boolean };
 export const defaultView: View = { az:-2.32,el:.82,zoom:1,cut:true,roof:false,x:0,y:0,low:false };
 export function renderer(canvas: HTMLCanvasElement, geometry:Geometry) {
-  const ctx=canvas.getContext("2d",{alpha:true});
-  if(!ctx) throw Error("Este navegador no permite utilizar el visor 3D.");
+  const context=canvas.getContext("2d",{alpha:true});
+  if(!context) throw Error("Este navegador no permite utilizar el visor 3D.");
+  const ctx: CanvasRenderingContext2D=context;
   const shadeCache=geometry.parts.map(part=>{
     const colors=new Uint32Array(part.normals.length/3);
     for(let i=0,j=0;i<colors.length;i++,j+=3){

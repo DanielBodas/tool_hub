@@ -63,7 +63,7 @@ export async function POST(request: Request) {
       let name = textField(data.name, 100, true);
       const note = textField(data.note, 1200), label = textField(data.label, 80, true), filename = textField(data.filename, 180, true);
       if (!name || note === null || !label || !filename || !/\.glb$/i.test(filename) || !validSize(data.size)) return invalid("Usa un archivo GLB válido.");
-      let projectId = randomUUID();
+      let projectId: string = randomUUID();
       if (data.projectId !== null && data.projectId !== undefined) {
         if (!validId(data.projectId)) return invalid();
         const previous = await models.findOne({ projectId: data.projectId, state: "ready" });
