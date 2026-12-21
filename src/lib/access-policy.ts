@@ -54,3 +54,11 @@ export function logicalNamespace(workspace: Workspace, db: string, env = process
   }
   return { database: db, prefix: workspace.mode === "individual" ? "u_" + hash(workspace.toolId + user) + "_" : "" };
 }
+export function workspaceRequestAllowed(workspace: Workspace, request: Request, secret = authSecret()) {
+  const viewAs = request.headers.get("x-toolhub-view-user");
+  const token = request.headers.get("x-toolhub-workspace");
+  const mutation = request.method !== "GET" && request.method !== "HEAD";
+  if (mutation && (workspace.readOnly || !token || request.headers.get("sec-fetch-site") === "cross-site")) return false;
+  if ((viewAs && !token) || (token && !sameText(token, workspaceToken(workspace, secret)))) return false;
+  return true;
+}

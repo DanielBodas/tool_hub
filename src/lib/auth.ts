@@ -13,7 +13,7 @@ if (isPreview() && process.env.VERCEL_URL) process.env.NEXTAUTH_URL = "https://"
 
 export const authOptions: NextAuthOptions = {
   secret: authSecret(),
-  session: { strategy: "jwt", maxAge: 30 * 24 * 60 * 60 },
+  session: { strategy: "jwt", maxAge: isPreview() ? 24 * 60 * 60 : 30 * 24 * 60 * 60 },
   providers: [
     ...(!isPreview() ? [GoogleProvider({ clientId: process.env.GOOGLE_CLIENT_ID || "placeholder", clientSecret: process.env.GOOGLE_CLIENT_SECRET || "placeholder" })] : []),
     ...(previewCodeEnabled() ? [CredentialsProvider({

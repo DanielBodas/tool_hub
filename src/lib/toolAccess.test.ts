@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { principalFor, workspaceFor, workspaceToken, logicalNamespace, PREVIEW_IDENTITY, type AccessPolicy } from "./access-policy.ts";
+import { principalFor, workspaceFor, workspaceToken, workspaceRequestAllowed, logicalNamespace, PREVIEW_IDENTITY, type AccessPolicy } from "./access-policy.ts";
 const env = { TOOLHUB_ADMIN_EMAILS:"owner@example.com", TOOLHUB_PREVIEW_CODE:"long-preview-code-1234567890", VERCEL:"1", VERCEL_ENV:"production", NODE_ENV:"production" } as const;
 const policy:AccessPolicy={revision:null,users:[{email:"a@example.com",tools:["gym"]},{email:"b@example.com",tools:["gym"]}],tools:[{id:"gym",mode:"individual",version:1}]};
 const admin=principalFor("google","OWNER@example.com",env)!;
@@ -38,4 +38,16 @@ test("preview always uses restricted validation database and isolates branches",
  const y=logicalNamespace(w,"production_db",{...env,VERCEL_ENV:"preview",VERCEL_GIT_COMMIT_REF:"feature/b"});
  assert.equal(x.database,"toolhub_validation");assert.notEqual(x.prefix,y.prefix);
  assert.throws(()=>logicalNamespace(w,"production_db",{...env,VERCEL_ENV:"preview"}));
+});
+
+test("mutations require the matching scope token and admin inspection never permits writes",()=>{
+  const secret="secret12345678901234567890";
+  const own=workspaceFor(policy,a,"gym")!, view=workspaceFor(policy,admin,"gym",b.email)!;
+  const url="https://toolhub.example/api/gym";
+  assert.equal(workspaceRequestAllowed(own,new Request(url,{method:"POST"}),secret),false);
+  assert.equal(workspaceRequestAllowed(own,new Request(url,{method:"POST",headers:{"x-toolhub-workspace":workspaceToken(own,secret)}}),secret),true);
+  assert.equal(workspaceRequestAllowed(view,new Request(url,{method:"POST",headers:{"x-toolhub-workspace":workspaceToken(view,secret),"x-toolhub-view-user":b.email}}),secret),false);
+  assert.equal(workspaceRequestAllowed(view,new Request(url,{headers:{"x-toolhub-workspace":workspaceToken(view,secret),"x-toolhub-view-user":b.email}}),secret),true);
+  assert.equal(workspaceRequestAllowed(own,new Request(url,{method:"POST",headers:{"x-toolhub-workspace":workspaceToken(view,secret)}}),secret),false);
+  assert.equal(workspaceRequestAllowed(own,new Request(url,{method:"POST",headers:{"x-toolhub-workspace":workspaceToken(own,secret),"sec-fetch-site":"cross-site"}}),secret),false);
 });

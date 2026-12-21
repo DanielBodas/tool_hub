@@ -1,5 +1,5 @@
 import { authorizeTool, toolDatabase } from "@/lib/toolAccess";
-import type { Workspace } from "@/lib/access-policy";
+import type { Workspace as ToolScope } from "@/lib/access-policy";
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { loadAllToolEnvs } from "@/lib/env";
@@ -23,7 +23,7 @@ const LEGACY_ID = "comparison-workspace";
 type Workspace = {offers:JobOffer[]; concepts:Concept[]; groups:ConceptGroup[];fuel:FuelSettings;mealSaving?:number;gates:DecisionGates};
 type Snapshot = Workspace & {_id:string; revision:string;teamClimateIntroduced?:true};
 
-async function database(access:Workspace){
+async function database(access:ToolScope){
   if(process.env.VERCEL && !(process.env.VERCEL_ENV === "preview" ? process.env.TOOLHUB_PREVIEW_MONGODB_URI : process.env.MONGODB_URI)) throw Error("Missing database configuration");
   return toolDatabase(access, process.env.JOB_OFFER_EVALUATOR_DB_NAME || TOOL);
 }

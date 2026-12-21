@@ -2,7 +2,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "./auth";
 import { getTools } from "@/config/tools";
 import { loadAllToolEnvs } from "./env";
-import { canAccess, isEmail, isPreview, normalizeEmail, principalFor, workspaceFor, workspaceToken, sameText, hash, logicalNamespace, type AccessPolicy, type Workspace, type Principal } from "./access-policy";
+import { canAccess, isEmail, isPreview, normalizeEmail, principalFor, workspaceFor, workspaceToken, workspaceRequestAllowed, hash, logicalNamespace, type AccessPolicy, type Workspace, type Principal } from "./access-policy";
 import type { Collection } from "mongodb";
 
 type Stored = AccessPolicy & { _id: string };
@@ -52,10 +52,7 @@ export async function authorizeTool(toolId: string, request: Request) {
   const viewAs = request.headers.get("x-toolhub-view-user") || undefined;
   const access = await readToolContext(toolId, viewAs);
   if (!access) return null;
-  const token = request.headers.get("x-toolhub-workspace");
-  const mutation = request.method !== "GET" && request.method !== "HEAD";
-  if (mutation && (access.readOnly || !token || request.headers.get("sec-fetch-site") === "cross-site")) return null;
-  if ((viewAs && !token) || (token && !sameText(token, workspaceToken(access)))) return null;
+  if (!workspaceRequestAllowed(access, request)) return null;
   return access;
 }
 export async function toolDatabase(workspace: Workspace, name: string) {
