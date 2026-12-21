@@ -22,7 +22,7 @@ A mini-tool directory **must** contain:
 - Utility functions or helper files needed by the tool.
 
 ### Carga de una herramienta
-- El layout raíz muestra una sola pantalla de carga, por debajo de la cabecera común. El estado de la ruta lo gestiona ToolHub automáticamente.
+- El layout raíz muestra una sola pantalla de carga, por debajo de la cabecera común. `WorkspaceLoadingShell` mantiene el indicador estable al pasar de la carga de ruta a los datos del cliente; solo se mantiene unos milisegundos para evitar parpadeos y nunca añade un segundo splash.
 - Si el módulo también espera datos en el cliente, usa `<ToolOpening />` mientras termina esa primera carga. No es otra pantalla, solo una señal para mantener visible la carga común. No añadas un splash, temporizador ni un indicador a pantalla completa en el módulo.
 - Una actualización parcial o un guardado usa feedback junto al control. Los errores y el acceso denegado se muestran como contenido normal cuando la carga termina.
 
@@ -46,7 +46,7 @@ Use `ToolWorkspace`, `useWorkspace().scopedFetch`, `authorizeTool(request)` and 
 
 ### 🎨 2.5 Maximized Full-Viewport UX (`ToolBaseLayout`)
 - The root `AppHeader` remains mounted on every route, changing its compact content to Panel, Tool Title, and Logout inside tools. It owns the iOS top safe area; `AppFooter` remains hidden inside tools.
-- `ToolBaseLayout` wraps module content only. Use `--app-header-height` for sticky sub-navigation and fixed workspace panels. Keep route and data loading below the shared header; `StartupSplash` runs only for the initial document load.
+- `ToolBaseLayout` wraps module content only. Use `--app-header-height` for sticky sub-navigation and fixed workspace panels. Keep route and data loading below the shared header; The native iOS launch image is only for cold starts; `WorkspaceLoadingShell` handles actual document/route/data loading. Never add a timed splash to individual pages.
 
 ---
 

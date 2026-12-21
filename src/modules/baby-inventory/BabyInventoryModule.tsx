@@ -39,6 +39,7 @@ export function BabyInventoryModule() {
   const purchaseFormId = useId();
   const [inventory, setInventory] = useState<Inventory>(emptyInventory);
   const [loading, setLoading] = useState(true);
+  const [initialLoad, setInitialLoad] = useState(true);
   const [loadVersion, setLoadVersion] = useState(0);
   const [loadFailed, setLoadFailed] = useState(false);
   const [tab, setTab] = useState<"stock" | "offers" | "charts">("stock");
@@ -105,7 +106,7 @@ export function BabyInventoryModule() {
       setStockOutOfSync(false);
       setInventory(data);
     }).catch(() => { if (!controller.signal.aborted) setLoadFailed(true); }).finally(() => {
-      if (!controller.signal.aborted) setLoading(false);
+      if (!controller.signal.aborted) { setLoading(false); setInitialLoad(false); }
     });
     return () => controller.abort();
   }, [loadVersion]);
@@ -406,7 +407,7 @@ export function BabyInventoryModule() {
         <EditorError error={error} />
       </form>
     </BabyDialog>}
-    {loading ? <ToolOpening /> : loadFailed ? <div className={`${surface} ${compactForm}`}>
+    {loading ? (initialLoad ? <ToolOpening /> : <div className={`${surface} ${compactForm}`} role="status" aria-busy="true"><p className="text-sm text-muted-foreground">Actualizando inventario…</p></div>) : loadFailed ? <div className={`${surface} ${compactForm}`}>
       <p role="alert">No se pudo cargar el inventario.</p><button className={secondary} onClick={() => { setLoading(true); setLoadFailed(false); setLoadVersion(v => v + 1); }}>Reintentar</button>
     </div> : tab === "stock" ? <>
       <span className="sr-only" aria-live="polite">{stockPending ? "Guardando stock" : ""}</span>

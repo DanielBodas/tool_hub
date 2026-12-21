@@ -105,7 +105,7 @@ select.hub-input {
 .hub-entry :is(a, button, select, input):focus-visible, .hub-dashboard :is(a, button, select, summary):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 .hub-loading { display: grid; justify-items: center; align-content: center; gap: .52rem; min-height: 12rem; padding: 1.35rem; text-align: center; }
-.hub-loading-mark { width: 2.65rem; height: 2.65rem; border-radius: .75rem; }
+.hub-loading-mark { width: 3.5rem; height: 3.5rem; border-radius: 1rem; }
 .hub-loading-title { font-size: .9rem; font-weight: 720; }
 .hub-loading-track { overflow: hidden; width: 4.2rem; height: .22rem; border-radius: 99px; background: var(--muted); }
 .hub-loading-track span { display: block; width: 40%; height: 100%; border-radius: inherit; background: var(--primary); animation: hub-loading 1.2s ease-in-out infinite alternate; }
@@ -131,21 +131,20 @@ select.hub-input {
   .hub-tool-name { font-size: .96rem; }
 }
 
-/*
- * Route resolution and client bootstrap signal the same persistent surface.
- * Ignore dormant streamed/Offscreen nodes. Only the workspace is swapped, so
- * the root header stays available even if the request is taking a while.
- */
+/* One surface below the persistent header. The CSS fallback covers the first
+ * streamed paint before React hydrates. The controller then bridges short
+ * route/data gaps without exposing underlying content or restarting the logo. */
 .tool-opening-feedback {
   display: none;
   position: fixed;
   inset: var(--app-header-height) 0 env(safe-area-inset-bottom, 0px);
   z-index: 35;
   background: var(--background);
+  overflow: hidden;
 }
 .tool-opening-content { display: flex; }
-.tool-opening-shell:has(> .tool-opening-content [data-tool-opening]:not([hidden] *, [style*="display: none"], [style*="display: none"] *)) {
+.tool-opening-shell[data-opening-held],
+.tool-opening-shell:not([data-opening-managed]):has(> .tool-opening-content [data-tool-opening]:not([hidden], [hidden] *, [style*="display: none"], [style*="display: none"] *, [style*="display:none"], [style*="display:none"] *)) {
   > .tool-opening-feedback { display: flex; }
-  /* WebKit can leave streamed content stuck if display:none is toggled on its ancestor. */
   > .tool-opening-content { visibility: hidden; pointer-events: none; }
 }
