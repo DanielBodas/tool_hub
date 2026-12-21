@@ -34,7 +34,7 @@ Tools are automatically discovered by scanning `src/modules/` at server runtime 
 ### 🔐 2.3 Configuration and isolated validation
 
 - Production: `MONGODB_URI`, `TOOLHUB_PRODUCTION_AUTH_SECRET`, Google OAuth credentials and `TOOLHUB_ADMIN_EMAILS`. Existing per-tool database names remain unchanged.
-- Preview: `TOOLHUB_PREVIEW_MONGODB_URI` (a database user restricted to `toolhub_validation`), `TOOLHUB_PREVIEW_AUTH_SECRET`, `TOOLHUB_PREVIEW_CODE` (at least 24 characters), and Vercel Deployment Protection. No production secret or external side effect in Preview.
+- Preview: `TOOLHUB_PREVIEW_MONGODB_URI` (a database user restricted to `toolhub_validation`), `TOOLHUB_PREVIEW_AUTH_SECRET`, `TOOLHUB_PREVIEW_CODE` (at least 24 characters, or a four-digit PIN exclusively in hosted Preview behind Vercel Deployment Protection), and Vercel Deployment Protection. Short PINs must never be the sole protection or be enabled in Production. No production secret or external side effect in Preview.
 - Each branch gets its own namespace within the Preview database, stable across commits, with no production data.
 - Never commit secrets; deployment environment always overrides module .env defaults.
 

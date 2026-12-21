@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { principalFor, workspaceFor, workspaceToken, workspaceRequestAllowed, logicalNamespace, PREVIEW_IDENTITY, type AccessPolicy } from "./access-policy.ts";
+import { previewCodeEnabled, principalFor, workspaceFor, workspaceToken, workspaceRequestAllowed, logicalNamespace, PREVIEW_IDENTITY, type AccessPolicy } from "./access-policy.ts";
 const env = { TOOLHUB_ADMIN_EMAILS:"owner@example.com", TOOLHUB_PREVIEW_CODE:"long-preview-code-1234567890", VERCEL:"1", VERCEL_ENV:"production", NODE_ENV:"production" } as const;
 const policy:AccessPolicy={revision:null,users:[{email:"a@example.com",tools:["gym"]},{email:"b@example.com",tools:["gym"]}],tools:[{id:"gym",mode:"individual",version:1}]};
 const admin=principalFor("google","OWNER@example.com",env)!;
@@ -50,4 +50,17 @@ test("mutations require the matching scope token and admin inspection never perm
   assert.equal(workspaceRequestAllowed(view,new Request(url,{headers:{"x-toolhub-workspace":workspaceToken(view,secret),"x-toolhub-view-user":b.email}}),secret),true);
   assert.equal(workspaceRequestAllowed(own,new Request(url,{method:"POST",headers:{"x-toolhub-workspace":workspaceToken(view,secret)}}),secret),false);
   assert.equal(workspaceRequestAllowed(own,new Request(url,{method:"POST",headers:{"x-toolhub-workspace":workspaceToken(own,secret),"sec-fetch-site":"cross-site"}}),secret),false);
+});
+
+test("four-digit validation PIN is accepted only in hosted Preview", () => {
+  const pin = { ...env, TOOLHUB_PREVIEW_CODE: "2468" };
+  assert.equal(previewCodeEnabled(pin), false);
+  assert.equal(principalFor("preview", PREVIEW_IDENTITY, pin), null);
+  const preview = { ...pin, VERCEL_ENV: "preview" };
+  assert.equal(previewCodeEnabled(preview), true);
+  assert.equal(principalFor("preview", PREVIEW_IDENTITY, preview)?.admin, true);
+  assert.equal(previewCodeEnabled({ ...preview, TOOLHUB_PREVIEW_CODE: "12ab" }), false);
+  assert.equal(previewCodeEnabled({ ...preview, TOOLHUB_PREVIEW_CODE: "" }), false);
+  assert.equal(previewCodeEnabled({ ...preview, VERCEL: "" }), false);
+  assert.equal(previewCodeEnabled({ ...pin, VERCEL: "", VERCEL_ENV: "", NODE_ENV: "development" }), false);
 });

@@ -10,7 +10,13 @@ export const normalizeEmail = (value: unknown) => typeof value === "string" ? va
 export const isEmail = (email: string) => email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && !email.endsWith(".invalid");
 export const isPreview = (env = process.env) => env.VERCEL_ENV === "preview";
 export const isLocal = (env = process.env) => !env.VERCEL && env.NODE_ENV !== "production";
-export const previewCodeEnabled = (env = process.env) => (isPreview(env) || isLocal(env)) && (env.TOOLHUB_PREVIEW_CODE?.length ?? 0) >= 24;
+export function previewCodeEnabled(env = process.env) {
+  const code = env.TOOLHUB_PREVIEW_CODE ?? "";
+  // A short PIN is only for hosted Preview deployments behind Vercel Deployment
+  // Protection. Never enable credentials in Production or accept short local codes.
+  if (isPreview(env)) return code.length >= 24 || (!!env.VERCEL && /^\d{4}$/.test(code));
+  return isLocal(env) && code.length >= 24;
+}
 export function isAdminEmail(email: string, env = process.env) {
   return !!email && (env.TOOLHUB_ADMIN_EMAILS || "").split(",").map(normalizeEmail).includes(normalizeEmail(email));
 }
