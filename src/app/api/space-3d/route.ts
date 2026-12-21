@@ -1,6 +1,7 @@
+import { authorizeTool, toolDatabase } from "@/lib/toolAccess";
+import type { Workspace } from "@/lib/access-policy";
 import { randomUUID } from "node:crypto";
 import type { Collection } from "mongodb";
-import { spaceAccess } from "@/modules/space-3d/access";
 import { CHUNK_BYTES, chunkLength, textField, validId, validSize, validateGlbHeader, type ModelVersion } from "@/modules/space-3d/model";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,11 +15,10 @@ const unavailable = () => reply({ error: "No se pudo acceder al almacenamiento d
 function mutation(request: Request) {
   return request.headers.get("sec-fetch-site") !== "cross-site" && request.headers.get("content-type")?.startsWith("application/json");
 }
-async function store(): Promise<{ models: Collection<Stored>; chunks: Collection<Chunk> }> {
+async function store(access: Workspace): Promise<{ models: Collection<Stored>; chunks: Collection<Chunk> }> {
   const name = process.env.SPACE_3D_DB_NAME || "toolhub_space3d";
-  if (!/^[\w-]{1,45}$/.test(name) || (process.env.VERCEL && !process.env.MONGODB_URI)) throw new Error("Missing storage configuration");
-  const { default: promise } = await import("@/lib/mongodb");
-  const db = (await promise).db(process.env.VERCEL_ENV === "preview" ? name + "_preview" : name);
+  if (!/^[\w-]{1,45}$/.test(name) || (process.env.VERCEL && !(process.env.VERCEL_ENV === "preview" ? process.env.TOOLHUB_PREVIEW_MONGODB_URI : process.env.MONGODB_URI))) throw new Error("Missing storage configuration");
+  const db = await toolDatabase(access, name);
   return { models: db.collection("models"), chunks: db.collection("model_chunks") };
 }
 function publicVersion(model: Stored): ModelVersion {
@@ -38,9 +38,10 @@ function bad(error: unknown) {
   return unavailable();
 }
 export async function GET(request: Request) {
-  if (!(await spaceAccess()).allowed) return forbidden();
+  const access = await authorizeTool("space-3d", request);
+  if (!access) return forbidden();
   try {
-    const { models, chunks } = await store();
+    const { models, chunks } = await store(access);
     const q = new URL(request.url).searchParams;
     if (q.has("id")) {
       const id = q.get("id"), index = Number(q.get("chunk"));
@@ -55,10 +56,11 @@ export async function GET(request: Request) {
   } catch { return unavailable(); }
 }
 export async function POST(request: Request) {
-  if (!(await spaceAccess()).allowed) return forbidden();
+  const access = await authorizeTool("space-3d", request);
+  if (!access) return forbidden();
   if (!mutation(request)) return invalid();
   try {
-    const data = await body(request, 12000), { models, chunks } = await store();
+    const data = await body(request, 12000), { models, chunks } = await store(access);
     if (data.action === "create") {
       let name = textField(data.name, 100, true);
       const note = textField(data.note, 1200), label = textField(data.label, 80, true), filename = textField(data.filename, 180, true);
@@ -92,12 +94,13 @@ export async function POST(request: Request) {
   } catch (error) { return bad(error); }
 }
 export async function PUT(request: Request) {
-  if (!(await spaceAccess()).allowed) return forbidden();
+  const access = await authorizeTool("space-3d", request);
+  if (!access) return forbidden();
   if (!mutation(request)) return invalid();
   try {
     const data = await body(request, 1_500_000);
     if (!validId(data.id) || typeof data.index !== "number" || typeof data.data !== "string" || !/^[A-Za-z0-9+/]+={0,2}$/.test(data.data)) return invalid();
-    const { models, chunks } = await store();
+    const { models, chunks } = await store(access);
     const model = await models.findOne({ _id: data.id, state: "uploading" });
     if (!model) return missing();
     const bytes = chunkLength(model.size, data.index), decoded = Buffer.from(data.data, "base64");
@@ -109,12 +112,13 @@ export async function PUT(request: Request) {
   } catch (error) { return bad(error); }
 }
 export async function PATCH(request: Request) {
-  if (!(await spaceAccess()).allowed) return forbidden();
+  const access = await authorizeTool("space-3d", request);
+  if (!access) return forbidden();
   if (!mutation(request)) return invalid();
   try {
     const data = await body(request, 12000), name = textField(data.name, 100, true), note = textField(data.note, 1200), label = textField(data.label, 80, true);
     if (!validId(data.id) || !name || note === null || !label) return invalid();
-    const { models } = await store(), old = await models.findOne({ _id: data.id, state: "ready" });
+    const { models } = await store(access), old = await models.findOne({ _id: data.id, state: "ready" });
     if (!old) return missing();
     const updatedAt = new Date().toISOString();
     await models.updateMany({ projectId: old.projectId }, { $set: { name } });
@@ -123,12 +127,13 @@ export async function PATCH(request: Request) {
   } catch (error) { return bad(error); }
 }
 export async function DELETE(request: Request) {
-  if (!(await spaceAccess()).allowed) return forbidden();
+  const access = await authorizeTool("space-3d", request);
+  if (!access) return forbidden();
   if (!mutation(request)) return invalid();
   try {
     const data = await body(request, 2000);
     if (!validId(data.id)) return invalid();
-    const { models, chunks } = await store();
+    const { models, chunks } = await store(access);
     // Delete metadata first so no new downloads can start for this version.
     await models.deleteOne({ _id: data.id });
     await chunks.deleteMany({ modelId: data.id });

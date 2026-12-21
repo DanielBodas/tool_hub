@@ -1,4 +1,5 @@
 "use client";
+import { useWorkspace } from "@/components/WorkspaceProvider";
 
 import React, { useState, useMemo, useEffect } from "react";
 import { ToolOpening } from "@/components/ToolOpening";
@@ -176,6 +177,7 @@ function migrateData(loadedData: LegacyData | null | undefined): GlobalData {
 }
 
 export function BabyLeavePlannerModule() {
+  const { scopedFetch } = useWorkspace();
   const [isLoaded, setIsLoaded] = useState(false);
   const [saveStatus, setSaveStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [globalData, setGlobalData] = useState<GlobalData>({
@@ -269,7 +271,7 @@ export function BabyLeavePlannerModule() {
 
   // Migration and Data Loading
   useEffect(() => {
-    fetch("/api/baby-leave-planner")
+    scopedFetch("/api/baby-leave-planner")
       .then((res) => res.json())
       .then((data) => {
         const migrated = migrateData(data);
@@ -292,7 +294,7 @@ export function BabyLeavePlannerModule() {
     setSaveStatus("saving");
     const timeout = setTimeout(async () => {
       try {
-        const response = await fetch("/api/baby-leave-planner", {
+        const response = await scopedFetch("/api/baby-leave-planner", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(globalData),
@@ -869,7 +871,7 @@ export function BabyLeavePlannerModule() {
   // Sync / Refresh handler
   const handleRefresh = () => {
     setIsLoaded(false);
-    fetch("/api/baby-leave-planner")
+    scopedFetch("/api/baby-leave-planner")
       .then((res) => res.json())
       .then((data) => {
         setGlobalData(migrateData(data));

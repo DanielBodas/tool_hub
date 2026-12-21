@@ -1,10 +1,6 @@
+import { authorizeTool, toolDatabase } from "@/lib/toolAccess";
 import { NextResponse } from "next/server";
-import clientPromise from "@/lib/mongodb";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
-import { cookies } from "next/headers";
 import { loadAllToolEnvs } from "@/lib/env";
-import { isUserAllowedForTool } from "@/lib/toolAccess";
 import crypto from "crypto";
 
 loadAllToolEnvs();
@@ -46,34 +42,16 @@ const DEFAULT_BLANKETS = [
   { name: "Manta algodón", margin: 0.200, label: "Manta algodón (+200g)" }
 ];
 
-async function isAuthorized(): Promise<boolean> {
-  const session = await getServerSession(authOptions);
-  if (session) {
-    const isAllowed = isUserAllowedForTool(
-      "baby-weight-tracker",
-      session.user?.email,
-      session.user?.role,
-    );
-    if (isAllowed) return true;
-  }
 
-  const cookieStore = await cookies();
-  const isUnlocked =
-    cookieStore.get("auth_tool_baby-weight-tracker")?.value === "true" ||
-    cookieStore.get("auth_dashboard")?.value === "true";
 
-  return isUnlocked;
-}
-
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const authorized = await isAuthorized();
-    if (!authorized) {
+    const access = await authorizeTool("baby-weight-tracker", request);
+    if (!access) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const client = await clientPromise;
-    const db = client.db(
+    const db = await toolDatabase(access, 
       process.env.BABY_WEIGHT_TRACKER_DB_NAME || "baby-weight-tracker",
     );
 
@@ -123,14 +101,13 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const authorized = await isAuthorized();
-    if (!authorized) {
+    const access = await authorizeTool("baby-weight-tracker", request);
+    if (!access) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     const body = await request.json();
-    const client = await clientPromise;
-    const db = client.db(
+    const db = await toolDatabase(access, 
       process.env.BABY_WEIGHT_TRACKER_DB_NAME || "baby-weight-tracker",
     );
 
@@ -193,8 +170,8 @@ export async function POST(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    const authorized = await isAuthorized();
-    if (!authorized) {
+    const access = await authorizeTool("baby-weight-tracker", request);
+    if (!access) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
@@ -215,8 +192,7 @@ export async function DELETE(request: Request) {
       return NextResponse.json({ error: "Missing weight record ID" }, { status: 400 });
     }
 
-    const client = await clientPromise;
-    const db = client.db(
+    const db = await toolDatabase(access, 
       process.env.BABY_WEIGHT_TRACKER_DB_NAME || "baby-weight-tracker",
     );
 

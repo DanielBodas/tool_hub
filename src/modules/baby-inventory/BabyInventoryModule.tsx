@@ -1,4 +1,5 @@
 "use client";
+import { useWorkspace } from "@/components/WorkspaceProvider";
 
 import { ToolOpening } from "@/components/ToolOpening";
 import "./workspace.css";
@@ -15,8 +16,8 @@ import { OfferCharts, type ChartView } from "./OfferCharts";
 import { InventoryEmpty, ProductIcon } from "./InventoryVisuals";
 
 const endpoint = "/api/baby-inventory";
-async function persist(next: Inventory, signal?: AbortSignal): Promise<Inventory> {
-  const response = await fetch(endpoint, { signal, method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(next) });
+async function persist(scopedFetch: typeof fetch, next: Inventory, signal?: AbortSignal): Promise<Inventory> {
+  const response = await scopedFetch(endpoint, { signal, method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(next) });
   const result = await response.json();
   if (!response.ok) throw new Error(result.error || "No se pudo guardar.");
   return result;
@@ -34,6 +35,7 @@ const money = (name: string, value?: number, required = false) =>
   <input className={field} name={name} type="text" inputMode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" placeholder="0,00" defaultValue={value === undefined ? undefined : String(value / 100).replace(".", ",")} required={required} />;
 
 export function BabyInventoryModule() {
+  const { scopedFetch } = useWorkspace();
   const purchaseFormId = useId();
   const [inventory, setInventory] = useState<Inventory>(emptyInventory);
   const [loading, setLoading] = useState(true);
@@ -96,7 +98,7 @@ export function BabyInventoryModule() {
 
   useEffect(() => {
     const controller = new AbortController();
-    fetch(endpoint, { signal: controller.signal, cache: "no-store" }).then(async r => {
+    scopedFetch(endpoint, { signal: controller.signal, cache: "no-store" }).then(async r => {
       if (!r.ok) throw Error();
       const data: Inventory = await r.json();
       confirmed.current = visible.current = data;
@@ -157,7 +159,7 @@ export function BabyInventoryModule() {
     if (lock.current || stockRequest.current || queued.current || stockOutOfSync) return;
     lock.current = true; setSaving(true); setError(""); setNotice("");
     try {
-      const result = await persist(next);
+      const result = await persist(scopedFetch, next);
       confirmed.current = visible.current = result;
       setInventory(result); setNotice(message); setEditor(null);
       if (nextTab) setTab(nextTab);
@@ -175,7 +177,7 @@ export function BabyInventoryModule() {
       while (queued.current) {
         const batch = queued.current;
         queued.current = null;
-        const saved = await persist({ ...batch, revision: confirmed.current.revision }, AbortSignal.timeout(10000));
+        const saved = await persist(scopedFetch, { ...batch, revision: confirmed.current.revision }, AbortSignal.timeout(10000));
         confirmed.current = saved;
         visible.current = rebaseStock(saved, queued.current);
         setInventory(visible.current);
@@ -186,7 +188,7 @@ export function BabyInventoryModule() {
       setStockRecovering(true);
       // Do not retry a write with an unknown outcome or overwrite another device.
       try {
-        const response = await fetch(endpoint, { cache: "no-store", signal: AbortSignal.timeout(10000) });
+        const response = await scopedFetch(endpoint, { cache: "no-store", signal: AbortSignal.timeout(10000) });
         if (!response.ok) throw Error();
         confirmed.current = await response.json();
         setError("Se ha actualizado el stock desde el servidor. Revisa las cantidades antes de repetir los cambios.");

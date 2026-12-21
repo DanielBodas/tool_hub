@@ -1,4 +1,5 @@
 "use client";
+import { useWorkspace } from "@/components/WorkspaceProvider";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Box, ChevronDown, Download, FileUp, Loader2, Pencil, Plus, Search, Trash2, Upload, X } from "lucide-react";
 import { ToolOpening } from "@/components/ToolOpening";
@@ -12,8 +13,8 @@ type Modal = "new"|"version"|"edit"|"delete"|null;
 const mb=(n:number)=>`${(n/1024/1024).toLocaleString("es-ES",{maximumFractionDigits:1})} MB`;
 const date=(s:string)=>new Date(s).toLocaleDateString("es-ES",{day:"numeric",month:"short",year:"numeric"});
 function message(e:unknown){return e instanceof Error?e.message:"No se pudo completar la operación."}
-async function request<T>(method="GET", body?:object, query="",signal?:AbortSignal):Promise<T>{
-  const r=await fetch(endpoint+query,{method,signal,cache:"no-store",...(body?{headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})});
+async function requestWith<T>(scopedFetch: typeof fetch, method="GET", body?:object, query="",signal?:AbortSignal):Promise<T>{
+  const r=await scopedFetch(endpoint+query,{method,signal,cache:"no-store",...(body?{headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:{})});
   const data=await r.json().catch(()=>({error:"Respuesta no válida del servidor."}));
   if(!r.ok)throw Error(data.error||"No se pudo completar la operación.");
   return data as T;
@@ -21,10 +22,10 @@ async function request<T>(method="GET", body?:object, query="",signal?:AbortSign
 function encode(data:Uint8Array){
   let str="";for(let i=0;i<data.length;i+=16384)str+=String.fromCharCode(...data.subarray(i,i+16384));return btoa(str);
 }
-async function downloadVersion(version:ModelVersion, signal:AbortSignal, progress:(n:number)=>void){
+async function downloadVersionWith(scopedFetch: typeof fetch, version:ModelVersion, signal:AbortSignal, progress:(n:number)=>void){
   const out=new Uint8Array(version.size),count=Math.ceil(version.size/CHUNK_BYTES);
   for(let index=0;index<count;index++){
-    const {data}=await request<{data:string}>("GET",undefined,`?id=${version.id}&chunk=${index}`,signal);
+    const {data}=await requestWith<{data:string}>(scopedFetch,"GET",undefined,`?id=${version.id}&chunk=${index}`,signal);
     const raw=atob(data),expected=Math.min(CHUNK_BYTES,version.size-index*CHUNK_BYTES);
     if(raw.length!==expected)throw Error("El archivo guardado está incompleto.");
     for(let i=0;i<raw.length;i++)out[index*CHUNK_BYTES+i]=raw.charCodeAt(i);
@@ -34,6 +35,9 @@ async function downloadVersion(version:ModelVersion, signal:AbortSignal, progres
   return out.buffer;
 }
 export function Space3DModule(){
+  const { scopedFetch, readOnly } = useWorkspace();
+  const request = useCallback(<T,>(method="GET", body?:object, query="",signal?:AbortSignal) => requestWith<T>(scopedFetch, method, body, query, signal), [scopedFetch]);
+  const downloadVersion = useCallback((version:ModelVersion, signal:AbortSignal, progress:(n:number)=>void) => downloadVersionWith(scopedFetch, version, signal, progress), [scopedFetch]);
   const [versions,setVersions]=useState<ModelVersion[]>([]),[loading,setLoading]=useState(true),[error,setError]=useState(""),[query,setQuery]=useState("");
   const [selectedId,setSelectedId]=useState(""),[buffer,setBuffer]=useState<ArrayBuffer|null>(null),[viewError,setViewError]=useState(""),[viewProgress,setViewProgress]=useState(0);
   const [modal,setModal]=useState<Modal>(null),[name,setName]=useState(""),[note,setNote]=useState(""),[label,setLabel]=useState(""),[file,setFile]=useState<File|null>(null),[busy,setBusy]=useState(false),[progress,setProgress]=useState(0),[formError,setFormError]=useState("");
@@ -101,7 +105,7 @@ export function Space3DModule(){
   function saveFile(){if(!buffer||!selected)return;const url=URL.createObjectURL(new Blob([buffer],{type:"model/gltf-binary"})),a=document.createElement("a");a.href=url;a.download=selected.filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),2000)}
   if(loading)return <ToolOpening/>;
   return <div className="space3d">
-    <div className="space3d-titlebar"><div><h1>Mis espacios</h1><p>{projects.length} {projects.length===1?"proyecto":"proyectos"}</p></div><button className="space3d-primary" onClick={()=>show("new")}><Plus size={19}/> Nuevo espacio</button></div>
+    <div className="space3d-titlebar"><div><h1>Mis espacios</h1><p>{projects.length} {projects.length===1?"proyecto":"proyectos"}</p></div><button className="space3d-primary" disabled={readOnly} onClick={()=>show("new")}><Plus size={19}/> Nuevo espacio</button></div>
     {error&&<div className="space3d-alert" role="alert">{error} <button onClick={()=>void refresh()}>Reintentar</button></div>}
     <div className="space3d-workspace">
       <aside className={selected?"space3d-library has-selection":"space3d-library"}>
@@ -117,16 +121,16 @@ export function Space3DModule(){
         {selected?<><div className="space3d-detailbar"><div className="space3d-detailname"><h2>{selected.name}</h2><p>{mb(selected.size)} · {selected.filename}</p></div>
           <div className="space3d-actions">
             <label className="space3d-version"><span className="sr-only">Versión del modelo</span><select value={selected.id} onChange={e=>{setBuffer(null);setSelectedId(e.target.value)}}>{activeVersions.map(v=><option key={v.id} value={v.id}>{v.label}</option>)}</select></label>
-            <button type="button" aria-label="Subir nueva versión" title="Subir nueva versión" onClick={()=>show("version")}><Upload size={19}/></button>
-            <button type="button" aria-label="Editar proyecto y versión" title="Editar" onClick={()=>show("edit")}><Pencil size={18}/></button>
+            <button type="button" aria-label="Subir nueva versión" title="Subir nueva versión" disabled={readOnly} onClick={()=>show("version")}><Upload size={19}/></button>
+            <button type="button" aria-label="Editar proyecto y versión" title="Editar" disabled={readOnly} onClick={()=>show("edit")}><Pencil size={18}/></button>
             <button type="button" aria-label="Descargar GLB" title="Descargar GLB" disabled={!buffer} onClick={saveFile}><Download size={19}/></button>
-            <button type="button" className="space3d-danger" aria-label="Eliminar versión" title="Eliminar versión" onClick={()=>show("delete")}><Trash2 size={19}/></button>
+            <button type="button" className="space3d-danger" aria-label="Eliminar versión" title="Eliminar versión" disabled={readOnly} onClick={()=>show("delete")}><Trash2 size={19}/></button>
           </div></div>
           {buffer?<ModelViewer key={selected.id} buffer={buffer}/>:<div className="space3d-viewerror" aria-live="polite">
             {viewError?<><Box size={34}/><strong>No se pudo abrir el modelo</strong><p>{viewError}</p><button className="space3d-secondary" onClick={()=>{setViewError("");void downloadVersion(selected,new AbortController().signal,setViewProgress).then(setBuffer).catch(e=>setViewError(message(e)))}}>Reintentar</button></>:<><Loader2 className="animate-spin" size={30}/><strong>Cargando modelo · {viewProgress}%</strong></>}</div>}
           {selected.note&&<div className="space3d-note">{selected.note}</div>}
           <div className="space3d-detailfoot"><span>GLB · {date(selected.createdAt)}</span><span>Desliza para girar · pellizca para acercar</span></div>
-        </>:<div className="space3d-empty"><div className="space3d-emptyicon"><Box size={56} strokeWidth={1.35}/></div><h2>Tu biblioteca de espacios 3D</h2><p>Sube un modelo GLB generado a partir de tus fotos para guardarlo y explorarlo desde cualquier dispositivo.</p><button className="space3d-primary" onClick={()=>show("new")}><FileUp size={19}/> Subir primer modelo</button></div>}
+        </>:<div className="space3d-empty"><div className="space3d-emptyicon"><Box size={56} strokeWidth={1.35}/></div><h2>Tu biblioteca de espacios 3D</h2><p>Sube un modelo GLB generado a partir de tus fotos para guardarlo y explorarlo desde cualquier dispositivo.</p><button className="space3d-primary" disabled={readOnly} onClick={()=>show("new")}><FileUp size={19}/> Subir primer modelo</button></div>}
       </section>
     </div>
     {modal&&<div className="space3d-overlay" onClick={close}><section className="space3d-dialog" role="dialog" aria-modal="true" aria-labelledby="space3d-dialog-title" onClick={e=>e.stopPropagation()}>

@@ -1,11 +1,8 @@
+import { authorizeTool, toolDatabase } from "@/lib/toolAccess";
+import type { Workspace as ToolScope } from "@/lib/access-policy";
 import { NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
-import clientPromise from "@/lib/mongodb";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
-import { cookies } from "next/headers";
 import { loadAllToolEnvs } from "@/lib/env";
-import { isUserAllowedForTool } from "@/lib/toolAccess";
 import { DEFAULT_CONCEPTS, isFuelSettings, normalizeOfferConcept, readFuelSettings, type FuelSettings } from "@/modules/job-offer-evaluator/initialData";
 import { isScoreFunction, validScorePoints } from "@/modules/job-offer-evaluator/scoreCurves";
 import { createDecisionPreset, copyOffersForDecisionPreset } from "@/modules/job-offer-evaluator/decisionPreset";
@@ -25,14 +22,10 @@ const ID = "decision-workspace";
 const LEGACY_ID = "comparison-workspace";
 type Workspace = {offers:JobOffer[]; concepts:Concept[]; groups:ConceptGroup[];fuel:FuelSettings;mealSaving?:number;gates:DecisionGates};
 type Snapshot = Workspace & {_id:string; revision:string;teamClimateIntroduced?:true};
-async function canAccess() {
-  const session=await getServerSession(authOptions);
-  if (session && isUserAllowedForTool(TOOL,session.user?.email,session.user?.role)) return true;
-  return (await cookies()).get(`auth_tool_${TOOL}`)?.value==="true";
-}
-async function database(){
-  if(process.env.VERCEL && !process.env.MONGODB_URI) throw Error("Missing database configuration");
-  return (await clientPromise).db(process.env.JOB_OFFER_EVALUATOR_DB_NAME || TOOL);
+
+async function database(access:ToolScope){
+  if(process.env.VERCEL && !(process.env.VERCEL_ENV === "preview" ? process.env.TOOLHUB_PREVIEW_MONGODB_URI : process.env.MONGODB_URI)) throw Error("Missing database configuration");
+  return toolDatabase(access, process.env.JOB_OFFER_EVALUATOR_DB_NAME || TOOL);
 }
 function collection(db:Awaited<ReturnType<typeof database>>) {
   return db.collection("workspace_v2");
@@ -75,10 +68,11 @@ const workspaceGates=(value:unknown,offers:JobOffer[],concepts:Concept[])=>{
   const current=offers.find(o=>o.isCurrent);
   return initializeConceptGates(value,concepts,current?annualizeGrossSalary(current.values,concepts):null);
 };
-export async function GET(){
-  if(!await canAccess())return reply({error:"Unauthorized"},401);
+export async function GET(request: Request){
+  const access = await authorizeTool("job-offer-evaluator", request);
+  if(!access)return reply({error:"Unauthorized"},401);
   try{
-    const db=await database();
+    const db=await database(access);
     const saved:Snapshot|null=await collection(db).findOne({_id:ID});
     if(saved){
       const concepts=upgradeDevelopmentDefaults(addTeamClimateDefault(refreshMarketDefault(saved.concepts.map(normalizeOfferConcept)).map(c=>renameClimateDefault({...c,name:mealLabel(c)})),saved.groups,saved.teamClimateIntroduced));
@@ -109,13 +103,14 @@ export async function GET(){
   }
 }
 export async function POST(request:Request){
-  if(!await canAccess())return reply({error:"Unauthorized"},401);
+  const access = await authorizeTool("job-offer-evaluator", request);
+  if(!access)return reply({error:"Unauthorized"},401);
   try{
     const json=await request.text();
     if(json.length>1_500_000)return reply({error:"Ficha demasiado grande"},413);
     const data=JSON.parse(json) as Record<string,unknown>;
     if(!data||data.type!=="full_sync"||!validWorkspace(data)||!isDecisionGates(data.gates)||(data.fuel!==undefined&&!isFuelSettings(data.fuel))||(data.mealSaving!==undefined&&!isMealSaving(data.mealSaving))||(data.revision!==null&&typeof data.revision!=="string"))return reply({error:"Datos no válidos"},400);
-    const store=collection(await database());
+    const store=collection(await database(access));
     const revision=randomUUID();
     const snapshot={teamClimateIntroduced:true,offers:data.offers,concepts:data.concepts,groups:data.groups,gates:readDecisionGates(data.gates),revision,...(data.fuel===undefined?{}:{fuel:readFuelSettings(data.fuel)}),...(data.mealSaving===undefined?{}:{mealSaving:data.mealSaving})};
     if(data.revision===null){

@@ -1,4 +1,5 @@
 "use client";
+import { useWorkspace } from "@/components/WorkspaceProvider";
 
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { ToolOpening } from "@/components/ToolOpening";
@@ -84,6 +85,7 @@ const COLOR_PALETTE = [
 ];
 
 export function BabyWeightTrackerModule() {
+  const { scopedFetch } = useWorkspace();
   const [records, setRecords] = useState<WeightRecord[]>([]);
   const [sites, setSites] = useState<string[]>([]);
   const [siteColorsMap, setSiteColorsMap] = useState<{ [site: string]: string }>({});
@@ -177,7 +179,7 @@ export function BabyWeightTrackerModule() {
   const handleRefresh = () => {
     setLoading(true);
     setError(null);
-    fetch("/api/baby-weight-tracker")
+    scopedFetch("/api/baby-weight-tracker")
       .then((res) => {
         if (!res.ok) throw new Error("No se pudo obtener la información");
         return res.json();
@@ -209,7 +211,7 @@ export function BabyWeightTrackerModule() {
 
   // Initial load
   useEffect(() => {
-    fetch("/api/baby-weight-tracker")
+    scopedFetch("/api/baby-weight-tracker")
       .then((res) => {
         if (!res.ok) throw new Error("No se pudo obtener la información");
         return res.json();
@@ -361,7 +363,7 @@ export function BabyWeightTrackerModule() {
 
     setSaving(true);
     try {
-      const res = await fetch("/api/baby-weight-tracker", {
+      const res = await scopedFetch("/api/baby-weight-tracker", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -397,7 +399,7 @@ export function BabyWeightTrackerModule() {
     if (!deleteId) return;
     setDeleting(true);
     try {
-      const res = await fetch(`/api/baby-weight-tracker?id=${deleteId}`, {
+      const res = await scopedFetch(`/api/baby-weight-tracker?id=${deleteId}`, {
         method: "DELETE"
       });
 
@@ -428,7 +430,7 @@ export function BabyWeightTrackerModule() {
     updatedSiteColorsMap: { [site: string]: string } = siteColorsMap
   ) => {
     try {
-      const res = await fetch("/api/baby-weight-tracker", {
+      const res = await scopedFetch("/api/baby-weight-tracker", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

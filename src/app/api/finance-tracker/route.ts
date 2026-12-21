@@ -1,10 +1,6 @@
+import { authorizeTool, toolDatabase } from "@/lib/toolAccess";
 import { NextResponse } from "next/server";
-import clientPromise from "@/lib/mongodb";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
-import { cookies } from "next/headers";
 import { loadAllToolEnvs } from "@/lib/env";
-import { isUserAllowedForTool } from "@/lib/toolAccess";
 
 loadAllToolEnvs();
 
@@ -20,40 +16,22 @@ function getDbName(): string {
   return DEFAULT_DB_NAME;
 }
 
-async function isAuthorized(): Promise<boolean> {
-  const session = await getServerSession(authOptions);
-  if (session) {
-    const isAllowed = isUserAllowedForTool(
-      TOOL_ID,
-      session.user?.email,
-      session.user?.role
-    );
-    if (isAllowed) return true;
-  }
 
-  const cookieStore = await cookies();
-  const isUnlocked =
-    cookieStore.get(`auth_tool_${TOOL_ID}`)?.value === "true" ||
-    cookieStore.get("auth_dashboard")?.value === "true";
 
-  return isUnlocked;
-}
-
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const authorized = await isAuthorized();
-    if (!authorized) {
+    const access = await authorizeTool("finance-tracker", request);
+    if (!access) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const client = await clientPromise;
-    const db = client.db(getDbName());
+    const db = await toolDatabase(access, getDbName());
 
     const doc = await db.collection("data").findOne({ id: DATA_DOC_ID });
 
     if (!doc) {
       return NextResponse.json({
-        liquidity: { totalLiquidity: 20500, monthlyExpenses: 2000 },
+        liquidity: { totalLiquidity: 0, monthlyExpenses: 0 },
         liquidAccounts: [],
         airbusPackages: [],
         otherInvestments: [],
@@ -65,7 +43,7 @@ export async function GET() {
     }
 
     return NextResponse.json({
-      liquidity: doc.liquidity || { totalLiquidity: 20500, monthlyExpenses: 2000 },
+      liquidity: doc.liquidity || { totalLiquidity: 0, monthlyExpenses: 0 },
       liquidAccounts: doc.liquidAccounts || [],
       airbusPackages: doc.airbusPackages || [],
       otherInvestments: doc.otherInvestments || [],
@@ -85,20 +63,19 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const authorized = await isAuthorized();
-    if (!authorized) {
+    const access = await authorizeTool("finance-tracker", request);
+    if (!access) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
     const body = await request.json();
     const { liquidity, liquidAccounts, airbusPackages, otherInvestments, settings } = body;
 
-    const client = await clientPromise;
-    const db = client.db(getDbName());
+    const db = await toolDatabase(access, getDbName());
 
     const payload = {
       id: DATA_DOC_ID,
-      liquidity: liquidity || { totalLiquidity: 20500, monthlyExpenses: 2000 },
+      liquidity: liquidity || { totalLiquidity: 0, monthlyExpenses: 0 },
       liquidAccounts: Array.isArray(liquidAccounts) ? liquidAccounts : [],
       airbusPackages: Array.isArray(airbusPackages) ? airbusPackages : [],
       otherInvestments: Array.isArray(otherInvestments) ? otherInvestments : [],

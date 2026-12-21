@@ -17,54 +17,32 @@
 Every mini-tool is an isolated entity residing in `src/modules/<tool-id>/`.  
 A mini-tool directory **must** contain:
 - `metadata.ts`: Exports tool display details and routing metadata.
-- `.env` / `example.env`: Tool-specific environment variables (e.g. tool access PIN, MongoDB database/collection names).
+- `.env` / `example.env`: Tool-specific environment variables (e.g. MongoDB database/collection names).
 - `<ToolName>Module.tsx`: The core React component representing the tool UI and business logic.
 - Utility functions or helper files needed by the tool.
 
 ### Carga de una herramienta
 - El layout raíz muestra una sola pantalla de carga, por debajo de la cabecera común. El estado de la ruta lo gestiona ToolHub automáticamente.
 - Si el módulo también espera datos en el cliente, usa `<ToolOpening />` mientras termina esa primera carga. No es otra pantalla, solo una señal para mantener visible la carga común. No añadas un splash, temporizador ni un indicador a pantalla completa en el módulo.
-- Una actualización parcial o un guardado usa feedback junto al control. Los errores y el acceso por PIN se muestran como contenido normal cuando la carga termina.
+- Una actualización parcial o un guardado usa feedback junto al control. Los errores y el acceso denegado se muestran como contenido normal cuando la carga termina.
 
 ### 🔍 2.2 Dynamic Tool Discovery
 Tools are automatically discovered by scanning `src/modules/` at server runtime via `src/config/tools.ts`.  
 - **No manual tool registry edits are required.**
 - Adding a valid module folder with a `metadata.ts` automatically generates a card on the `/dashboard` and routes to `/tools/<tool-id>`.
 
-### 🔐 2.3 Modular Environment Variables (`src/lib/env.ts`)
-- **Global `.env`**: Located at the project root. Contains shared infrastructure keys like `MONGODB_URI`, `NEXTAUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `ADMIN_CODE`.
-- **Tool `.env`**: Located inside `src/modules/<tool-id>/.env`. Contains tool-specific variables (e.g. `FINANCE_TRACKER_PIN=4444`, `BABY_LEAVE_PLANNER_DB_NAME=baby_leave`).
-- **Automatic Loading**: `loadAllToolEnvs()` in `src/lib/env.ts` scans all module directories and injects tool `.env` values into `process.env` dynamically without modifying root config.
+### 🔐 2.3 Configuration and isolated validation
 
-### 🛡️ 2.4 Unified Authentication & Access Control (Three-Tier Model)
+- Production: `MONGODB_URI`, `TOOLHUB_PRODUCTION_AUTH_SECRET`, Google OAuth credentials and `TOOLHUB_ADMIN_EMAILS`. Existing per-tool database names remain unchanged.
+- Preview: `TOOLHUB_PREVIEW_MONGODB_URI` (a database user restricted to `toolhub_validation`), `TOOLHUB_PREVIEW_AUTH_SECRET`, `TOOLHUB_PREVIEW_CODE` (at least 24 characters, or a four-digit PIN exclusively in hosted Preview behind Vercel Deployment Protection), and Vercel Deployment Protection. Short PINs must never be the sole protection or be enabled in Production. No production secret or external side effect in Preview.
+- Each branch gets its own namespace within the Preview database, stable across commits, with no production data.
+- Never commit secrets; deployment environment always overrides module .env defaults.
 
-Access to every tool is controlled by three ordered tiers:
+### 2.4 Central access and data modes
 
-1. **Admin Access** (unrestricted):
-   - Logged in via Admin Code (`ADMIN_CODE` in root `.env`) or Google OAuth with role `admin`.
-   - Bypasses all tool-level access restrictions.
-   - Session duration: **30 days** (JWT).
-
-2. **Per-Tool User Whitelist** (`<TOOL_ID_UPPER>_ALLOWED_USERS`):
-   - A comma-separated list of Google email addresses stored in the tool's `.env`.
-   - If the variable is **defined** → only listed emails get direct access.
-   - Users with a valid Google session who are **NOT** on the whitelist are shown the PIN gate with a "no tienes acceso" message (`userBlocked=true`).
-   - Logic lives in `src/lib/toolAccess.ts` → `isUserAllowedForTool(toolId, email, role)`.
-
-3. **Per-Tool Dashboard Visibility** (`<TOOL_ID_UPPER>_VISIBLE_WITHOUT_ACCESS`):
-   - Boolean environment variable in the tool's `.env` (`true` or `false`, defaults to `false`).
-   - Controls whether the tool card is visible on the dashboard panel for users who do not have direct access.
-   - **Default (`false`)**: If a user lacks direct access/PIN, the tool option is hidden from their dashboard panel.
-   - **`true`**: The tool card is displayed on the dashboard for users without access, allowing them to click it and enter using the tool PIN.
-   - Logic lives in `src/lib/toolAccess.ts` → `isToolVisibleForUser(toolId, email, role, cookies)`.
-
-4. **Emergency PIN Access** (`<TOOL_ID_UPPER>_PIN`):
-   - Any user (with or without a session) can enter the tool using its PIN.
-   - Sets a 30-day persistent cookie (`auth_tool_<toolId>`) and updates `localStorage`.
-   - API endpoint: `POST /api/auth/unlock` (formerly `secondary`).
-
-4. **Unified Logout (`/api/auth/logout`)**:
-   - Calling `lock()` or `/api/auth/logout` clears all server HTTP cookies (`auth_dashboard`, `auth_tool_*`, NextAuth tokens) and client `localStorage`, then redirects to `/login`.
+Production uses verified Google email identities. The admin email is set once; all existing and future tools are accessible to the admin. /admin controls grants by email and data mode by tool. Existing allowlists supply initial permissions until the first admin save, after which MongoDB is authoritative. Unknown users are denied. No tool PINs or unsigned access cookies.
+Data modes: shared retains the original collections; individual derives a distinct collection namespace per tool and authenticated owner. Changing mode does not delete or copy existing data; switching back restores the original namespace. Admin can inspect permitted individual spaces through a read-only link. API authorization checks the current policy and workspace token on every request.
+Use `ToolWorkspace`, `useWorkspace().scopedFetch`, `authorizeTool(request)` and `toolDatabase(workspace, dbName)` as the only supported workflow. Keep scope tokens on every tool mutation; reject stale tokens and cross-user writes. Do not use global or unscoped browser storage for user records.
 
 ### 🎨 2.5 Maximized Full-Viewport UX (`ToolBaseLayout`)
 - The root `AppHeader` remains mounted on every route, changing its compact content to Panel, Tool Title, and Logout inside tools. It owns the iOS top safe area; `AppFooter` remains hidden inside tools.
@@ -97,15 +75,10 @@ export const metadata: ToolMeta = {
 ### Step 3: Create `example.env` and `.env`
 Create `src/modules/<tool-id>/example.env`:
 ```env
-# PIN de acceso exclusivo para la herramienta
-INVOICE_GENERATOR_PIN=1234
 # Configuración de base de datos específica (opcional)
 INVOICE_GENERATOR_DB_NAME=invoices
-# Lista de emails de Google con acceso directo (separados por comas).
-# Si no se define o está vacío, cualquier sesión Google puede acceder.
-INVOICE_GENERATOR_ALLOWED_USERS=usuario1@gmail.com,usuario2@gmail.com
 ```
-Also create `src/modules/<tool-id>/.env` with local default values (set `ALLOWED_USERS=` empty to allow all sessions during development).
+Use the admin panel to grant access; no user permissions in module .env.
 
 ### Step 4: Create the Module Component
 Create `src/modules/<tool-id>/InvoiceGeneratorModule.tsx`:
@@ -125,72 +98,31 @@ export function InvoiceGeneratorModule() {
 ```
 
 ### Step 5: Create the App Router Page
-Create `src/app/tools/<tool-id>/page.tsx`:
+
 ```tsx
+import { ToolWorkspace, type ToolPageProps } from "@/components/ToolWorkspace";
 import { ToolBaseLayout } from "@/components/ToolBaseLayout";
 import { InvoiceGeneratorModule } from "@/modules/invoice-generator/InvoiceGeneratorModule";
-import { ToolSecurityGate } from "@/components/ToolSecurityGate";
-import { cookies } from "next/headers";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
-
-export default async function InvoiceGeneratorPage() {
-  const session = await getServerSession(authOptions);
-  const cookieStore = await cookies();
-  const isUnlocked = cookieStore.get("auth_tool_invoice-generator")?.value === "true";
-
-  if (!session && !isUnlocked) {
-    return (
-      <ToolSecurityGate
-        toolId="invoice-generator"
-        toolName="Generador de Facturas"
-      />
-    );
-  }
-
-  return (
-    <ToolBaseLayout toolName="Generador de Facturas">
-      <InvoiceGeneratorModule />
-    </ToolBaseLayout>
-  );
+export default async function Page({ searchParams }: ToolPageProps) {
+  return <ToolWorkspace toolId="invoice-generator" toolName="Generador de Facturas" searchParams={searchParams}>
+    <ToolBaseLayout toolName="Generador de Facturas"><InvoiceGeneratorModule /></ToolBaseLayout>
+  </ToolWorkspace>;
 }
 ```
 
-### Step 6 (Optional): Add API Backend Route
-If the tool requires MongoDB persistence, create `src/app/api/<tool-id>/route.ts`:
-```typescript
-import { NextResponse } from "next/server";
-import clientPromise from "@/lib/mongodb";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
-import { cookies } from "next/headers";
-import { loadAllToolEnvs } from "@/lib/env";
+### Step 6: Authorize every API request
 
-loadAllToolEnvs();
-
-export async function GET() {
-  try {
-    const session = await getServerSession(authOptions);
-    const cookieStore = await cookies();
-    const isUnlocked = cookieStore.get("auth_tool_invoice-generator")?.value === "true" || cookieStore.get("auth_dashboard")?.value === "true";
-
-    if (!session && !isUnlocked) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const client = await clientPromise;
-    const db = client.db(process.env.INVOICE_GENERATOR_DB_NAME || "invoices");
-    const items = await db.collection("records").find({}).toArray();
-
-    return NextResponse.json(items);
-  } catch (error) {
-    console.error("API error:", error);
-    return NextResponse.json({ error: "Database error" }, { status: 500 });
-  }
+```ts
+import { authorizeTool, toolDatabase } from "@/lib/toolAccess";
+export async function GET(request: Request) {
+  const scope = await authorizeTool("invoice-generator", request);
+  if (!scope) return Response.json({error:"Unauthorized"}, {status:403});
+  const db = await toolDatabase(scope, process.env.INVOICE_GENERATOR_DB_NAME || "invoices");
+  return Response.json(await db.collection("invoices").find({}).toArray(), {headers:{"Cache-Control":"private, no-store"}});
 }
 ```
 
----
+Use the same check for every POST/PUT/PATCH/DELETE; it verifies a signed workspace token and prohibits admin inspection writes. Client components call `const { scopedFetch } = useWorkspace()` and use scopedFetch instead of raw fetch. A signed-in agent can acquire its own workspace token from `GET /api/access/workspace?tool=invoice-generator`. Never accept a raw user id or a database name from the client.
 
 ## 4. Key Directory Map
 
@@ -210,14 +142,14 @@ tool_hub/
 │   │   ├── HeaderNav.tsx             # Unified header status & logout control
 │   │   ├── SecurityProvider.tsx      # Security context & localStorage manager
 │   │   ├── ToolBaseLayout.tsx        # Shared content-only workspace for tools
-│   │   └── ToolSecurityGate.tsx      # Tool-specific PIN unlock screen
+│   │   └── ToolSecurityGate.tsx      # Access-denied screen
 │   ├── config/
 │   │   └── tools.ts                  # Auto-discovery scanner for src/modules/
 │   ├── lib/
 │   │   ├── auth.ts                   # NextAuth configuration
 │   │   ├── env.ts                    # Dynamic .env loader for submodules
 │   │   ├── mongodb.ts                # Shared MongoDB MongoClient promise
-│   │   └── toolAccess.ts             # Per-tool user whitelist checker (isUserAllowedForTool)
+│   │   └── toolAccess.ts             # Centralized permission and workspace checks
 │   └── modules/                      # Isolated mini-tool packages
 │       ├── baby-leave-planner/
 │       └── finance-tracker/

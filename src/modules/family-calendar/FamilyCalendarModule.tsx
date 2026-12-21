@@ -1,4 +1,5 @@
 "use client";
+import { useWorkspace } from "@/components/WorkspaceProvider";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Bell, CalendarHeart, CalendarRange, ChevronDown, ChevronLeft, ChevronRight, Check, CircleAlert, RefreshCw, SlidersHorizontal, Tags, UsersRound, X } from "lucide-react";
@@ -34,6 +35,7 @@ function OptionsDialog({ close, children, title = "Avisos y permisos" }: { close
 }
 
 export function FamilyCalendarModule({ previewIntegrations = false }: { previewIntegrations?: boolean }) {
+  const { scopedFetch } = useWorkspace();
   const [current, setCurrent] = useState(today);
   const [anchor, setAnchor] = useState(today);
   const [view, setView] = useState<View>("day");
@@ -75,7 +77,7 @@ export function FamilyCalendarModule({ previewIntegrations = false }: { previewI
   useEffect(() => {
     if (!showLeave) return;
     const controller = new AbortController();
-    fetch(`/api/family-calendar/leave?from=${first}&to=${last}`, { cache: "no-store", signal: controller.signal })
+    scopedFetch(`/api/family-calendar/leave?from=${first}&to=${last}`, { cache: "no-store", signal: controller.signal })
       .then(async (res) => {
         if (!res.ok) throw new Error(res.status === 401 || res.status === 403 ? "No tienes acceso al planificador de permisos en esta sesión." : "No se pudieron consultar los permisos.");
         const payload = await res.json() as { days: { date: string; person: string }[] };
@@ -90,7 +92,7 @@ export function FamilyCalendarModule({ previewIntegrations = false }: { previewI
   const reload = useCallback(async (signal?: AbortSignal) => {
     const request = ++generation.current;
     try {
-      const response = await fetch(endpoint, { cache: "no-store", signal });
+      const response = await scopedFetch(endpoint, { cache: "no-store", signal });
       if (!response.ok) throw new Error();
       const next = await response.json() as FamilyCalendar;
       if (!signal?.aborted && request === generation.current) { setData(next); setLoadError(""); }
@@ -123,12 +125,12 @@ export function FamilyCalendarModule({ previewIntegrations = false }: { previewI
     setSaveError("");
     setSavedVersion(null);
     try {
-      const put = (snapshot: FamilyCalendar) => fetch(endpoint, {
+      const put = (snapshot: FamilyCalendar) => scopedFetch(endpoint, {
         method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(snapshot),
       });
       let response = await put(next);
       if (response.status === 409 && data && editor?.kind === "coordinate") {
-        const refresh = await fetch(endpoint, { cache: "no-store" });
+        const refresh = await scopedFetch(endpoint, { cache: "no-store" });
         if (refresh.ok) {
           const latest = await refresh.json() as FamilyCalendar;
           const merged = reconcilePlans(data, next, latest);

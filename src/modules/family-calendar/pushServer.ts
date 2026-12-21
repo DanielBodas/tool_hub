@@ -37,6 +37,7 @@ export function asDeviceSubscription(value: unknown): DeviceSubscription | null 
 }
 
 export function familyPushConfig() {
+  if (process.env.TOOLHUB_PREVIEW_MONGODB_URI) return null;
   const branch = process.env.VERCEL_GIT_COMMIT_REF;
   const publicKey = process.env.FAMILY_CALENDAR_VAPID_PUBLIC_KEY || "";
   const privateKey = process.env.FAMILY_CALENDAR_VAPID_PRIVATE_KEY || "";

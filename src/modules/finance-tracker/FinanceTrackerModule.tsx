@@ -1,4 +1,5 @@
 "use client";
+import { useWorkspace } from "@/components/WorkspaceProvider";
 
 import React, { useState, useEffect, useMemo } from "react";
 import { ToolOpening } from "@/components/ToolOpening";
@@ -64,15 +65,17 @@ export interface Settings {
   taxRate: number; // e.g. 19%
 }
 
-const LOCAL_STORAGE_KEY = "finance_tracker_data_v2";
+
 
 export function FinanceTrackerModule() {
+  const { scopedFetch, storageKey, readOnly } = useWorkspace();
+  const LOCAL_STORAGE_KEY = storageKey("finance_tracker_data_v2");
   const [activeTab, setActiveTab] = useState<"dashboard" | "liquidity" | "airbus" | "other">("dashboard");
 
   // State
   const [liquidity, setLiquidity] = useState<LiquidData>({
-    totalLiquidity: 20500,
-    monthlyExpenses: 2000,
+    totalLiquidity: 0,
+    monthlyExpenses: 0,
   });
   const [airbusPackages, setAirbusPackages] = useState<AirbusPackage[]>([]);
   const [otherInvestments, setOtherInvestments] = useState<OtherInvestment[]>([]);
@@ -94,8 +97,8 @@ export function FinanceTrackerModule() {
 
   const [showLiquidityModal, setShowLiquidityModal] = useState(false);
   const [liquidityForm, setLiquidityForm] = useState({
-    totalLiquidity: "20500",
-    monthlyExpenses: "2000",
+    totalLiquidity: "0",
+    monthlyExpenses: "0",
     notes: "",
   });
 
@@ -139,7 +142,7 @@ export function FinanceTrackerModule() {
       let loadedFromApi = false;
 
       try {
-        const res = await fetch("/api/finance-tracker");
+        const res = await scopedFetch("/api/finance-tracker");
         if (res.ok) {
           const data = await res.json();
           if (data && !data.error) {
@@ -147,7 +150,7 @@ export function FinanceTrackerModule() {
               setLiquidity(data.liquidity);
             } else if (Array.isArray(data.liquidAccounts) && data.liquidAccounts.length > 0) {
               const total = data.liquidAccounts.reduce((sum: number, a: any) => sum + (Number(a.balance) || 0), 0);
-              setLiquidity({ totalLiquidity: total, monthlyExpenses: 2000 });
+              setLiquidity({ totalLiquidity: total, monthlyExpenses: 0 });
             }
             setAirbusPackages(data.airbusPackages || []);
             setOtherInvestments(data.otherInvestments || []);
@@ -166,7 +169,7 @@ export function FinanceTrackerModule() {
       }
 
       if (!loadedFromApi) {
-        const local = localStorage.getItem(LOCAL_STORAGE_KEY);
+        const local = sessionStorage.getItem(LOCAL_STORAGE_KEY);
         if (local) {
           try {
             const parsed = JSON.parse(local);
@@ -178,63 +181,8 @@ export function FinanceTrackerModule() {
             console.error("Error parsing local storage:", e);
           }
         } else {
-          // Pre-seed sample data
-          const sampleAirbus: AirbusPackage[] = [
-            {
-              id: "a1",
-              year: 2021,
-              purchasedShares: 30,
-              bonusShares: 15,
-              purchasePrice: 98.0,
-              officialPrice: 104.0,
-              marketPrice: 142.5,
-              yearGranted: 2021,
-              sold: false,
-              notes: "Plan ESOP 2021",
-            },
-            {
-              id: "a2",
-              year: 2022,
-              purchasedShares: 30,
-              bonusShares: 15,
-              purchasePrice: 105.5,
-              officialPrice: 112.0,
-              marketPrice: 142.5,
-              yearGranted: 2022,
-              sold: false,
-              notes: "Plan ESOP 2022",
-            },
-            {
-              id: "a3",
-              year: 2023,
-              purchasedShares: 25,
-              bonusShares: 12,
-              purchasePrice: 118.0,
-              officialPrice: 124.0,
-              marketPrice: 142.5,
-              yearGranted: 2023,
-              sold: false,
-              notes: "Plan ESOP 2023",
-            },
-            {
-              id: "a4",
-              year: 2024,
-              purchasedShares: 35,
-              bonusShares: 18,
-              purchasePrice: 130.0,
-              officialPrice: 138.0,
-              marketPrice: 142.5,
-              yearGranted: 2024,
-              sold: false,
-              notes: "Plan ESOP 2024",
-            },
-          ];
-          const sampleOther: OtherInvestment[] = [
-            { id: "o1", name: "MSCI World ETF Indexado", category: "funds", initialValue: 15000, currentValue: 18400, notes: "Fondo global" },
-            { id: "o2", name: "Criptomonedas Diversificadas", category: "crypto", initialValue: 3000, currentValue: 4200, notes: "BTC & ETH" },
-          ];
-          setAirbusPackages(sampleAirbus);
-          setOtherInvestments(sampleOther);
+          setAirbusPackages([]);
+          setOtherInvestments([]);
         }
         setSyncStatus("offline");
       }
@@ -262,13 +210,13 @@ export function FinanceTrackerModule() {
     };
 
     try {
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(payload));
+      if(!readOnly) sessionStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(payload));
     } catch (e) {
       console.error("Local storage save error:", e);
     }
 
     try {
-      const res = await fetch("/api/finance-tracker", {
+      const res = await scopedFetch("/api/finance-tracker", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
