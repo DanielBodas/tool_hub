@@ -57,7 +57,7 @@ export async function GET(req: Request) {
     db.prefs.findOne({ _id: key }),
   ]);
   return json({
-    rows: rows.map(({ _id, ...t }) => ({ ...t, id: String(_id) })),
+    rows: rows.map(({ _id, ...t }: { _id: unknown; [key:string]: unknown }) => ({ ...t, id: String(_id) })),
     prefs: prefs || defaults,
   });
 }
