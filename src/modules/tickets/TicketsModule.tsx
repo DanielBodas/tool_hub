@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState, useRef } from "react";
 import {
   Plus,
   Settings2,
-  Paperclip,
+  Store,
   ReceiptText,
   Search,
   ChevronRight,
@@ -132,9 +132,15 @@ export function TicketsModule() {
   }, [load]);
   const open = !!(draft || settings);
   useEffect(() => {
-    if (open) dialog.current?.showModal();
-    else dialog.current?.close();
+    if (open) {
+      dialog.current?.showModal();
+      dialog.current?.querySelector(".tkbody")?.scrollTo(0, 0);
+    } else dialog.current?.close();
   }, [open]);
+  const results = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    results.current?.scrollTo(0, 0);
+  }, [filter, query]);
   if (!data)
     return error ? (
       <div role="alert">
@@ -184,6 +190,11 @@ export function TicketsModule() {
         : (filter === 1 ? a.i.until : a.i.warranty).localeCompare(
             filter === 1 ? b.i.until : b.i.warranty,
           ),
+    );
+  if (filter === 0)
+    shown.sort(
+      (a, b) =>
+        (a.matches[3] ? a.next : Infinity) - (b.matches[3] ? b.next : Infinity),
     );
   function close(force = false) {
     if (!force && (busy || (dirty && !confirm("¿Descartar los cambios?"))))
@@ -253,16 +264,16 @@ export function TicketsModule() {
       setBusy(false);
     }
   }
-  async function download() {
+  async function download(ticket: Ticket) {
     setBusy(true);
     setError("");
     try {
-      const r = await scopedFetch(api + "?file=" + draft!.id);
+      const r = await scopedFetch(api + "?file=" + ticket.id);
       if (!r.ok) throw Error();
       const blob = await r.blob(),
         a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = "Ticket-" + draft!.date + "." + blob.type.split("/")[1];
+      a.download = "Ticket-" + ticket.date + "." + blob.type.split("/")[1];
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     } catch {
@@ -278,7 +289,7 @@ export function TicketsModule() {
         <div style={{ flex: 1 }}>
           <h2>Mis compras</h2>
           <small>
-            {rows.length} tickets ·{" "}
+            {rows.length} {rows.length === 1 ? "ticket" : "tickets"} ·{" "}
             {mode === "shared" ? "Compartido" : "Individual"}
           </small>
         </div>
@@ -288,7 +299,7 @@ export function TicketsModule() {
         >
           <Settings2 />
         </button>
-        {!readOnly && (
+        {!readOnly && rows.length > 0 && (
           <button
             className="primary"
             onClick={() =>
@@ -300,54 +311,90 @@ export function TicketsModule() {
           </button>
         )}
       </div>
-      <div className="stats">
-        {[Undo2, ShieldCheck, Clock3].map((Icon, j) => (
-          <button
-            key={j}
-            aria-pressed={filter === j + 1}
-            onClick={() => setFilter(filter === j + 1 ? 0 : j + 1)}
-          >
-            <Icon />
-            <strong>{list.filter((x) => x.matches[j + 1]).length}</strong>
-            <span>
-              {["Devolución", "En garantía", "En " + prefs.notice + " días"][j]}
-            </span>
-          </button>
-        ))}
-      </div>
-      <div className="tkbar">
-        <label className="finder">
-          <Search />
-          <input
-            type="search"
-            aria-label="Buscar compras"
-            placeholder="Producto, tienda, serie…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </label>
-        <select
-          aria-label="Filtrar"
-          value={filter}
-          onChange={(e) => setFilter(+e.target.value)}
-        >
-          {filters.map((s, k) => (
-            <option key={s} value={k}>
-              {s}
-            </option>
-          ))}
-        </select>
-      </div>
+      {rows.length > 0 && (
+        <>
+          <div className="stats">
+            {[Undo2, ShieldCheck, Clock3].map((Icon, j) => (
+              <button
+                key={j}
+                aria-pressed={filter === j + 1}
+                onClick={() => setFilter(filter === j + 1 ? 0 : j + 1)}
+              >
+                <Icon />
+                <strong>{list.filter((x) => x.matches[j + 1]).length}</strong>
+                <span>
+                  {
+                    [
+                      "Devolución",
+                      "En garantía",
+                      +prefs.notice === 0
+                        ? "Vencen hoy"
+                        : "En " +
+                          prefs.notice +
+                          (+prefs.notice === 1 ? " día" : " días"),
+                    ][j]
+                  }
+                </span>
+              </button>
+            ))}
+          </div>
+          <div className="tkbar">
+            <label className="finder">
+              <Search />
+              <input
+                type="search"
+                aria-label="Buscar compras"
+                placeholder="Buscar compras…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </label>
+            <select
+              aria-label="Filtrar"
+              value={filter}
+              onChange={(e) => setFilter(+e.target.value)}
+            >
+              {filters.map((s, k) => (
+                <option key={s} value={k}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </div>
+        </>
+      )}
       {!open && error && (
         <p role="alert">
           {error} <button onClick={load}>Reintentar</button>
         </p>
       )}
-      <div className="tklist">
+      <div className="tklist" ref={results}>
+        {shown.length > 0 && (
+          <div className="caption">
+            <b aria-live="polite">
+              {shown.length} {shown.length === 1 ? "producto" : "productos"}
+            </b>
+            <span>
+              {filter === 0 && shown[0].matches[3]
+                ? "Vencen antes"
+                : filter >= 1 && filter <= 3
+                  ? "Por vencimiento"
+                  : "Más recientes primero"}
+            </span>
+          </div>
+        )}
         {!shown.length ? (
           <div className="empty">
-            <ReceiptText size={42} />
-            <h2>{rows.length ? "Sin coincidencias" : "Tu primer ticket"}</h2>
+            <div className="illustration">
+              {rows.length ? <Search /> : <ReceiptText />}
+            </div>
+            <h2>
+              {rows.length
+                ? "Sin coincidencias"
+                : readOnly
+                  ? "Sin compras"
+                  : "Guarda tu primer ticket"}
+            </h2>
             {rows.length ? (
               <button
                 onClick={() => {
@@ -355,56 +402,112 @@ export function TicketsModule() {
                   setQuery("");
                 }}
               >
-                Ver todo
+                Quitar filtros
               </button>
             ) : (
-              <p>
-                Añade una foto o un PDF y registra cada producto con sus plazos.
-              </p>
+              !readOnly && (
+                <>
+                  <p>
+                    Añade una foto o un PDF. Consulta en un solo lugar cuándo
+                    puedes devolver cada producto y hasta cuándo está cubierto.
+                  </p>
+                  <button
+                    className="primary"
+                    onClick={() =>
+                      setDraft({
+                        ...blank(now),
+                        items: [suggested(now, prefs)],
+                      })
+                    }
+                  >
+                    <Plus />
+                    Nuevo ticket
+                  </button>
+                  <button
+                    className="setup"
+                    onClick={() => setSettings({ ...prefs })}
+                  >
+                    <Settings2 />
+                    Configurar plazos
+                  </button>
+                </>
+              )
             )}
           </div>
         ) : (
           shown.map(({ t, i, index, matches }) => (
-            <button
-              className="purchase"
-              key={t.id + index}
-              onClick={() => {
-                setDraft(t);
-                requestAnimationFrame(() =>
-                  document
-                    .getElementById("tk-" + index)
-                    ?.scrollIntoView({ block: "nearest" }),
-                );
-              }}
-            >
-              <span>
-                <b>{i.name}</b>{" "}
-                {t.file && <Paperclip aria-label="Con documento" />}
-                <small>
-                  {t.shop} · {dateLabel(t.date)}
-                </small>
-              </span>
-              <b>{i.price && money(i.price)}</b>
-              <span className="dates">
-                {i.status !== states[0] && <em>{i.status}</em>}
-                {!matches[6] &&
-                  [i.until, i.warranty].map((v, k) => (
-                    <em
-                      key={k}
-                      className={
-                        matches[k + 1]
-                          ? remaining(v, now) <= +prefs.notice
-                            ? "soon"
-                            : "live"
-                          : ""
-                      }
-                    >
-                      {k ? "Garantía" : "Devolución"} · {deadline(v, now)}
-                    </em>
-                  ))}
-              </span>
-              <ChevronRight />
-            </button>
+            <article className="receipt" key={t.id + "-" + index}>
+              <button
+                className="purchase"
+                onClick={() => {
+                  setDraft(t);
+                  if (index > 0)
+                    requestAnimationFrame(() =>
+                      document
+                        .getElementById("tk-" + index)
+                        ?.scrollIntoView({ block: "start" }),
+                    );
+                }}
+              >
+                <span className="storeIcon">
+                  <Store />
+                </span>
+                <span className="identity">
+                  <b>{i.name}</b>
+                  <small>
+                    {t.shop} · {dateLabel(t.date)}
+                  </small>
+                </span>
+                <b>{i.price && money(i.price)}</b>
+                <ChevronRight />
+              </button>
+              <div className="lower">
+                {matches[6] ? (
+                  <span className="returned">Devuelto</span>
+                ) : (
+                  <div className="dates">
+                    {[i.until, i.warranty].map((v, k) => {
+                      const n = remaining(v, now);
+                      const soon = matches[k + 1] && n <= Number(prefs.notice);
+                      const Icon = k ? ShieldCheck : Undo2;
+                      return (
+                        <div
+                          key={k}
+                          className={
+                            soon ? "soon" : matches[k + 1] ? "live" : ""
+                          }
+                        >
+                          <span>
+                            <Icon />
+                            {k ? "Garantía" : "Devolución"}
+                          </span>
+                          <b title={dateLabel(v)}>
+                            {soon && n > 1
+                              ? "En " + n + " días"
+                              : n < 0
+                                ? "Vencida"
+                                : deadline(v, now)}
+                          </b>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                {t.file && (
+                  <button
+                    className="fileButton"
+                    disabled={busy}
+                    onClick={() => download(t)}
+                    aria-label={"Descargar justificante de " + i.name}
+                    title="Descargar justificante"
+                  >
+                    <Download />
+                    <span>Ticket</span>
+                  </button>
+                )}
+              </div>
+              {matches[5] && <span className="claim">En reclamación</span>}
+            </article>
           ))
         )}
       </div>
@@ -470,7 +573,11 @@ export function TicketsModule() {
             {draft && (
               <>
                 {draft.file && !file && (
-                  <button type="button" onClick={download} disabled={busy}>
+                  <button
+                    type="button"
+                    onClick={() => download(draft)}
+                    disabled={busy}
+                  >
                     <Download />
                     {draft.file}
                   </button>
@@ -484,7 +591,7 @@ export function TicketsModule() {
                           ? file.name
                           : draft.file
                             ? "Sustituir documento"
-                            : "Foto o PDF · 4 MB"}
+                            : "Añadir foto o PDF · 4 MB"}
                         <input
                           type="file"
                           accept="image/*,application/pdf"
@@ -570,10 +677,12 @@ export function TicketsModule() {
                       />
                     </label>
                   </div>
-                  <small>
-                    Comprueba las fechas con la tienda. Deja en blanco los
-                    plazos que desconozcas.
-                  </small>
+                  {!readOnly && (
+                    <small>
+                      Confirma los plazos con la tienda. Puedes dejar las fechas
+                      límite en blanco.
+                    </small>
+                  )}
                   {draft.items.map((i, k) => (
                     <section key={k} id={"tk-" + k}>
                       <div className="tkbar">
@@ -673,11 +782,20 @@ export function TicketsModule() {
                   {!readOnly && draft.items.length < 50 && (
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
                         edit({
                           items: [...draft.items, suggested(start!, prefs)],
-                        })
-                      }
+                        });
+                        requestAnimationFrame(() => {
+                          const section = document.getElementById(
+                            "tk-" + draft.items.length,
+                          );
+                          section?.scrollIntoView({ block: "start" });
+                          section
+                            ?.querySelector("input")
+                            ?.focus({ preventScroll: true });
+                        });
+                      }}
                     >
                       <Plus />
                       Otro producto
