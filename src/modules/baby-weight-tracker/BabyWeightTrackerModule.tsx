@@ -1090,7 +1090,7 @@ export function BabyWeightTrackerModule() {
             </div>
             <div className="min-w-0">
               <h2 className="text-sm sm:text-base md:text-lg font-black text-foreground tracking-tight leading-tight flex items-center gap-1.5">
-                Peso del bebé
+                Curva de peso
               </h2>
               <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground font-semibold mt-0.5">
                 <span className="whitespace-nowrap">Neto actual: <strong className="text-foreground">{metrics.lastNetWeight > 0 ? `${metrics.lastNetWeight.toFixed(3)} kg` : "—"}</strong></span>

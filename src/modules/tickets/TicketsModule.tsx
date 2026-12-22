@@ -766,11 +766,6 @@ export function TicketsModule() {
                     onClick={() => {
                       setDraft(t);
                       setDetail(index);
-                      requestAnimationFrame(() =>
-                        dialog.current
-                          ?.querySelector('[data-chosen="true"]')
-                          ?.scrollIntoView({ block: "nearest" }),
-                      );
                     }}
                   >
                     <span className="productLine">
@@ -808,7 +803,7 @@ export function TicketsModule() {
                 ? "Configuración"
                 : draft?.id
                   ? selected
-                    ? "Ticket de compra"
+                    ? draft.shop
                     : "Editar ticket"
                   : "Nuevo ticket"}
             </h2>
@@ -850,58 +845,58 @@ export function TicketsModule() {
               </>
             )}
             {draft && selected && detail !== null && (
-              <div className="paper">
-                <div className="paperHead">
-                  <h3 className="shopTag">{draft.shop}</h3>
-                  {draft.file && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => download(draft)}
-                    >
-                      <Download />
-                      Descargar
-                    </button>
+              <div className="ticketView">
+                <div className="ticketLine">
+                  <time>{dateLabel(draft.date)}</time>
+                  {draft.reference && (
+                    <span title={draft.reference}>Nº {draft.reference}</span>
                   )}
-                  <div className="ticketLine">
-                    <time>{dateLabel(draft.date)}</time>
-                    {draft.reference && (
-                      <span title={draft.reference}>Nº {draft.reference}</span>
-                    )}
-                    {draft.delivery && (
-                      <time>Entrega {dateLabel(draft.delivery)}</time>
-                    )}
-                  </div>
+                  {draft.delivery && (
+                    <time>Entrega {dateLabel(draft.delivery)}</time>
+                  )}
                 </div>
-                {draft.items.map((entry, j) => (
-                  <div
-                    className="paperProduct"
-                    key={j}
-                    data-chosen={j === detail && draft.items.length > 1}
-                  >
-                    <div className="productLine">
-                      <b>{entry.name}</b>
-                      {entry.price && <b>{money(entry.price)}</b>}
-                      {draft.items.length > 1 && !readOnly && (
+
+                <div className="focusItem" tabIndex={-1} aria-live="polite">
+                  <div className="productLine">
+                    <b>{selected.name}</b>
+                    {selected.price && <b>{money(selected.price)}</b>}
+                  </div>
+                  {selected.serial && <small>Serie · {selected.serial}</small>}
+                  <Deadlines
+                    entry={selected}
+                    now={now}
+                    notice={+prefs.notice}
+                    full
+                  />
+                  {selected.notes && <p>{selected.notes}</p>}
+                </div>
+                {draft.items.length > 1 && (
+                  <div className="relatedItems">
+                    <h3>En el mismo ticket</h3>
+                    {draft.items.map((entry, j) =>
+                      j === detail ? null : (
                         <button
                           type="button"
-                          aria-label={"Editar " + entry.name}
-                          onClick={() => beginEdit(j)}
+                          className="productLine"
+                          key={j}
+                          onClick={() => {
+                            setDetail(j);
+                            dialog.current
+                              ?.querySelector(".tkbody")
+                              ?.scrollTo(0, 0);
+                            dialog.current
+                              ?.querySelector<HTMLElement>(".focusItem")
+                              ?.focus({ preventScroll: true });
+                          }}
                         >
-                          <PencilLine />
+                          <b>{entry.name}</b>
+                          {entry.price && <b>{money(entry.price)}</b>}
+                          <ChevronRight />
                         </button>
-                      )}
-                    </div>
-                    <Deadlines
-                      entry={entry}
-                      now={now}
-                      notice={+prefs.notice}
-                      full
-                    />
-                    {entry.serial && <small>Serie · {entry.serial}</small>}
-                    {entry.notes && <p>{entry.notes}</p>}
+                      ),
+                    )}
                   </div>
-                ))}
+                )}
                 {draft.items.length > 1 &&
                   draft.items.every((x) => x.price) && (
                     <div className="paperTotal">
@@ -922,7 +917,20 @@ export function TicketsModule() {
                       </strong>
                     </div>
                   )}
-                {!draft.file && <small>Sin justificante adjunto</small>}
+                {draft.file && (
+                  <button
+                    type="button"
+                    className="proofLink"
+                    disabled={busy}
+                    onClick={() => download(draft)}
+                  >
+                    <ReceiptText />
+                    <span>
+                      Justificante<small>{draft.file}</small>
+                    </span>
+                    <Download />
+                  </button>
+                )}
               </div>
             )}
             {draft && active && !selected && (
@@ -1251,7 +1259,7 @@ export function TicketsModule() {
       >
         {question && (
           <>
-            <small>Tickets y garantías</small>
+            <small>Ticket al día</small>
             <h2 id="abQuestion">{question.title}</h2>
             <p id="abReason">{question.description}</p>
             <div>
