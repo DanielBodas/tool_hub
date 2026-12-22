@@ -142,36 +142,33 @@ select.hub-input {
   .hub-tool-name { font-size: .96rem; }
 }
 
-/* One surface below the persistent header. The CSS fallback covers the first
- * streamed paint before React hydrates. The controller then bridges short
- * route/data gaps without exposing underlying content or restarting the logo.
- * Only the initial document can show the branded launch presentation. */
+/* One persistent branded splash under the header. Route motion can hold it
+   through the shared title animation; the loading latch keeps it visible
+   during real data loading. Release fades directly into the ready content. */
 .tool-opening-feedback {
-  display: none;
-  position: fixed;
-  inset: var(--app-header-height) 0 env(safe-area-inset-bottom, 0px);
-  z-index: 35;
-  background: var(--background);
-  overflow: hidden;
+  display:flex;
+  position:fixed;
+  inset:var(--app-header-height) 0 env(safe-area-inset-bottom, 0px);
+  z-index:35;
+  background:var(--background);
+  overflow:hidden;
+  opacity:0;
+  visibility:hidden;
+  pointer-events:none;
+  transition:opacity .28s ease, visibility 0s linear .28s;
 }
-/* An internal navigation never displays the launch logo. If a route remains
-   pending after the visual handoff deadline, show a minimal inline status
-   below the persistent header, with no central splash or logo. */
-.tool-opening-brand { display:none; }
+.tool-opening-brand { display:flex; }
 .tool-opening-quiet { display:none; width:100%; align-items:center; gap:.85rem; flex-direction:column; padding:0 0 .75rem; color:var(--muted-foreground); font-size:.78rem; }
-.tool-opening-shell[data-opening-mode=initial] .tool-opening-brand { display:flex; }
-.tool-opening-shell:not([data-opening-mode=initial]) .tool-opening-quiet { display:flex; }
 .tool-opening-quiet-track { display:block; width:100%; height:2px; overflow:hidden; background:var(--muted); }
 .tool-opening-quiet-track span { display:block; height:100%; width:32%; background:var(--primary); animation:hub-route-progress 1.2s ease-in-out infinite; }
 @keyframes hub-route-progress { from { transform:translateX(-100%); } to { transform:translateX(420%); } }
-.tool-opening-content { display: flex; }
+.tool-opening-content { display:flex; }
 .tool-opening-shell[data-opening-held],
+.tool-opening-shell[data-route-splash],
 .tool-opening-shell:not([data-opening-managed]):has(> .tool-opening-content [data-tool-opening]:not([hidden], [hidden] *, [style*="display: none"], [style*="display: none"] *, [style*="display:none"], [style*="display:none"] *)) {
-  > .tool-opening-feedback { display: flex; }
-  > .tool-opening-content { visibility: hidden; pointer-events: none; }
+  > .tool-opening-feedback { opacity:1; visibility:visible; pointer-events:auto; transition:none; }
+  > .tool-opening-content { visibility:hidden; pointer-events:none; }
 }
-
-
 
 /* Shared title and one cross-dissolve across catalog, tool and admin views.
    Keep the outgoing scene opaque until the new shell can be revealed. */
@@ -180,8 +177,8 @@ select.hub-input {
   overflow:hidden; isolation:isolate; transform:translateZ(0);
   pointer-events:none; user-select:none;
 }
-/* Separately retained layers let a slow uncached route move its title
-   immediately without dissolving the content into a loading screen. */
+/* Separate clipped layers preserve the outgoing header and workspace while
+   the shared scene fades into the branded loader or the catalog. */
 .hub-route-body-layer, .hub-route-header-layer { position:absolute; inset:0; pointer-events:none; }
 .hub-route-body-layer {
   z-index:1; background:var(--background);
@@ -200,19 +197,16 @@ select.hub-input {
 .hub-moving-title-text { position:absolute; inset:0; display:block; overflow:hidden; text-overflow:ellipsis; }
 html[data-hub-route-motion] #app-workspace,
 html[data-hub-route-motion]:not([data-hub-route-motion=retaining]) [data-hub-path] { pointer-events:none; }
-/* The old scene stays fully opaque while the actual destination is pending.
-   Slow requests show only this small line; it fades out with the old scene. */
+/* A waiting scene can indicate progress before the measured title starts;
+   the line disappears together with the outgoing scene. */
 .hub-route-scene[data-waiting]::after {
   content:""; position:absolute; z-index:3; top:var(--hub-route-progress-top, var(--app-header-height));
   left:0; width:32%; height:2px; background:var(--primary);
   animation:hub-route-progress 1.2s ease-in-out infinite;
 }
 .hub-route-scene[data-revealing]::after { opacity:0; transition:opacity .25s ease; }
-/* Safety for any marker that appears after the initial boot:
-   no launch logo may ever reappear during an internal transition. */
-html[data-hub-route-motion] #app-workspace .tool-opening-brand { display:none; }
-html[data-hub-route-motion] #app-workspace .tool-opening-quiet { display:flex; }
 @media (prefers-reduced-motion:reduce) {
   .hub-route-scene, .hub-moving-title { display:none !important; }
   .tool-opening-quiet-track span { animation:none; }
+  .tool-opening-feedback { transition:none; }
 }

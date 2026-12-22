@@ -8,7 +8,7 @@ import {
   findVisibleHeaderTitle,
 } from "../src/lib/hub-route-motion.ts";
 
-test("the controller animates a title before a slow server route, keeps its old body, and animates back", async () => {
+test("the controller animates a title before a slow server route, preserves the branded splash, and animates back", async () => {
   let now=0, nextFrame=0;
   const frames=new Map(), animations=[];
   const names=["window","document","performance","requestAnimationFrame","cancelAnimationFrame","getComputedStyle",
@@ -83,21 +83,22 @@ test("the controller animates a title before a slow server route, keeps its old 
     beginHubRouteMotion("space-3d","open",card());
     assert.equal(getHubRouteTitle(),"space-3d");assert.equal(header.dataset.hubPath,"/dashboard");assert.equal(phase(),"waiting");
     await advance(230);
-    assert.equal(phase(),"header-moving");
+    assert.equal(phase(),"opening-splash");
     assert.ok(currentAnimation("hub-moving-title"),"the moving title must actually be animated");
-    assert.equal(currentAnimation("hub-moving-title").startTime,currentAnimation("hub-route-header-layer").startTime);
-    assert.equal(currentAnimation("hub-route-body-layer"),undefined,"the old workspace must not dissolve to a loader");
+    assert.equal(currentAnimation("hub-moving-title").startTime,currentAnimation("hub-route-scene").startTime);
+    assert.ok(main.hasAttribute("data-route-splash"),"the original splash must appear during title motion");
     await advance(950);
     assert.equal(doc.body.querySelector(".hub-moving-title"),null);
-    assert.ok(doc.body.querySelector(".hub-route-body-layer"));
+    assert.equal(doc.body.querySelector(".hub-route-scene"),null);
+    assert.ok(main.hasAttribute("data-route-splash"));
     assert.equal(findVisibleHeaderTitle("space-3d").style.opacity,"");
     // Real route arrives well beyond the old 3.2-second cancellation.
     await advance(3500);
     header.setAttribute("data-hub-path","/tools/space-3d");content.clear();main.setAttribute("data-opening-held","");
     await advance(3600);
-    assert.equal(phase(),"retaining");assert.ok(doc.body.querySelector(".hub-route-body-layer"));
+    assert.equal(phase(),"retaining");assert.ok(main.hasAttribute("data-route-splash"));
     main.removeAttribute("data-opening-held");await advance(4200);await advance(4300);
-    assert.ok(currentAnimation("hub-route-body-layer"));
+    assert.equal(main.hasAttribute("data-route-splash"),false);
     await advance(4700);
     assert.equal(phase(),undefined);assert.equal(getHubRouteTitle(),null);assert.equal(doc.body.querySelector(".hub-route-scene"),null);
     // Return direction also survives >3.2 s, and title and full scene share a clock.
@@ -110,9 +111,9 @@ test("the controller animates a title before a slow server route, keeps its old 
     assert.equal(target.style.opacity,"");assert.equal(phase(),undefined);
     // A redirect cleans any optimistic title and retained DOM.
     beginHubRouteMotion("space-3d","open",target);
-    await advance(9550);assert.equal(phase(),"header-moving");
+    await advance(9550);assert.equal(phase(),"opening-splash");
     header.setAttribute("data-hub-path","/login");await advance(9600);
-    assert.equal(phase(),undefined);assert.equal(doc.body.querySelector(".hub-route-scene"),null);assert.equal(getHubRouteTitle(),null);
+    assert.equal(phase(),undefined);assert.equal(doc.body.querySelector(".hub-route-scene"),null);assert.equal(getHubRouteTitle(),null);assert.equal(main.hasAttribute("data-route-splash"),false);
   }finally{
     unsubscribe();
     for(const [name,descriptor] of originals){if(descriptor)Object.defineProperty(globalThis,name,descriptor);else Reflect.deleteProperty(globalThis,name);}

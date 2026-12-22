@@ -11,9 +11,9 @@ export function WorkspaceLoadingShell({ children }: { children: ReactNode }) {
   const initialPath = useRef(pathname);
   const shell = useRef<HTMLElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  // The root layout persists across routes. A client-side navigation must
-  // never replay the launch logo, including browser history, login and links
-  // that do not participate in shared title motion.
+  // The root layout persists across routes. Track the navigation phase
+  // without replacing the branded loader; shared route motion can briefly
+  // hold that same component while its title animation finishes.
   useLayoutEffect(() => {
     if (initialPath.current !== pathname) shell.current?.setAttribute("data-opening-mode", "navigation");
   }, [pathname]);

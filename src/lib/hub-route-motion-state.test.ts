@@ -5,11 +5,11 @@ import { canAnimateTitle, type TitleSnapshot } from "./shared-title-motion.ts";
 
 const fromPath = "/dashboard", toPath = "/tools/space-3d";
 const pending:RouteMotionInput = { direction:"open",elapsed:0,path:fromPath,fromPath,toPath,ready:false,loading:false,target:false,readyFor:0 };
-test("quick route uses one synchronized reveal when target and workspace have settled", () => {
+test("quick tool entry still uses the branded splash and a synchronized title", () => {
   assert.equal(routeMotionPhase(pending),"wait");
   const ready={...pending,path:toPath,ready:true,target:true,elapsed:100};
   assert.equal(routeMotionPhase({...ready,readyFor:ROUTE_READY_SETTLE_MS-1}),"wait");
-  assert.equal(routeMotionPhase({...ready,readyFor:ROUTE_READY_SETTLE_MS}),"animate");
+  assert.equal(routeMotionPhase({...ready,readyFor:ROUTE_READY_SETTLE_MS}),"title");
 });
 test("the optimistic header supplies a moving title even before the server route commits", () => {
   const opening={...pending,target:true};
@@ -22,13 +22,13 @@ test("a data delay beyond the previous 3.2-second deadline cannot discard the ti
   assert.equal(routeBodyPhase(slow),"wait");
   assert.equal(routeBodyPhase({...slow,loading:false,ready:true,readyFor:ROUTE_READY_SETTLE_MS}),"reveal");
 });
-test("a route/data handoff does not reveal the retained body during its readiness gap", () => {
+test("a route/data handoff does not remove the branded splash during its readiness gap", () => {
   const opening={...pending,path:toPath,target:true,elapsed:500};
   assert.equal(routeBodyPhase({...opening,ready:true,readyFor:50}),"wait");
   assert.equal(routeBodyPhase({...opening,ready:true,readyFor:150,loading:true}),"wait");
   assert.equal(routeBodyPhase({...opening,ready:true,readyFor:ROUTE_READY_SETTLE_MS}),"reveal");
 });
-test("exceptionally slow data reveals only the compact loading status after title animation", () => {
+test("exceptionally slow data hands off to the real branded loading latch after title animation", () => {
   const slow={...pending,path:toPath,loading:true,target:true,elapsed:ROUTE_BODY_FALLBACK_MS};
   assert.equal(routeMotionPhase(slow),"title");
   assert.equal(routeBodyPhase(slow),"reveal");

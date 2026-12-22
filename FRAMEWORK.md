@@ -167,16 +167,17 @@ scene, and cross-dissolves that scene while moving the title on the same 650 ms
 document timeline, including the compact mobile header label when necessary.
 On opening, the root header renders the selected title optimistically, solely
 for visual continuity; the actual pathname and access checks are unchanged.
-If the content is ready quickly, both layers dissolve together. Otherwise,
-the title and header start moving independently after 220 ms (360 ms if the route has already committed, to allow a fast combined reveal) while the opaque
-outgoing workspace remains below them. When data is ready, dissolve the retained
-workspace; after 300 ms of waiting a thin progress line indicates actual loading.
-An exceptional load releases to the compact non-branded status after 6.5 seconds
-once the route has committed. A route that never commits or never supplies a
-destination has a 10-second safety deadline. The branded workspace loader is
-reserved for the initial document. Unsupported and reduced motion, redirects and
-interrupted navigation fall back to the ordinary router. Tool modules need no
-motion logic; the visual header does not change access or data scopes.
+Both the opening title and the outgoing scene transition into the existing
+branded `LoadingScreen` on one clock (including warm routes). The controller holds
+the splash until the title finishes and content is ready. The persistent loading
+latch takes over if real data is still loading, and the same splash dissolves
+into the content in 280 ms. Return to the catalog retains the original shared
+title transition. There is one splash component, not a second recreated overlay
+or an unbranded replacement. A route that never commits or never supplies a
+destination has a 10-second safety deadline. Unsupported and reduced motion,
+redirects and interrupted navigation fall back to the ordinary router and
+existing loading latch. Tool modules need no motion logic, and the visual header
+does not change access or data scopes.
 
 ## 5. Verification Checklist for Agents
 

@@ -136,8 +136,8 @@ export function beginHubRouteMotion(id: string, direction: Direction, source: HT
   const started=performance.now();
   let frame=0, title:TitleMotion|null=null, done=false;
   let readySince: number | null = null;
-  let phase: "waiting" | "full" | "split" = "waiting";
-  let titleStarted=0, headerDone=false, bodyDone=false, bodyStarted=false;
+  let phase: "waiting" | "full" | "opening" = "waiting";
+  let openingDone=false;
   const fades: Animation[] = [];
   const reduce=window.matchMedia("(prefers-reduced-motion: reduce)");
   let width=window.innerWidth;
@@ -148,6 +148,7 @@ export function beginHubRouteMotion(id: string, direction: Direction, source: HT
     title?.cancel();
     scene!.remove();
     for(const fade of fades)if(fade.playState!=="finished"&&fade.playState!=="idle")fade.cancel();
+    workspace()?.removeAttribute("data-route-splash");
     document.documentElement.removeAttribute("data-hub-route-motion");
     setPendingTool(null);
     reduce.removeEventListener("change",clean); window.removeEventListener("resize",onResize); window.removeEventListener("pagehide",clean);
@@ -189,34 +190,18 @@ export function beginHubRouteMotion(id: string, direction: Direction, source: HT
     startTitle(target,startAt);
     fadeLayer(scene!.element,TITLE_MOTION_DURATION,startAt,clean);
   }
-  function finishSplit(){
-    if(headerDone&&bodyDone)clean();
-  }
-  function playHeader(target:HTMLElement|null){
-    phase="split";
-    titleStarted=performance.now();
-    document.documentElement.setAttribute("data-hub-route-motion","header-moving");
+  function playOpening(target:HTMLElement|null){
+    phase="opening";
+    document.documentElement.setAttribute("data-hub-route-motion","opening-splash");
+    // Keep the existing, single branded loader under the new header even
+    // for a warm route. The outgoing scene dissolves to it on the very same
+    // clock as the moving title, not as a separate replacement screen.
+    workspace()?.setAttribute("data-route-splash","");
     const startAt=timelineTime();
     startTitle(target,startAt);
-    // Reveal the real (or optimistic) destination header while keeping the
-    // old workspace opaque. The logo never appears between the two pages.
-    fadeLayer(scene!.headerLayer,TITLE_MOTION_DURATION,startAt,()=>{
-      headerDone=true;
-      scene!.headerLayer.remove();
-      finishSplit();
-    });
-  }
-  function playBody(){
-    if(bodyStarted||done)return;
-    bodyStarted=true;
-    scene!.element.setAttribute("data-revealing","");
-    // If content is ready during title motion, use the remaining part of that
-    // motion when possible. A late response gets a shorter, natural dissolve.
-    const duration=Math.max(280,TITLE_MOTION_DURATION-(performance.now()-titleStarted));
-    fadeLayer(scene!.bodyLayer,duration,timelineTime(),()=>{
-      bodyDone=true;
-      scene!.bodyLayer.remove();
-      finishSplit();
+    fadeLayer(scene!.element,TITLE_MOTION_DURATION,startAt,()=>{
+      openingDone=true;
+      scene!.remove();
     });
   }
   function tick(){
@@ -234,18 +219,19 @@ export function beginHubRouteMotion(id: string, direction: Direction, source: HT
     else readySince=null;
     const elapsed=now-started;
     const input:RouteMotionInput={direction,elapsed,path,fromPath,toPath,ready,loading,target:!!target,readyFor:readySince===null?0:now-readySince};
-    if(phase!=="full"&&!ready&&!bodyStarted&&elapsed>=ROUTE_PROGRESS_DELAY_MS)scene!.element.setAttribute("data-waiting","");
+    if(phase==="waiting"&&!ready&&elapsed>=ROUTE_PROGRESS_DELAY_MS)scene!.element.setAttribute("data-waiting","");
     if(phase==="waiting"){
       const next=routeMotionPhase(input);
       if(next==="release"){clean();return;}
       if(next==="animate")playFull(target);
-      else if(next==="title")playHeader(target);
-    }else if(phase==="split"){
-      // Once the real header has arrived, Panel can interrupt a slow load.
-      if(headerDone&&path===toPath)document.documentElement.setAttribute("data-hub-route-motion","retaining");
+      else if(next==="title")playOpening(target);
+    }else if(phase==="opening"){
+      // Once the title has arrived, allow Panel to interrupt a real slow
+      // request. Never remove the splash mid-title animation.
+      if(openingDone&&path===toPath)document.documentElement.setAttribute("data-hub-route-motion","retaining");
       const next=routeBodyPhase(input);
       if(next==="release"){clean();return;}
-      if(next==="reveal")playBody();
+      if(openingDone&&next==="reveal"){clean();return;}
     }
     if(!done)frame=requestAnimationFrame(tick);
   }

@@ -66,6 +66,10 @@ window.navigate=(direction,routeMs,dataMs)=>{
     },dataMs);
   },routeMs);
 };
+window.warmOpen=()=>{
+  beginHubRouteMotion("space-3d","open",body.querySelector("[data-hub-tool-title]"));
+  tool();body.innerHTML='<div class="fixture-app"><h1>Mis espacios</h1><p>Modelos cargados</p></div>';
+};
 window.reset=()=>{clearTimeout(routeTimer);clearTimeout(dataTimer);dashboard();root.dataset.openingMode="initial";};
 window.cold=()=>{body.innerHTML='<span class="hidden" data-tool-opening="route"></span>';};
 dashboard();window.fixtureReady=true;
@@ -87,7 +91,7 @@ const state=()=>page.evaluate(()=>{
   const headerLayer=scene?.querySelector(".hub-route-header-layer"), bodyLayer=scene?.querySelector(".hub-route-body-layer");
   const activeFade=headerLayer?.getAnimations()[0]??scene?.getAnimations()[0];
   const brand=document.querySelector("#app-workspace .tool-opening-brand"), feedback=brand.parentElement;
-  const painted=e=>getComputedStyle(e).display!=="none" && e.getClientRects().length>0;
+  const painted=e=>getComputedStyle(e).display!=="none" && getComputedStyle(e).visibility!=="hidden" && Number(getComputedStyle(e).opacity)>0 && e.getClientRects().length>0;
   return {phase:document.documentElement.dataset.hubRouteMotion??null,
     sceneOpacity:scene?Number(getComputedStyle(scene).opacity):null,
     bodyOpacity:bodyLayer?Number(getComputedStyle(bodyLayer).opacity):null,
@@ -96,6 +100,7 @@ const state=()=>page.evaluate(()=>{
     sameClock:!!activeFade&&!!moving&&activeFade.startTime===moving.getAnimations()[0]?.startTime,
     logo:painted(brand)&&painted(feedback),
     quiet:painted(feedback)&&painted(document.querySelector("#app-workspace .tool-opening-quiet")),
+    forced:document.querySelector("#app-workspace").hasAttribute("data-route-splash"),
     mode:document.querySelector("#app-workspace").dataset.openingMode};
 });
 const waitMotion=()=>page.waitForFunction(()=>document.documentElement.dataset.hubRouteMotion==="animating");
@@ -109,45 +114,55 @@ try{
   await page.evaluate(()=>window.reset());
   await page.waitForFunction(()=>!document.querySelector("#app-workspace").hasAttribute("data-opening-held"));
 
-  // A slow cached route keeps the old workspace below an animated title.
+  // A slow route reveals the original splash and the moving title together.
   await page.evaluate(()=>window.navigate("open",100,900));
-  await page.waitForFunction(()=>document.documentElement.dataset.hubRouteMotion==="header-moving");
+  await page.waitForFunction(()=>document.documentElement.dataset.hubRouteMotion==="opening-splash");
   let s=await state();
-  assert.equal(s.title,true);assert.equal(s.sameClock,true);assert.equal(s.bodyOpacity,1);assert.equal(s.logo,false);assert.equal(s.mode,"navigation");
+  assert.equal(s.title,true);assert.equal(s.sameClock,true);assert.equal(s.logo,true);assert.equal(s.forced,true);assert.equal(s.mode,"navigation");
   if(process.env.ROUTE_MOTION_SCREENSHOTS)await page.screenshot({path:process.env.ROUTE_MOTION_SCREENSHOTS+"/title.png"});
   await page.waitForFunction(()=>document.documentElement.dataset.hubRouteMotion==="retaining");
-  s=await state();assert.equal(s.logo,false);assert.ok(s.bodyOpacity>0);
-  await waitDone();assert.equal((await state()).title,false);
+  s=await state();assert.equal(s.logo,true);assert.equal(s.sceneOpacity,null);assert.equal(s.forced,true);
+  await waitDone();assert.equal((await state()).title,false);assert.equal((await state()).forced,false);
   assert.equal(await page.locator(".fixture-app h1").textContent(),"Mis espacios");
 
   // Return direction waits for the actual catalog and shares one clock.
   await page.evaluate(()=>window.navigate("back",60,80));await waitMotion();
-  s=await state();assert.equal(s.title,true);assert.equal(s.sameClock,true);assert.equal(s.logo,false);
+  s=await state();assert.equal(s.title,true);assert.equal(s.sameClock,true);assert.equal(s.forced,false);
   await waitDone();assert.equal(await page.locator(".hub-tool-name").textContent(),"Espacio 3D");
+
+  // Even an already cached, immediately ready tool keeps the original splash
+  // throughout its synchronized entry animation.
+  await page.evaluate(()=>window.warmOpen());
+  await page.waitForFunction(()=>document.documentElement.dataset.hubRouteMotion==="opening-splash");
+  s=await state();assert.equal(s.title,true);assert.equal(s.sameClock,true);assert.equal(s.logo,true);assert.equal(s.forced,true);
+  await waitDone();
+  await page.waitForFunction(()=>getComputedStyle(document.querySelector("#app-workspace .tool-opening-feedback")).visibility==="hidden");
+  assert.equal((await state()).logo,false);
+  await page.evaluate(()=>window.navigate("back",20,20));await waitMotion();await waitDone();
 
   // The actual server route can take longer than the old 3.2 s deadline.
   // The optimistic header title must already be moving before it commits.
   await page.evaluate(()=>window.navigate("open",3600,100));
-  await page.waitForFunction(()=>document.documentElement.dataset.hubRouteMotion==="header-moving");
-  s=await state();assert.equal(s.title,true);assert.equal(s.sameClock,true);assert.equal(s.bodyOpacity,1);assert.equal(s.logo,false);
+  await page.waitForFunction(()=>document.documentElement.dataset.hubRouteMotion==="opening-splash");
+  s=await state();assert.equal(s.title,true);assert.equal(s.sameClock,true);assert.equal(s.logo,true);assert.equal(s.forced,true);
   assert.equal(await page.locator("header[data-hub-path]").getAttribute("data-hub-path"),"/dashboard");
   await waitDone();
   assert.equal(await page.locator(".fixture-app h1").textContent(),"Mis espacios");
 
-  // A genuinely exceptional data delay reveals the quiet loading status
-  // only after the title has arrived.
+  // A genuinely exceptional data delay hands off to the normal branded
+  // loading latch without hiding the splash or replaying the title.
   await page.evaluate(()=>window.navigate("back",20,20));await waitMotion();await waitDone();
   await page.evaluate(()=>window.navigate("open",80,7000));
-  await page.waitForFunction(()=>document.documentElement.dataset.hubRouteMotion==="header-moving");
-  s=await state();assert.equal(s.title,true);assert.equal(s.logo,false);
-  await waitDone();s=await state();assert.equal(s.logo,false);assert.equal(s.quiet,true);assert.equal(s.sceneOpacity,null);
+  await page.waitForFunction(()=>document.documentElement.dataset.hubRouteMotion==="opening-splash");
+  s=await state();assert.equal(s.title,true);assert.equal(s.logo,true);
+  await waitDone();s=await state();assert.equal(s.logo,true);assert.equal(s.quiet,false);assert.equal(s.sceneOpacity,null);assert.equal(s.forced,false);
   await page.waitForSelector(".fixture-app");await page.waitForFunction(()=>!document.querySelector("#app-workspace").hasAttribute("data-opening-held"));
-  // Reduced-motion users have no cloned scene and never replay the logo.
+  // Reduced-motion users retain the actual loading component without a cloned scene.
   await page.emulateMedia({reducedMotion:"reduce"});
   await page.evaluate(()=>window.navigate("back",50,120));
   await page.waitForFunction(()=>document.querySelector("#app-workspace").hasAttribute("data-opening-held"));
-  s=await state();assert.equal(s.logo,false);assert.equal(s.phase,null);
+  s=await state();assert.equal(s.logo,true);assert.equal(s.phase,null);
   await page.waitForSelector(".hub-tool-name");
   assert.deepEqual(errors,[]);
-  console.log("PASS: cold start, immediate optimistic title, retained workspace, synchronized return, long network delay, timeout and reduced motion on 390×844 mobile viewport.");
+  console.log("PASS: cold start, branded splash with synchronized opening title, catalog return, long network delay, timeout and reduced motion on 390×844 mobile viewport.");
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}
