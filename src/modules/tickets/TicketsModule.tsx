@@ -97,6 +97,23 @@ async function prepare(f: File) {
   if (!b || b.size > 4000000) throw Error("Reduce el tamaño de la imagen.");
   return new File([b], "Ticket.jpg", { type: "image/jpeg" });
 }
+const shortMonth = new Intl.DateTimeFormat("es-ES", {
+  month: "short",
+  timeZone: "UTC",
+});
+function compactDate(value: string, now: string, n: number, urgent: boolean) {
+  if (n < 0) return "Vencida";
+  if (n <= 1) return deadline(value, now);
+  if (urgent) return n + " días";
+  const date = new Date(value);
+  const month = shortMonth.format(date).replace(".", "");
+  return (
+    date.getUTCDate() +
+    " " +
+    month +
+    (value.slice(0, 4) === now.slice(0, 4) ? "" : " " + value.slice(2, 4))
+  );
+}
 function Deadlines({
   entry,
   now,
@@ -131,22 +148,28 @@ function Deadlines({
           return (
             <span
               key={k}
+              data-deadline=""
               className={
                 urgent ? "urgent" : n < 0 || !value ? "past" : "activeTerm"
               }
             >
               <Icon />
               <span>{k ? "Garantía" : "Devolución"}</span>
-              {!full && (urgent || n < 0) && (
-                <small className="termNotice">
-                  {n < 0
-                    ? "Vencida"
-                    : n < 2
-                      ? deadline(value, now)
-                      : "En " + n + " días"}
-                </small>
-              )}
-              <b>{dateLabel(value)}</b>
+              <b title={dateLabel(value)}>
+                {full ? (
+                  dateLabel(value)
+                ) : (
+                  <time
+                    dateTime={value}
+                    aria-label={
+                      dateLabel(value) +
+                      (urgent ? ", " + compactDate(value, now, n, true) : "")
+                    }
+                  >
+                    {compactDate(value, now, n, urgent)}
+                  </time>
+                )}
+              </b>
               {full && value && entry.status !== states[2] && (
                 <small>
                   {n < 0

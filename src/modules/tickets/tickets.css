@@ -820,55 +820,63 @@
   & .productLine {
     gap: 6px;
   }
+  & .purchase {
+    container-type: inline-size;
+  }
   & .purchase .terms {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 3px;
-    margin-top: 7px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 0;
+    margin-top: 6px;
     font-size: 12px;
     line-height: 18px;
   }
-  & .purchase .terms > span:is(.activeTerm, .urgent, .past) {
-    display: grid;
-    grid-template-columns: 14px 1fr auto auto;
+  & .purchase .terms [data-deadline] {
+    display: inline-flex;
     align-items: center;
-    column-gap: 6px;
+    gap: 4px;
+    white-space: nowrap;
     background: none;
-    color: var(--secondary-tk);
     padding: 0;
+    border-radius: 0;
+    color: var(--secondary-tk);
+  }
+  & .purchase [data-deadline] + [data-deadline]::before {
+    content: "";
+    height: 12px;
+    border-left: var(--line);
+    margin: 0 6px 0 10px;
   }
   & .purchase .terms svg {
     width: 14px;
     height: 14px;
   }
   & .purchase .terms b {
-    grid-column: 4;
-    text-align: right;
-    font-weight: 600;
-    white-space: nowrap;
+    font-weight: 620;
+    letter-spacing: -0.01em;
   }
-  & .purchase .terms .urgent b {
-    color: var(--foreground);
-  }
-  & .purchase .termNotice {
-    font-size: 11px;
-    line-height: 16px;
-    justify-self: end;
-  }
-  & .purchase .urgent .termNotice {
-    color: #854700;
+  & .purchase .urgent b {
+    color: #884700;
     background: #ffa70020;
-    padding: 1px 6px;
-    border-radius: 6px;
-    font-weight: 600;
+    padding: 0 5px;
+    border-radius: 5px;
   }
-  & .purchase .terms .claim,
-  & .purchase .terms .returned {
-    justify-self: start;
+  & .purchase .terms .claim {
+    flex-basis: 100%;
+    background: none;
+    padding: 0;
   }
   @media (prefers-color-scheme: dark) {
-    & .purchase .urgent .termNotice {
+    & .purchase .urgent b {
       color: #ffd08c;
+    }
+  }
+  @container (max-width:330px) {
+    & .terms [data-deadline] svg {
+      display: none;
+    }
+    & .terms [data-deadline] {
+      font-size: 11.5px;
     }
   }
   & .paperHead {
