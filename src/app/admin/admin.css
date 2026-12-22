@@ -198,12 +198,6 @@
   pointer-events:none; user-select:none;
 }
 .admin-workspace[data-cross-transition=true] { pointer-events:none; }
-.admin-moving-title {
-  position:fixed; z-index:70; inset:0 auto auto 0;
-  display:block; box-sizing:border-box; height:auto; margin:0; padding:0;
-  border:0; background:transparent; pointer-events:none; user-select:none;
-  transform-origin:top left; overflow:visible;
-}
 @media (prefers-reduced-motion:reduce) {
-  .admin-outgoing-layer, .admin-moving-title { display:none !important; }
+  .admin-outgoing-layer { display:none !important; }
 }

@@ -160,3 +160,27 @@ select.hub-input {
   > .tool-opening-content { visibility: hidden; pointer-events: none; }
 }
 
+
+
+/* Shared title and one cross-dissolve across catalog, tool and admin views.
+   Keep the outgoing scene opaque until the new shell can be revealed. */
+.hub-route-scene {
+  position:fixed; inset:0; z-index:60; background:var(--background);
+  overflow:hidden; isolation:isolate; transform:translateZ(0);
+  pointer-events:none; user-select:none;
+}
+.hub-moving-title {
+  position:fixed; z-index:70; inset:0 auto auto 0;
+  display:block; box-sizing:border-box; height:auto; margin:0; padding:0;
+  border:0; background:transparent; pointer-events:none; user-select:none;
+  transform-origin:top left; overflow:visible;
+}
+.hub-moving-title-text { position:absolute; inset:0; display:block; overflow:hidden; text-overflow:ellipsis; }
+html[data-hub-route-motion] #app-workspace, html[data-hub-route-motion] [data-hub-path] { pointer-events:none; }
+/* If a genuine slow opening is revealed, hold the existing loading surface
+   through the cross-dissolve, rather than flashing the app beneath it. */
+html[data-hub-route-motion=loading] #app-workspace > .tool-opening-feedback { display:flex; }
+html[data-hub-route-motion=loading] #app-workspace > .tool-opening-content { visibility:hidden; pointer-events:none; }
+@media (prefers-reduced-motion:reduce) {
+  .hub-route-scene, .hub-moving-title { display:none !important; }
+}

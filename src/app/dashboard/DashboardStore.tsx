@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { beginHubRouteMotion, isNormalHubNavigation } from "@/lib/hub-route-motion";
 import {
   ArrowRight, Baby, BriefcaseBusiness, Clock3, Grid2X2, Heart, List,
   Package, PiggyBank, Scale, Search, SlidersHorizontal, X,
@@ -21,10 +22,13 @@ function ToolIcon({ category }: { category: string }) {
 function ToolCard({ tool, favorite, onFavorite, onLaunch }: { tool: HubTool; favorite: boolean; onFavorite: () => void; onLaunch: () => void }) {
   return (
     <li className="hub-surface hub-tool-card">
-      <Link href={tool.href} className="hub-tool-link" onClick={onLaunch} aria-label={`Abrir ${tool.name}`}>
+      <Link href={tool.href} className="hub-tool-link" onClick={event => {
+        if (isNormalHubNavigation(event)) beginHubRouteMotion(tool.id, "open", event.currentTarget.querySelector<HTMLElement>("[data-hub-tool-title]"), "card");
+        onLaunch();
+      }} aria-label={`Abrir ${tool.name}`}>
         <ToolIcon category={tool.category} />
         <div className="hub-tool-copy">
-          <h2 className="hub-tool-name">{tool.name}</h2>
+          <h2 className="hub-tool-name" data-hub-tool-title={tool.id} data-hub-title-kind="card">{tool.name}</h2>
           <span className="hub-tool-category">{tool.category}</span>
           <span className="hub-tool-description">{tool.description}</span>
         </div>
@@ -40,6 +44,7 @@ function ToolCard({ tool, favorite, onFavorite, onLaunch }: { tool: HubTool; fav
 export default function DashboardStore({ tools }: { tools: HubTool[] }) {
   const [preferences, setPreferences] = useState(initialPreferences);
   const current = useRef(initialPreferences);
+  const [preferencesReady, setPreferencesReady] = useState(false);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState("");
   const [onlyFavorites, setOnlyFavorites] = useState(false);
@@ -52,6 +57,7 @@ export default function DashboardStore({ tools }: { tools: HubTool[] }) {
         current.current = readPreferences(localStorage);
         setPreferences(current.current);
       } catch { /* localStorage may be unavailable in private mode. */ }
+      finally { setPreferencesReady(true); }
     });
     return () => cancelAnimationFrame(frame);
   }, []);
@@ -95,13 +101,16 @@ export default function DashboardStore({ tools }: { tools: HubTool[] }) {
   const hasFilters = !!(query || category || onlyFavorites);
 
   return (
-    <div className="hub-dashboard">
+    <div className="hub-dashboard" data-hub-dashboard="" data-hub-dashboard-ready={preferencesReady}>
       <section className="hub-catalog" aria-labelledby="hub-dashboard-title">
         <div className="hub-list-caption">
           <h1 id="hub-dashboard-title">Tus herramientas</h1>
-          {recent && <Link className="hub-recent" href={recent.href} onClick={() => launch(recent.id)} aria-label={`Volver a ${recent.name}`}>
+          {recent && <Link className="hub-recent" href={recent.href} onClick={event => {
+            if (isNormalHubNavigation(event)) beginHubRouteMotion(recent.id, "open", event.currentTarget.querySelector<HTMLElement>("[data-hub-tool-title]"), "recent");
+            launch(recent.id);
+          }} aria-label={`Volver a ${recent.name}`}>
             <Clock3 size={15} aria-hidden="true" />
-            <span><small>Último acceso</small><strong>{recent.shortName ?? recent.name}</strong></span>
+            <span><small>Último acceso</small><strong data-hub-tool-title={recent.id} data-hub-title-kind="recent">{recent.shortName ?? recent.name}</strong></span>
           </Link>}
         </div>
         <div className="hub-surface hub-toolbar">
@@ -169,3 +178,4 @@ export default function DashboardStore({ tools }: { tools: HubTool[] }) {
     </div>
   );
 }
+

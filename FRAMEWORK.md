@@ -159,9 +159,22 @@ tool_hub/
 
 ---
 
+## Shared route title motion
+
+The catalog's normal tool links and persistent header's Panel link use the root
+`hub-route-motion` controller. It measures the visible name, freezes the outgoing
+scene, and cross-dissolves that scene while moving the title on the same 650 ms
+document timeline, including the compact mobile header label when necessary.
+A quick navigation reveals the destination; a genuinely slow one reveals the
+existing workspace loading surface. No new splash or mandatory navigation
+delay is introduced. Tool modules need no animation logic. Unsupported motion,
+reduced motion, redirects and interrupted navigation fall back to the normal
+router without a stuck overlay. Animation does not alter access or data scopes.
+
 ## 5. Verification Checklist for Agents
 
 When making updates to the framework:
 1. Run `npm run lint` to ensure zero TypeScript and ESLint warnings.
 2. Run `npm run build` to confirm static page generation and route compilation pass cleanly.
+
 
