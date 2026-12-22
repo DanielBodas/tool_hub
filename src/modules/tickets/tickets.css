@@ -549,26 +549,6 @@
   & .terms > span {
     gap: 5px;
   }
-  & .terms svg {
-    width: 15px;
-    height: 16px;
-    color: inherit;
-  }
-  & .terms {
-    font-variant-numeric: tabular-nums;
-  }
-  & .terms .activeTerm b {
-    color: var(--foreground);
-  }
-  & .terms .urgent {
-    background: #ffad1424;
-    color: #884700;
-    border-radius: 7px;
-    padding: 4px 6px;
-  }
-  & .terms .urgent svg {
-    color: inherit;
-  }
   & .terms .claim,
   & .terms .returned {
     margin: 0;
@@ -844,42 +824,64 @@
   & .purchase [data-deadline="warranty"] {
     margin-inline-start: auto;
   }
-  & .purchase [data-deadline] + [data-deadline]::before {
-    content: "";
-    height: 12px;
-    border-left: var(--line);
-    margin: 0 6px 0 10px;
-  }
-  & .purchase .terms svg {
-    width: 14px;
-    height: 14px;
-  }
   & .purchase .terms b {
     font-weight: 620;
     letter-spacing: -0.01em;
-  }
-  & .purchase .urgent b {
-    color: #884700;
-    background: #ffa70020;
-    padding: 0 5px;
-    border-radius: 5px;
   }
   & .purchase .terms .claim {
     flex-basis: 100%;
     background: none;
     padding: 0;
   }
+  & .terms [data-deadline] {
+    font-variant-numeric: tabular-nums;
+  }
+  & .terms [data-deadline] b {
+    color: var(--foreground);
+  }
+  & .termDot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--tone, var(--border));
+    flex: none;
+  }
+  & .terms .safe {
+    --tone: #47947d;
+  }
+  & .terms .warning {
+    --tone: #d39437;
+  }
+  & .terms .critical {
+    --tone: #ce595c;
+  }
+  & .terms .past time {
+    color: var(--secondary-tk);
+    text-decoration: line-through;
+  }
+  & .terms .inactive .termDot {
+    visibility: hidden;
+  }
   @media (prefers-color-scheme: dark) {
-    & .purchase .urgent b {
-      color: #ffd08c;
+    & .terms .safe {
+      --tone: #70bba1;
+    }
+    & .terms .warning {
+      --tone: #e5ae60;
+    }
+    & .terms .critical {
+      --tone: #ee8184;
     }
   }
-  @container (max-width:330px) {
-    & .terms [data-deadline] svg {
-      display: none;
+  @container (max-width:345px) {
+    & .purchase .terms [data-deadline] {
+      font-size: 11px;
+      gap: 3px;
+      letter-spacing: -0.02em;
     }
-    & .terms [data-deadline] {
-      font-size: 11.5px;
+    & .purchase .terms b {
+      letter-spacing: -0.03em;
     }
   }
   & .paperHead {

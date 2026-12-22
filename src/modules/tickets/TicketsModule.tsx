@@ -8,8 +8,6 @@ import {
   ChevronRight,
   ChevronDown,
   PencilLine,
-  ShieldCheck,
-  Undo2,
   X,
   Trash2,
   Camera,
@@ -56,15 +54,11 @@ const filters = [
   "Devueltos",
   "Sin plazos",
 ];
-function deadline(value: string, now: string) {
-  const n = remaining(value, now);
-  return n === 0
-    ? "Hoy"
-    : n === 1
-      ? "Mañana"
-      : n < 0
-        ? "Venció el " + dateLabel(value)
-        : dateLabel(value);
+function timeLeft(days: number) {
+  if (days < 0) return "Vencida";
+  if (days === 0) return "Vence hoy";
+  if (days === 1) return "Queda 1 día";
+  return "Quedan " + days + " días";
 }
 function suggested(start: string, p: Settings) {
   return {
@@ -97,23 +91,6 @@ async function prepare(f: File) {
   if (!b || b.size > 4000000) throw Error("Reduce el tamaño de la imagen.");
   return new File([b], "Ticket.jpg", { type: "image/jpeg" });
 }
-const shortMonth = new Intl.DateTimeFormat("es-ES", {
-  month: "short",
-  timeZone: "UTC",
-});
-function compactDate(value: string, now: string, n: number, urgent: boolean) {
-  if (n < 0) return "Vencida";
-  if (n <= 1) return deadline(value, now);
-  if (urgent) return n + " días";
-  const date = new Date(value);
-  const month = shortMonth.format(date).replace(".", "");
-  return (
-    date.getUTCDate() +
-    " " +
-    month +
-    (value.slice(0, 4) === now.slice(0, 4) ? "" : " " + value.slice(2, 4))
-  );
-}
 function Deadlines({
   entry,
   now,
@@ -134,50 +111,43 @@ function Deadlines({
       )}
       {(full || entry.status !== states[2]) &&
         [entry.until, entry.warranty].map((value, k) => {
-          const n = remaining(value, now),
-            Icon = k ? ShieldCheck : Undo2;
-          const urgent = n >= 0 && n <= notice && entry.status !== states[2];
-          if (
-            !full &&
-            (!value ||
-              (n < 0 &&
-                (k ? entry.until : entry.warranty) &&
-                remaining(k ? entry.until : entry.warranty, now) >= 0))
-          )
-            return null;
+          const n = remaining(value, now);
+          const status =
+            !value || entry.status === states[2]
+              ? "inactive"
+              : n < 0
+                ? "past"
+                : n <= Math.min(1, notice)
+                  ? "critical"
+                  : n <= notice
+                    ? "warning"
+                    : "safe";
+          if (!full && !value) return null;
           return (
             <span
               key={k}
               data-deadline={k ? "warranty" : "return"}
-              className={
-                urgent ? "urgent" : n < 0 || !value ? "past" : "activeTerm"
-              }
+              className={status}
             >
-              <Icon />
+              <i aria-hidden="true" className="termDot" />
               <span>{k ? "Garantía" : "Devolución"}</span>
-              <b title={dateLabel(value)}>
-                {full ? (
-                  dateLabel(value)
-                ) : (
+              <b title={status === "inactive" ? undefined : timeLeft(n)}>
+                {value ? (
                   <time
                     dateTime={value}
                     aria-label={
                       dateLabel(value) +
-                      (urgent ? ", " + compactDate(value, now, n, true) : "")
+                      (status === "inactive" || full ? "" : ", " + timeLeft(n))
                     }
                   >
-                    {compactDate(value, now, n, urgent)}
+                    {dateLabel(value)}
                   </time>
+                ) : (
+                  "Sin fecha"
                 )}
               </b>
               {full && value && entry.status !== states[2] && (
-                <small>
-                  {n < 0
-                    ? "Vencida"
-                    : n < 2
-                      ? deadline(value, now)
-                      : "En " + n + " días"}
-                </small>
+                <small>{timeLeft(n)}</small>
               )}
             </span>
           );
