@@ -5,7 +5,9 @@ import "./hub.css";
 import { AuthProvider } from "@/components/AuthProvider";
 import { SecurityProvider } from "@/components/SecurityProvider";
 import { AppHeader } from "@/components/AppHeader";
-import { LoadingScreen } from "@/components/LoadingScreen";
+import { WorkspaceLoadingShell } from "@/components/WorkspaceLoadingShell";
+import { getServerSession } from "next-auth";
+import { authOptions } from "@/lib/auth";
 import { launchScreens } from "@/lib/hub-launch-screens";
 import { isPreview } from "@/lib/access-policy";
 import { getTools } from "@/config/tools";
@@ -50,7 +52,7 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const tools = await getTools();
+  const [tools, session] = await Promise.all([getTools(), getServerSession(authOptions)]);
   const toolTitles = tools.map(({ id, name, shortName }) => ({ id, name, shortName }));
   return (
     <html lang="es">
@@ -63,15 +65,10 @@ export default async function RootLayout({
       <body
         className={`${geistSans.variable} ${geistMono.variable} antialiased min-h-dvh flex flex-col bg-background text-foreground transition-colors duration-300`}
       >
-        <AuthProvider>
+        <AuthProvider session={session}>
           <SecurityProvider>
             <AppHeader tools={toolTitles} preview={isPreview()} />
-            <main id="app-workspace" className="tool-opening-shell flex flex-1 min-w-0 flex-col">
-              <div className="tool-opening-feedback flex-1 flex-col" data-testid="tool-opening-feedback">
-                <LoadingScreen />
-              </div>
-              <div className="tool-opening-content flex-1 min-w-0 flex-col">{children}</div>
-            </main>
+            <WorkspaceLoadingShell>{children}</WorkspaceLoadingShell>
           </SecurityProvider>
         </AuthProvider>
       </body>

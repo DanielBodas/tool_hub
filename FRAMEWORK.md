@@ -22,7 +22,7 @@ A mini-tool directory **must** contain:
 - Utility functions or helper files needed by the tool.
 
 ### Carga de una herramienta
-- El layout raíz muestra una sola pantalla de carga, por debajo de la cabecera común. El estado de la ruta lo gestiona ToolHub automáticamente.
+- El layout raíz muestra una sola pantalla de carga, por debajo de la cabecera común. `WorkspaceLoadingShell` mantiene el indicador estable al pasar de la carga de ruta a los datos del cliente; solo se mantiene unos milisegundos para evitar parpadeos y nunca añade un segundo splash.
 - Si el módulo también espera datos en el cliente, usa `<ToolOpening />` mientras termina esa primera carga. No es otra pantalla, solo una señal para mantener visible la carga común. No añadas un splash, temporizador ni un indicador a pantalla completa en el módulo.
 - Una actualización parcial o un guardado usa feedback junto al control. Los errores y el acceso denegado se muestran como contenido normal cuando la carga termina.
 
@@ -46,7 +46,9 @@ Use `ToolWorkspace`, `useWorkspace().scopedFetch`, `authorizeTool(request)` and 
 
 ### 🎨 2.5 Maximized Full-Viewport UX (`ToolBaseLayout`)
 - The root `AppHeader` remains mounted on every route, changing its compact content to Panel, Tool Title, and Logout inside tools. It owns the iOS top safe area; `AppFooter` remains hidden inside tools.
-- `ToolBaseLayout` wraps module content only. Use `--app-header-height` for sticky sub-navigation and fixed workspace panels. Keep route and data loading below the shared header; `StartupSplash` runs only for the initial document load.
+- In Preview, use the subtle environment subtitle and header underline in `AppHeader`, not a separate TEST badge or extra navigation row. Production has neither.
+- Keep /admin as a directory and detail view (one pane at a time on mobile). Both user and tool views edit the same draft; indicate pending changes in both directions, and never write until explicitly saved. The persistent header must warn before leaving an unsaved draft. The mobile list/detail navigation uses one 650 ms shared-title/cross-dissolve timeline: an inert opaque snapshot of the outgoing workspace fades over the destination while the title moves on the same clock. Do not separately animate the background or detail entrance. Preserve scroll and focus, honor reduced motion, and never trigger the global loading overlay for this local navigation.
+- `ToolBaseLayout` wraps module content only. Use `--app-header-height` for sticky sub-navigation and fixed workspace panels. Keep route and data loading below the shared header; The native iOS launch image is only for cold starts; `WorkspaceLoadingShell` handles actual document/route/data loading. Never add a timed splash to individual pages.
 
 ---
 
@@ -157,8 +159,30 @@ tool_hub/
 
 ---
 
+## Shared route title motion
+
+The catalog's normal tool links and persistent header's Panel link use the root
+`hub-route-motion` controller. It measures the visible name, freezes the outgoing
+scene, and cross-dissolves that scene while moving the title on the same 650 ms
+document timeline, including the compact mobile header label when necessary.
+On opening, the root header renders the selected title optimistically, solely
+for visual continuity; the actual pathname and access checks are unchanged.
+Both the opening title and the outgoing scene transition into the existing
+branded `LoadingScreen` on one clock (including warm routes). The controller holds
+the splash until the title finishes and content is ready. The persistent loading
+latch takes over if real data is still loading, and the same splash dissolves
+into the content in 280 ms. Return to the catalog retains the original shared
+title transition. There is one splash component, not a second recreated overlay
+or an unbranded replacement. A route that never commits or never supplies a
+destination has a 10-second safety deadline. Unsupported and reduced motion,
+redirects and interrupted navigation fall back to the ordinary router and
+existing loading latch. Tool modules need no motion logic, and the visual header
+does not change access or data scopes.
+
 ## 5. Verification Checklist for Agents
 
 When making updates to the framework:
 1. Run `npm run lint` to ensure zero TypeScript and ESLint warnings.
 2. Run `npm run build` to confirm static page generation and route compilation pass cleanly.
+
+

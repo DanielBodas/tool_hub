@@ -42,7 +42,6 @@ export function LoginForm({ preview }: { preview: boolean }) {
         return;
       }
       router.replace(destination);
-      router.refresh();
     } catch {
       setError("No se pudo conectar. Vuelve a intentarlo.");
       setPending(false);

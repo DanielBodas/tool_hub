@@ -1,3 +1,14 @@
+/* Preview identity stays within the existing header height, without a badge
+   occupying horizontal space or shifting the tool title. */
+.hub-header-stack { display:grid; min-width:0; align-content:center; gap:0; line-height:1.13; }
+.hub-header-name { min-width:0; display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.hub-environment-name { font-size:.63rem; font-weight:650; line-height:1.2; color:#91600b; letter-spacing:.01em; }
+.app-header[data-environment=preview] { box-shadow:inset 0 -2px #d9a64c; }
+@media (prefers-color-scheme:dark) {
+  .hub-environment-name { color:#efc978; }
+  .app-header[data-environment=preview] { box-shadow:inset 0 -2px #ab843f; }
+}
+
 /* Shared entry surfaces. Module layouts and their palettes remain independent. */
 .hub-entry, .hub-dashboard { width: min(100%, 68rem); margin-inline: auto; padding: clamp(.85rem, 3vw, 2rem); }
 .hub-entry { flex: 1; display: grid; align-items: center; }
@@ -105,7 +116,7 @@ select.hub-input {
 .hub-entry :is(a, button, select, input):focus-visible, .hub-dashboard :is(a, button, select, summary):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
 .hub-loading { display: grid; justify-items: center; align-content: center; gap: .52rem; min-height: 12rem; padding: 1.35rem; text-align: center; }
-.hub-loading-mark { width: 2.65rem; height: 2.65rem; border-radius: .75rem; }
+.hub-loading-mark { width: 3.5rem; height: 3.5rem; border-radius: 1rem; }
 .hub-loading-title { font-size: .9rem; font-weight: 720; }
 .hub-loading-track { overflow: hidden; width: 4.2rem; height: .22rem; border-radius: 99px; background: var(--muted); }
 .hub-loading-track span { display: block; width: 40%; height: 100%; border-radius: inherit; background: var(--primary); animation: hub-loading 1.2s ease-in-out infinite alternate; }
@@ -131,21 +142,71 @@ select.hub-input {
   .hub-tool-name { font-size: .96rem; }
 }
 
-/*
- * Route resolution and client bootstrap signal the same persistent surface.
- * Ignore dormant streamed/Offscreen nodes. Only the workspace is swapped, so
- * the root header stays available even if the request is taking a while.
- */
+/* One persistent branded splash under the header. Route motion can hold it
+   through the shared title animation; the loading latch keeps it visible
+   during real data loading. Release fades directly into the ready content. */
 .tool-opening-feedback {
-  display: none;
-  position: fixed;
-  inset: var(--app-header-height) 0 env(safe-area-inset-bottom, 0px);
-  z-index: 35;
-  background: var(--background);
+  display:flex;
+  position:fixed;
+  inset:var(--app-header-height) 0 env(safe-area-inset-bottom, 0px);
+  z-index:35;
+  background:var(--background);
+  overflow:hidden;
+  opacity:0;
+  visibility:hidden;
+  pointer-events:none;
+  transition:opacity .28s ease, visibility 0s linear .28s;
 }
-.tool-opening-content { display: flex; }
-.tool-opening-shell:has(> .tool-opening-content [data-tool-opening]:not([hidden] *, [style*="display: none"], [style*="display: none"] *)) {
-  > .tool-opening-feedback { display: flex; }
-  /* WebKit can leave streamed content stuck if display:none is toggled on its ancestor. */
-  > .tool-opening-content { visibility: hidden; pointer-events: none; }
+.tool-opening-brand { display:flex; }
+.tool-opening-quiet { display:none; width:100%; align-items:center; gap:.85rem; flex-direction:column; padding:0 0 .75rem; color:var(--muted-foreground); font-size:.78rem; }
+.tool-opening-quiet-track { display:block; width:100%; height:2px; overflow:hidden; background:var(--muted); }
+.tool-opening-quiet-track span { display:block; height:100%; width:32%; background:var(--primary); animation:hub-route-progress 1.2s ease-in-out infinite; }
+@keyframes hub-route-progress { from { transform:translateX(-100%); } to { transform:translateX(420%); } }
+.tool-opening-content { display:flex; }
+.tool-opening-shell[data-opening-held],
+.tool-opening-shell[data-route-splash],
+.tool-opening-shell:not([data-opening-managed]):has(> .tool-opening-content [data-tool-opening]:not([hidden], [hidden] *, [style*="display: none"], [style*="display: none"] *, [style*="display:none"], [style*="display:none"] *)) {
+  > .tool-opening-feedback { opacity:1; visibility:visible; pointer-events:auto; transition:none; }
+  > .tool-opening-content { visibility:hidden; pointer-events:none; }
+}
+
+/* Shared title and one cross-dissolve across catalog, tool and admin views.
+   Keep the outgoing scene opaque until the new shell can be revealed. */
+.hub-route-scene {
+  position:fixed; inset:0; z-index:60; background:transparent;
+  overflow:hidden; isolation:isolate; transform:translateZ(0);
+  pointer-events:none; user-select:none;
+}
+/* Separate clipped layers preserve the outgoing header and workspace while
+   the shared scene fades into the branded loader or the catalog. */
+.hub-route-body-layer, .hub-route-header-layer { position:absolute; inset:0; pointer-events:none; }
+.hub-route-body-layer {
+  z-index:1; background:var(--background);
+  clip-path:inset(var(--hub-route-progress-top, var(--app-header-height)) 0 0 0);
+}
+.hub-route-header-layer {
+  z-index:2; background:var(--card);
+  clip-path:inset(0 0 calc(100% - var(--hub-route-progress-top, var(--app-header-height))) 0);
+}
+.hub-moving-title {
+  position:fixed; z-index:70; inset:0 auto auto 0;
+  display:block; box-sizing:border-box; height:auto; margin:0; padding:0;
+  border:0; background:transparent; pointer-events:none; user-select:none;
+  transform-origin:top left; overflow:visible;
+}
+.hub-moving-title-text { position:absolute; inset:0; display:block; overflow:hidden; text-overflow:ellipsis; }
+html[data-hub-route-motion] #app-workspace,
+html[data-hub-route-motion]:not([data-hub-route-motion=retaining]) [data-hub-path] { pointer-events:none; }
+/* A waiting scene can indicate progress before the measured title starts;
+   the line disappears together with the outgoing scene. */
+.hub-route-scene[data-waiting]::after {
+  content:""; position:absolute; z-index:3; top:var(--hub-route-progress-top, var(--app-header-height));
+  left:0; width:32%; height:2px; background:var(--primary);
+  animation:hub-route-progress 1.2s ease-in-out infinite;
+}
+.hub-route-scene[data-revealing]::after { opacity:0; transition:opacity .25s ease; }
+@media (prefers-reduced-motion:reduce) {
+  .hub-route-scene, .hub-moving-title { display:none !important; }
+  .tool-opening-quiet-track span { animation:none; }
+  .tool-opening-feedback { transition:none; }
 }
