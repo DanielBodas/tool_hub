@@ -646,7 +646,7 @@
     display: flex;
     min-height: 42px;
   }
-  & .abPicker {
+  & .ticketFields {
     border-top: var(--line);
     padding-top: 10px;
   }
@@ -662,11 +662,6 @@
   }
   & .abPicker button.danger {
     color: #da4848;
-  }
-  & .namePrice {
-    display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(90px, 1fr);
-    gap: 10px;
   }
   & .abDate {
     position: relative;
@@ -724,7 +719,7 @@
     & .abEditor > small {
       grid-column: 1/-1;
     }
-    & .abPicker {
+    & .ticketFields {
       border: none;
       padding-top: 0;
     }
