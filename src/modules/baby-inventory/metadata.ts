@@ -3,8 +3,8 @@ import type { ToolMeta } from "@/config/tools";
 
 export const metadata: ToolMeta = {
   id: "baby-inventory",
-  name: "BabyStock",
-  shortName: "BabyStock",
+  name: "Pañales y toallitas",
+  shortName: "Pañales y toallitas",
   description: "Controla pañales y toallitas y compara ofertas por unidad.",
   icon: Baby,
   category: "Familia",

@@ -3,7 +3,7 @@ import type { ToolMeta } from "@/config/tools";
 
 export const metadata: ToolMeta = {
   id: "family-calendar",
-  name: "FamilySync",
+  name: "Agenda familiar",
   description: "Coordina el calendario familiar, el teletrabajo y las vacaciones.",
   icon: CalendarDays,
   category: "Familia",

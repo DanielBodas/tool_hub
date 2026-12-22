@@ -664,7 +664,7 @@ export function FinanceTrackerModule() {
             </div>
             <div className="min-w-0">
               <h1 className="text-sm sm:text-base md:text-lg font-black text-foreground tracking-tight leading-none">
-                MoneyMap
+                Finanzas
               </h1>
               <div className="flex items-center gap-2 text-[11px] text-muted-foreground font-semibold mt-1">
                 <span className="inline-flex items-center gap-1 font-bold">

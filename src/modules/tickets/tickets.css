@@ -1091,3 +1091,39 @@
     }
   }
 }
+
+.tickets .paperHead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 7px;
+  & .shopTag {
+    justify-self: start;
+    margin: 0;
+  }
+  & .ticketLine {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: baseline;
+    white-space: nowrap;
+    color: var(--secondary-tk);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  & .ticketLine > * + *::before {
+    content: "·";
+    margin-inline: 5px;
+  }
+  & .ticketLine span {
+    overflow: auto hidden;
+    scrollbar-width: none;
+  }
+  @media (max-width: 365px) {
+    padding-inline: 7px;
+    & .ticketLine {
+      font-size: 11px;
+    }
+    & .ticketLine > * + *::before {
+      margin-inline: 3px;
+    }
+  }
+}

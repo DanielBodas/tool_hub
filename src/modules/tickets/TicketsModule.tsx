@@ -852,16 +852,7 @@ export function TicketsModule() {
             {draft && selected && detail !== null && (
               <div className="paper">
                 <div className="paperHead">
-                  <div>
-                    <h3 className="shopTag">{draft.shop}</h3>
-                    <small>
-                      {dateLabel(draft.date)}
-                      {draft.reference && " · Nº " + draft.reference}
-                    </small>
-                    {draft.delivery && (
-                      <small>Entrega · {dateLabel(draft.delivery)}</small>
-                    )}
-                  </div>
+                  <h3 className="shopTag">{draft.shop}</h3>
                   {draft.file && (
                     <button
                       type="button"
@@ -872,6 +863,15 @@ export function TicketsModule() {
                       Descargar
                     </button>
                   )}
+                  <div className="ticketLine">
+                    <time>{dateLabel(draft.date)}</time>
+                    {draft.reference && (
+                      <span title={draft.reference}>Nº {draft.reference}</span>
+                    )}
+                    {draft.delivery && (
+                      <time>Entrega {dateLabel(draft.delivery)}</time>
+                    )}
+                  </div>
                 </div>
                 {draft.items.map((entry, j) => (
                   <div
@@ -1251,7 +1251,7 @@ export function TicketsModule() {
       >
         {question && (
           <>
-            <small>TicketBox</small>
+            <small>Tickets y garantías</small>
             <h2 id="abQuestion">{question.title}</h2>
             <p id="abReason">{question.description}</p>
             <div>
