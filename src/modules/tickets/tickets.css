@@ -650,7 +650,7 @@
     border-top: var(--line);
     padding-top: 10px;
   }
-  & .abPicker > b,
+  & .abPicker > small,
   & .abPicker select {
     flex: 1;
     min-width: 0;
@@ -762,6 +762,207 @@
   }
   @media (prefers-color-scheme: dark) {
     & .terms .urgent {
+      color: #ffcb76;
+    }
+  }
+}
+.tickets {
+  & .stats {
+    gap: 6px;
+  }
+  & .stats button {
+    display: flex;
+    flex-flow: row nowrap;
+    gap: 6px;
+    padding: 4px;
+    min-height: 38px;
+    border-radius: 11px;
+  }
+  & .stats strong {
+    font-size: 14px;
+    line-height: 24px;
+    padding: 0 6px;
+    border-radius: 7px;
+    background: #3575f518;
+    color: var(--blue);
+  }
+  & .stats span {
+    font-size: 12px;
+    width: auto;
+  }
+  & .stats button:last-child strong {
+    background: #ffb10024;
+    color: #995400;
+  }
+  & .receipt {
+    padding: 0 12px;
+    border-radius: 14px;
+    box-shadow: none;
+    margin-bottom: 8px;
+  }
+  & .merchant {
+    display: grid;
+    place-items: center;
+    width: 25px;
+    height: 25px;
+    border-radius: 8px;
+    background: #438aff16;
+    color: var(--blue);
+    font-size: 14px;
+    font-weight: 750;
+    flex: none;
+  }
+  & .shopRow {
+    min-height: 38px;
+    border: 0;
+  }
+  & .shopRow time {
+    font-size: 12px;
+  }
+  & .getFile {
+    min-height: 36px;
+    padding: 0;
+    min-width: 38px;
+  }
+  & .purchase {
+    padding: 3px 0 11px;
+  }
+  & .purchase + .purchase {
+    padding-top: 10px;
+  }
+  & .productLine {
+    gap: 6px;
+  }
+  & .purchase .terms {
+    gap: 5px;
+    margin-top: 7px;
+    font-size: 11.5px;
+  }
+  & .purchase .terms > span {
+    border-radius: 7px;
+    padding: 4px 6px;
+    gap: 4px;
+  }
+  & .purchase .terms svg {
+    width: 13px;
+    height: 14px;
+    color: inherit;
+  }
+  & .purchase .returnable {
+    background: #438aff12;
+    color: var(--blue);
+  }
+  & .purchase .insured {
+    background: #8860da12;
+    color: #6842ab;
+  }
+  & .purchase .past {
+    background: var(--muted);
+  }
+  & .paperHead {
+    background: var(--muted);
+    padding: 11px 12px;
+    border-radius: 12px;
+    margin-bottom: 5px;
+  }
+  & .paperHead h3 {
+    font-size: 17px;
+  }
+  & .paperHead button {
+    min-height: 36px;
+    font-size: 12px;
+    padding: 5px 8px;
+  }
+  & .paperProduct {
+    padding: 12px 3px;
+    border-top: 0;
+    border-bottom: var(--line);
+  }
+  & .paperProduct .terms {
+    gap: 4px;
+  }
+  & .paperProduct .productLine button {
+    padding: 4px 8px;
+    min-height: 34px;
+  }
+  & .paperTotal {
+    border: none;
+    padding: 10px 3px 0;
+  }
+  & .paperTotal strong {
+    font-size: 18px;
+  }
+  & .abPicker {
+    padding: 0;
+  }
+  & .abPicker button {
+    background: transparent;
+    border: 0;
+    min-height: 32px;
+    padding: 3px 5px;
+  }
+  & .ticketFields {
+    border: 0;
+    padding: 0;
+  }
+  & .abEditor summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+  }
+  & .abEditor summary small {
+    font-weight: 400;
+    font-size: 12px;
+  }
+  & .abEditor summary:after {
+    content: "＋";
+    font-size: 17px;
+  }
+  & .abEditor details[open] summary:after {
+    content: "−";
+  }
+  & .abEditor details[open] .pair {
+    align-items: baseline;
+  }
+  & .abEditor .pair .abDate label {
+    margin: 0;
+  }
+  & .abEditor .attach {
+    min-height: 40px;
+  }
+  & .abEditor details summary {
+    padding: 6px 0;
+  }
+  & .abEditor,
+  .ticketFields,
+  .itemFields {
+    gap: 8px;
+  }
+  @media (min-width: 800px) {
+    & .abEditor {
+      gap: 22px;
+    }
+    & .ticketFields {
+      padding-top: 40px;
+    }
+  }
+  @media (max-width: 365px) {
+    & .stats span {
+      font-size: 11px;
+    }
+    & .stats button {
+      gap: 3px;
+    }
+    & .purchase .terms svg {
+      display: none;
+    }
+  }
+  @media (prefers-color-scheme: dark) {
+    & .purchase .insured {
+      color: #cdb6ff;
+    }
+    & .stats button:last-child strong {
       color: #ffcb76;
     }
   }

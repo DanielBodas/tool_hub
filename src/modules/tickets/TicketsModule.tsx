@@ -3,14 +3,12 @@ import { useCallback, useEffect, useState, useRef } from "react";
 import {
   Plus,
   Settings2,
-  Store,
   ReceiptText,
   Search,
   ChevronRight,
   PencilLine,
   ShieldCheck,
   Undo2,
-  Clock3,
   X,
   Trash2,
   Camera,
@@ -121,11 +119,26 @@ function Deadlines({
           const n = remaining(value, now),
             Icon = k ? ShieldCheck : Undo2;
           const urgent = n >= 0 && n <= notice && entry.status !== states[2];
-          if (!full && !value) return null;
+          if (
+            !full &&
+            (!value ||
+              (n < 0 &&
+                (k ? entry.until : entry.warranty) &&
+                remaining(k ? entry.until : entry.warranty, now) >= 0))
+          )
+            return null;
           return (
             <span
               key={k}
-              className={urgent ? "urgent" : n < 0 || !value ? "past" : ""}
+              className={
+                urgent
+                  ? "urgent"
+                  : n < 0 || !value
+                    ? "past"
+                    : k
+                      ? "insured"
+                      : "returnable"
+              }
             >
               <Icon />
               <span>{k ? "Garantía" : "Devolución"}</span>
@@ -372,8 +385,11 @@ export function TicketsModule() {
           missing,
         );
       if (!draft.shop.trim()) return fail("Indica la tienda.", 0);
-      if (draft.delivery && draft.delivery < draft.date)
+      if (draft.delivery && draft.delivery < draft.date) {
+        const extras = dialog.current?.querySelector("details");
+        if (extras) extras.open = true;
         return fail("La entrega no puede ser anterior a la compra.", 1);
+      }
       for (const [k, i] of draft.items.entries()) {
         const prefix = "Producto " + (k + 1) + " · ";
 
@@ -483,13 +499,12 @@ export function TicketsModule() {
       {rows.length > 0 && (
         <>
           <div className="stats">
-            {[Undo2, ShieldCheck, Clock3].map((Icon, j) => (
+            {[0, 1, 2].map((j) => (
               <button
                 key={j}
                 aria-pressed={filter === j + 1}
                 onClick={() => setFilter(filter === j + 1 ? 0 : j + 1)}
               >
-                <Icon />
                 <strong>{list.filter((x) => x.matches[j + 1]).length}</strong>
                 <span>
                   {
@@ -545,7 +560,7 @@ export function TicketsModule() {
             </b>
             <span>
               {filter === 0 && shown[0].matches[3]
-                ? "Vencen antes"
+                ? "Vencimientos próximos primero"
                 : filter >= 1 && filter <= 3
                   ? "Por vencimiento"
                   : "Más recientes primero"}
@@ -609,7 +624,9 @@ export function TicketsModule() {
             return (
               <article className="receipt" key={t.id}>
                 <div className="shopRow">
-                  <Store />
+                  <span aria-hidden="true" className="merchant">
+                    {t.shop.trim().slice(0, 1).toUpperCase()}
+                  </span>
                   <b>{t.shop}</b>
                   <time>{dateLabel(t.date)}</time>
                   {t.file && (
@@ -733,7 +750,7 @@ export function TicketsModule() {
                       onClick={() => download(draft)}
                     >
                       <Download />
-                      Ticket
+                      Descargar
                     </button>
                   )}
                 </div>
@@ -792,7 +809,6 @@ export function TicketsModule() {
             {draft && active && !selected && (
               <fieldset className="abEditor" disabled={busy || readOnly}>
                 <div className="itemFields">
-                  {" "}
                   <div className="abPicker">
                     {draft.items.length > 1 ? (
                       <select
@@ -807,7 +823,9 @@ export function TicketsModule() {
                         ))}
                       </select>
                     ) : (
-                      <b>Datos de la compra</b>
+                      <small>
+                        <b className="requiredMark">*</b> Obligatorio
+                      </small>
                     )}
                     {draft.items.length < 50 && (
                       <button
@@ -899,41 +917,14 @@ export function TicketsModule() {
                         }
                       />
                     </label>
-                    <label>
-                      Estado
-                      <select
-                        aria-label="Estado"
-                        value={active.status}
-                        onChange={(e) =>
-                          item(current, { status: e.target.value })
-                        }
-                      >
-                        {states.map((s) => (
-                          <option key={s}>{s}</option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                  <small>
-                    <b className="requiredMark">*</b> Solo el producto y la
-                    tienda son obligatorios.
-                  </small>
-                </div>
-                <div className="ticketFields">
-                  <b>Fechas del ticket</b>{" "}
-                  <div className="pair">
                     <DateField
                       label="Compra"
                       value={draft.date}
                       change={(date) => changeDate({ date })}
                     />
-                    <DateField
-                      label="Entrega"
-                      value={draft.delivery}
-                      change={(delivery) => changeDate({ delivery })}
-                    />
                   </div>
-                  <b>Plazos del producto</b>{" "}
+                </div>
+                <div className="ticketFields">
                   <div className="pair">
                     <DateField
                       label="Devolver hasta"
@@ -1004,7 +995,31 @@ export function TicketsModule() {
                     </div>
                   )}
                   <details key={current}>
-                    <summary>Serie, pedido y notas</summary>
+                    <summary>
+                      Más opciones <small>Estado, entrega, serie y notas</small>
+                    </summary>
+                    <div className="pair">
+                      {" "}
+                      <label>
+                        Estado
+                        <select
+                          aria-label="Estado"
+                          value={active.status}
+                          onChange={(e) =>
+                            item(current, { status: e.target.value })
+                          }
+                        >
+                          {states.map((s) => (
+                            <option key={s}>{s}</option>
+                          ))}
+                        </select>
+                      </label>
+                      <DateField
+                        label="Entrega"
+                        value={draft.delivery}
+                        change={(delivery) => changeDate({ delivery })}
+                      />
+                    </div>{" "}
                     <label>
                       Número de serie
                       <input
