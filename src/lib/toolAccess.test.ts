@@ -61,6 +61,6 @@ test("four-digit validation PIN is accepted only in hosted Preview", () => {
   assert.equal(principalFor("preview", PREVIEW_IDENTITY, preview)?.admin, true);
   assert.equal(previewCodeEnabled({ ...preview, TOOLHUB_PREVIEW_CODE: "12ab" }), false);
   assert.equal(previewCodeEnabled({ ...preview, TOOLHUB_PREVIEW_CODE: "" }), false);
-  assert.equal(previewCodeEnabled({ ...preview, VERCEL: "" }), false);
-  assert.equal(previewCodeEnabled({ ...pin, VERCEL: "", VERCEL_ENV: "", NODE_ENV: "development" }), false);
+  assert.equal(previewCodeEnabled({ ...preview, VERCEL: undefined }), false);
+  assert.equal(previewCodeEnabled({ ...pin, VERCEL: undefined, VERCEL_ENV: "", NODE_ENV: "development" }), false);
 });
