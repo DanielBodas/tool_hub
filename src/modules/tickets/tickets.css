@@ -534,3 +534,156 @@
     }
   }
 }
+.tickets .abDetail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 15px;
+  overflow-wrap: anywhere;
+  & .abMerchant,
+  & .abNav,
+  & .abProduct > div,
+  & .abDates > div {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  & .abReceipt {
+    border-bottom: 1px dashed var(--border);
+    padding: 3px 1px 14px;
+  }
+  & .abReceipt small {
+    margin-top: 5px;
+  }
+  & .abMerchant b {
+    flex: 1;
+    font-size: 16px;
+  }
+  & .abMerchant svg {
+    color: var(--blue);
+  }
+  & time {
+    color: var(--secondary-tk);
+    font-size: 13px;
+  }
+  & .abNav {
+    justify-content: space-between;
+    font-size: 13px;
+    color: var(--secondary-tk);
+  }
+  & .abNav button:disabled {
+    opacity: 0.3;
+    cursor: default;
+  }
+  & .abProduct > div {
+    align-items: baseline;
+    justify-content: space-between;
+  }
+  & h3,
+  & strong {
+    font-size: clamp(18px, 5vw, 22px);
+    font-weight: 750;
+    line-height: 1.24;
+    letter-spacing: -0.03em;
+  }
+  & strong {
+    white-space: nowrap;
+  }
+  & .abProduct > span {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 600;
+    margin: 8px 0 0;
+    padding: 4px 10px;
+    border-radius: 20px;
+  }
+  & .abProduct > span:not(.claim) {
+    background: var(--muted);
+    color: var(--secondary-tk);
+  }
+  & .abProduct small {
+    margin-top: 7px;
+    user-select: all;
+  }
+  & .abDates {
+    border: var(--line);
+    border-radius: 16px;
+    overflow: hidden;
+  }
+  & .abDates > div {
+    padding: 13px 12px;
+  }
+  & .abDates > div + div {
+    border-top: var(--line);
+  }
+  & .abDates > div > b {
+    margin-left: auto;
+    font-size: 12px;
+    text-align: right;
+  }
+  & .abDates svg {
+    box-sizing: content-box;
+    padding: 8px;
+    height: 20px;
+    border-radius: 11px;
+    background: var(--muted);
+  }
+  & .abDates > div > div {
+    color: var(--foreground);
+  }
+  & .past {
+    color: var(--secondary-tk);
+  }
+  & .covered {
+    color: #7147c6;
+  }
+  & .covered svg {
+    background: #9263ff18;
+  }
+  & .returnable {
+    color: var(--blue);
+  }
+  & .returnable svg {
+    background: #448aff18;
+  }
+  & .urgent {
+    background: #f9af1814;
+    color: #904e00;
+  }
+  & .urgent svg {
+    background: #f9af1825;
+  }
+  & .abDocument {
+    justify-content: flex-start;
+    text-align: left;
+    padding: 12px;
+    color: var(--blue);
+    background: #4081ff0b;
+  }
+  & .abDocument span {
+    flex: 1;
+  }
+  & .abDocument small {
+    font-weight: 400;
+  }
+  & .abNotes p {
+    white-space: pre-wrap;
+    color: var(--secondary-tk);
+  }
+  @media (prefers-color-scheme: dark) {
+    & .urgent {
+      color: #ffcd79;
+    }
+    & .covered {
+      color: #bfabff;
+    }
+  }
+  @media (max-width: 370px) {
+    & .abProduct > div {
+      flex-wrap: wrap;
+    }
+    & .abDates > div {
+      padding: 10px 8px;
+      gap: 6px;
+    }
+  }
+}

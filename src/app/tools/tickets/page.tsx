@@ -5,10 +5,10 @@ export default function Page({ searchParams }: ToolPageProps) {
   return (
     <ToolWorkspace
       toolId="tickets"
-      toolName="Tickets y garantías"
+      toolName="AfterBuy"
       searchParams={searchParams}
     >
-      <ToolBaseLayout toolName="Tickets y garantías">
+      <ToolBaseLayout toolName="AfterBuy">
         <TicketsModule />
       </ToolBaseLayout>
     </ToolWorkspace>

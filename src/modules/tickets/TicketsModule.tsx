@@ -7,6 +7,8 @@ import {
   ReceiptText,
   Search,
   ChevronRight,
+  ChevronLeft,
+  PencilLine,
   ShieldCheck,
   Undo2,
   Clock3,
@@ -109,6 +111,7 @@ export function TicketsModule() {
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const [dirty, setDirty] = useState(false);
+  const [detail, setDetail] = useState<number | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const load = useCallback(async () => {
     try {
@@ -200,6 +203,7 @@ export function TicketsModule() {
     if (!force && (busy || (dirty && !confirm("¿Descartar los cambios?"))))
       return;
     setDirty(false);
+    setDetail(null);
     setDraft(undefined);
     setSettings(undefined);
     setFile(undefined);
@@ -281,6 +285,23 @@ export function TicketsModule() {
     } finally {
       setBusy(false);
     }
+  }
+  const selected = detail === null ? undefined : draft?.items[detail];
+  function navigate(index: number) {
+    setDetail(index);
+    dialog.current?.querySelector(".tkbody")?.scrollTo(0, 0);
+  }
+  function beginEdit() {
+    const index = detail;
+    setDetail(null);
+    requestAnimationFrame(() => {
+      const body = dialog.current?.querySelector(".tkbody");
+      body?.scrollTo(0, 0);
+      if (index)
+        document
+          .getElementById("tk-" + index)
+          ?.scrollIntoView({ block: "start" });
+    });
   }
   const start = draft?.delivery || draft?.date;
   return (
@@ -441,12 +462,7 @@ export function TicketsModule() {
                 className="purchase"
                 onClick={() => {
                   setDraft(t);
-                  if (index > 0)
-                    requestAnimationFrame(() =>
-                      document
-                        .getElementById("tk-" + index)
-                        ?.scrollIntoView({ block: "start" }),
-                    );
+                  setDetail(index);
                 }}
               >
                 <span className="storeIcon">
@@ -517,11 +533,12 @@ export function TicketsModule() {
           e.preventDefault();
           close();
         }}
-        aria-label="Ficha de compras"
+        aria-label={selected ? "Detalle de compra" : "Gestión de compras"}
       >
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            if (selected) return;
             save(settings ? "settings" : "save");
           }}
         >
@@ -530,7 +547,9 @@ export function TicketsModule() {
               {settings
                 ? "Configuración"
                 : draft?.id
-                  ? "Ficha del ticket"
+                  ? selected
+                    ? "Detalle de compra"
+                    : "Editar ticket"
                   : "Nuevo ticket"}
             </h2>
             <button type="button" aria-label="Cerrar" onClick={() => close()}>
@@ -570,7 +589,120 @@ export function TicketsModule() {
                 ))}
               </>
             )}
-            {draft && (
+            {draft && selected && detail !== null && (
+              <div className="abDetail">
+                <div className="abReceipt">
+                  <div className="abMerchant">
+                    <Store />
+                    <b>{draft.shop}</b>
+                    <time>{dateLabel(draft.date)}</time>
+                  </div>
+                  {draft.reference && (
+                    <small>Pedido o ticket · {draft.reference}</small>
+                  )}
+                  {draft.delivery && (
+                    <small>Entrega · {dateLabel(draft.delivery)}</small>
+                  )}
+                </div>
+                {draft.items.length > 1 && (
+                  <div className="abNav">
+                    <button
+                      type="button"
+                      aria-label="Producto anterior"
+                      disabled={!detail}
+                      onClick={() => navigate(detail - 1)}
+                    >
+                      <ChevronLeft />
+                    </button>
+                    <b aria-live="polite">
+                      Producto {detail + 1} de {draft.items.length}
+                    </b>
+                    <button
+                      type="button"
+                      aria-label="Producto siguiente"
+                      disabled={detail === draft.items.length - 1}
+                      onClick={() => navigate(detail + 1)}
+                    >
+                      <ChevronRight />
+                    </button>
+                  </div>
+                )}
+                <div className="abProduct">
+                  <div>
+                    <h3>{selected.name}</h3>
+                    {selected.price && <strong>{money(selected.price)}</strong>}
+                  </div>
+                  <span
+                    className={selected.status === states[1] ? "claim" : ""}
+                  >
+                    {selected.status}
+                  </span>
+                  {selected.serial && <small>Serie · {selected.serial}</small>}
+                </div>
+                {selected.status !== states[2] && (
+                  <div className="abDates">
+                    {[selected.until, selected.warranty].map((date, k) => {
+                      const n = remaining(date, now),
+                        Icon = k ? ShieldCheck : Undo2;
+                      return (
+                        <div
+                          key={k}
+                          className={
+                            !date || n < 0
+                              ? "past"
+                              : n <= +prefs.notice
+                                ? "urgent"
+                                : k
+                                  ? "covered"
+                                  : "returnable"
+                          }
+                        >
+                          <Icon />
+                          <div>
+                            <b>{k ? "Garantía" : "Devolución"}</b>
+                            <small>
+                              {date ? dateLabel(date) : "Sin fecha"}
+                            </small>
+                          </div>
+                          {date && (
+                            <b>
+                              {n < 0
+                                ? "Vencida"
+                                : n < 2
+                                  ? deadline(date, now)
+                                  : "Quedan " + n + " días"}
+                            </b>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                {selected.notes && (
+                  <div className="abNotes">
+                    <b>Seguimiento</b>
+                    <p>{selected.notes}</p>
+                  </div>
+                )}
+                {draft.file ? (
+                  <button
+                    className="abDocument"
+                    type="button"
+                    disabled={busy}
+                    onClick={() => download(draft)}
+                  >
+                    <ReceiptText />
+                    <span>
+                      Descargar justificante<small>{draft.file}</small>
+                    </span>
+                    <Download />
+                  </button>
+                ) : (
+                  <small>Este ticket no tiene justificante adjunto.</small>
+                )}
+              </div>
+            )}
+            {draft && !selected && (
               <>
                 {draft.file && !file && (
                   <button
@@ -806,7 +938,21 @@ export function TicketsModule() {
             )}
           </div>
           {error && <p role="alert">{error}</p>}
-          {!readOnly && (
+          {selected && !readOnly && (
+            <div className="tkbar">
+              <button
+                type="button"
+                className="primary"
+                style={{ flex: 1 }}
+                disabled={busy}
+                onClick={beginEdit}
+              >
+                <PencilLine />
+                Editar ticket
+              </button>
+            </div>
+          )}
+          {!selected && !readOnly && (
             <div className="tkbar">
               {draft?.id && (
                 <button
