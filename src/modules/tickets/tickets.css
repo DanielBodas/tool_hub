@@ -552,10 +552,13 @@
   & .terms svg {
     width: 15px;
     height: 16px;
-    color: var(--blue);
+    color: inherit;
   }
-  & .terms > span:last-child svg {
-    color: #9466ee;
+  & .terms {
+    font-variant-numeric: tabular-nums;
+  }
+  & .terms .activeTerm b {
+    color: var(--foreground);
   }
   & .terms .urgent {
     background: #ffad1424;
@@ -679,7 +682,7 @@
     width: 28px;
     padding: 0;
     border: none;
-    color: #df5050;
+    color: var(--secondary-tk);
     background: transparent;
   }
   & .abDate button:disabled {
@@ -800,22 +803,6 @@
     box-shadow: none;
     margin-bottom: 8px;
   }
-  & .merchant {
-    display: grid;
-    place-items: center;
-    width: 25px;
-    height: 25px;
-    border-radius: 8px;
-    background: #438aff16;
-    color: var(--blue);
-    font-size: 14px;
-    font-weight: 750;
-    flex: none;
-  }
-  & .shopRow {
-    min-height: 38px;
-    border: 0;
-  }
   & .shopRow time {
     font-size: 12px;
   }
@@ -848,16 +835,16 @@
     height: 14px;
     color: inherit;
   }
-  & .purchase .returnable {
-    background: #438aff12;
-    color: var(--blue);
+  & .purchase .terms > span.activeTerm,
+  & .purchase .terms > span.past {
+    padding-inline: 0;
+    color: var(--secondary-tk);
   }
-  & .purchase .insured {
-    background: #8860da12;
-    color: #6842ab;
-  }
-  & .purchase .past {
-    background: var(--muted);
+  & .purchase .terms > span.activeTerm + span.activeTerm {
+    border-left: var(--line);
+    border-radius: 0;
+    padding-left: 9px;
+    margin-left: 4px;
   }
   & .paperHead {
     background: var(--muted);
@@ -959,11 +946,72 @@
     }
   }
   @media (prefers-color-scheme: dark) {
-    & .purchase .insured {
-      color: #cdb6ff;
-    }
     & .stats button:last-child strong {
       color: #ffcb76;
     }
+  }
+}
+.tickets {
+  & .shopTag {
+    display: inline-block;
+    background: var(--muted);
+    color: var(--foreground);
+    font-size: 13px;
+    font-weight: 650;
+    border: var(--line);
+    padding: 3px 9px;
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+    line-height: 1.35;
+  }
+  & .paperHead .shopTag {
+    background: var(--card);
+    margin-bottom: 4px;
+    font-size: 15px;
+  }
+  & .shopRow time {
+    flex: none;
+  }
+  & .shopSelect,
+  .newShop {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  & .newShop {
+    align-items: flex-end;
+  }
+  & .newShop label {
+    flex: 1;
+  }
+  & .shopSelect {
+    position: relative;
+    min-height: 42px;
+    padding: 5px 10px;
+    margin-top: 4px;
+    justify-content: space-between;
+    border: var(--line);
+    border-radius: 12px;
+    background: var(--card);
+  }
+  & .shopSelect .placeholder {
+    font-size: 16px;
+    font-weight: 400;
+    color: var(--secondary-tk);
+  }
+  & .shopSelect select {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    height: 100%;
+    margin: 0;
+    cursor: pointer;
+  }
+  & .shopSelect:focus-within {
+    outline: 2px solid var(--blue);
+    outline-offset: 1px;
+  }
+  & .abDate button:hover {
+    color: #c94040;
   }
 }

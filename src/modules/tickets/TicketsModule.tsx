@@ -6,6 +6,7 @@ import {
   ReceiptText,
   Search,
   ChevronRight,
+  ChevronDown,
   PencilLine,
   ShieldCheck,
   Undo2,
@@ -131,13 +132,7 @@ function Deadlines({
             <span
               key={k}
               className={
-                urgent
-                  ? "urgent"
-                  : n < 0 || !value
-                    ? "past"
-                    : k
-                      ? "insured"
-                      : "returnable"
+                urgent ? "urgent" : n < 0 || !value ? "past" : "activeTerm"
               }
             >
               <Icon />
@@ -170,6 +165,114 @@ function Deadlines({
     </span>
   );
 }
+const shopName = (value: string) => value.trim().replace(/\s+/g, " ");
+const shopKey = (value: string) => shopName(value).toLocaleLowerCase("es");
+function shopOptions(rows: Ticket[]) {
+  const shops = new Map<string, string>();
+  for (const row of rows) {
+    const key = shopKey(row.shop);
+    if (key && !shops.has(key)) shops.set(key, shopName(row.shop));
+  }
+  return shops;
+}
+function ShopPicker({
+  rows,
+  value,
+  change,
+  shared,
+}: {
+  rows: Ticket[];
+  value: string;
+  change: (name: string) => void;
+  shared: boolean;
+}) {
+  const options = shopOptions(rows);
+  const [adding, setAdding] = useState(
+    () => !options.size || (!!value && !options.has(shopKey(value))),
+  );
+  const input = useRef<HTMLInputElement>(null);
+  const selected = options.get(shopKey(value));
+  const label = (
+    <>
+      Tienda{shared ? " (todo el ticket)" : ""}{" "}
+      <b className="requiredMark" aria-hidden="true">
+        *
+      </b>
+    </>
+  );
+  return (
+    <div className="shopControl">
+      {adding ? (
+        <div className="newShop">
+          <label>
+            {label}
+            <input
+              ref={input}
+              aria-label="Tienda"
+              required
+              maxLength={150}
+              placeholder="Nombre de la tienda"
+              value={value}
+              onChange={(e) => change(e.target.value)}
+            />
+          </label>
+          {!!options.size && (
+            <button
+              type="button"
+              aria-label="Volver a la lista de tiendas"
+              onClick={() => {
+                change(selected || "");
+                setAdding(false);
+              }}
+            >
+              <ChevronDown />
+            </button>
+          )}
+        </div>
+      ) : (
+        <label>
+          {label}
+          <span className="shopSelect">
+            <span
+              aria-hidden="true"
+              className={selected ? "shopTag" : "placeholder"}
+            >
+              {selected || "Selecciona una tienda"}
+            </span>
+            <ChevronDown aria-hidden="true" />
+            <select
+              aria-label="Tienda"
+              required
+              value={selected ? "shop:" + selected : ""}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (v === "new") {
+                  change("");
+                  setAdding(true);
+                  requestAnimationFrame(() => input.current?.focus());
+                } else change(v.slice(5));
+              }}
+            >
+              <option value="" disabled>
+                Selecciona una tienda
+              </option>
+              <option value="new">＋ Añadir tienda</option>
+              {Array.from(options.values())
+                .sort((a, b) => a.localeCompare(b, "es"))
+                .map((name) => (
+                  <option key={name} value={"shop:" + name}>
+                    {name}
+                  </option>
+                ))}
+            </select>
+          </span>
+        </label>
+      )}
+      {adding && selected && <small>Se usará la etiqueta «{selected}».</small>}
+    </div>
+  );
+}
+
 function DateField({
   label,
   value,
@@ -416,7 +519,16 @@ export function TicketsModule() {
     try {
       const form = new FormData();
       form.set("op", op);
-      form.set("record", JSON.stringify(settings || draft));
+      const record =
+        draft && op === "save"
+          ? {
+              ...draft,
+              shop:
+                shopOptions(rows).get(shopKey(draft.shop)) ||
+                shopName(draft.shop),
+            }
+          : settings || draft;
+      form.set("record", JSON.stringify(record));
       if (file && op === "save") form.set("file", file);
       const r = await scopedFetch(api, { method: "POST", body: form });
       if (!r.ok) {
@@ -624,10 +736,7 @@ export function TicketsModule() {
             return (
               <article className="receipt" key={t.id}>
                 <div className="shopRow">
-                  <span aria-hidden="true" className="merchant">
-                    {t.shop.trim().slice(0, 1).toUpperCase()}
-                  </span>
-                  <b>{t.shop}</b>
+                  <b className="shopTag">{t.shop}</b>{" "}
                   <time>{dateLabel(t.date)}</time>
                   {t.file && (
                     <button
@@ -734,7 +843,7 @@ export function TicketsModule() {
               <div className="paper">
                 <div className="paperHead">
                   <div>
-                    <h3>{draft.shop}</h3>
+                    <h3 className="shopTag">{draft.shop}</h3>
                     <small>
                       {dateLabel(draft.date)}
                       {draft.reference && " · Nº " + draft.reference}
@@ -883,27 +992,12 @@ export function TicketsModule() {
                       onChange={(e) => item(current, { name: e.target.value })}
                     />
                   </label>
-                  <label>
-                    {"Tienda"}
-                    {draft.items.length > 1 ? " (todo el ticket)" : ""}{" "}
-                    <b aria-hidden="true" className="requiredMark">
-                      *
-                    </b>
-                    <input
-                      aria-label="Tienda"
-                      required
-                      list="tkstores"
-                      maxLength={150}
-                      placeholder="Nombre del comercio"
-                      value={draft.shop}
-                      onChange={(e) => edit({ shop: e.target.value })}
-                    />
-                    <datalist id="tkstores">
-                      {Array.from(new Set(rows.map((t) => t.shop))).map((s) => (
-                        <option key={s}>{s}</option>
-                      ))}
-                    </datalist>
-                  </label>
+                  <ShopPicker
+                    rows={rows}
+                    value={draft.shop}
+                    shared={draft.items.length > 1}
+                    change={(shop) => edit({ shop })}
+                  />
                   <div className="pair">
                     {" "}
                     <label>
