@@ -841,6 +841,9 @@
     border-radius: 0;
     color: var(--secondary-tk);
   }
+  & .purchase [data-deadline="warranty"] {
+    margin-inline-start: auto;
+  }
   & .purchase [data-deadline] + [data-deadline]::before {
     content: "";
     height: 12px;

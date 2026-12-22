@@ -148,7 +148,7 @@ function Deadlines({
           return (
             <span
               key={k}
-              data-deadline=""
+              data-deadline={k ? "warranty" : "return"}
               className={
                 urgent ? "urgent" : n < 0 || !value ? "past" : "activeTerm"
               }
