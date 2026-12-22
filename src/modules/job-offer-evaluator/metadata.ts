@@ -3,8 +3,8 @@ import type { ToolMeta } from "@/config/tools";
 
 export const metadata: ToolMeta = {
   id: "job-offer-evaluator",
-  name: "Oferta a oferta",
-  shortName: "Oferta a oferta",
+  name: "JobCompare",
+  shortName: "JobCompare",
   description: "Compara ofertas de empleo por salario, beneficios y prioridades.",
   icon: Briefcase,
   category: "Carrera y Empleo",

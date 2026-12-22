@@ -1139,19 +1139,62 @@
   & .ticketView {
     overflow-wrap: anywhere;
   }
+  & .ticketView .amountBlock {
+    text-align: center;
+    padding: 0 0 5px;
+  }
+  & .amountBlock strong {
+    display: block;
+    font-size: clamp(28px, 8.5vw, 36px);
+    line-height: 1.26;
+    letter-spacing: -0.04em;
+    margin: 2px 0 7px;
+    font-variant-numeric: tabular-nums;
+  }
   & .ticketView .ticketLine {
-    padding-bottom: 12px;
-    border-bottom: var(--line);
+    justify-content: center;
+  }
+  & .ticketActions {
+    display: flex;
+    gap: 8px;
+  }
+  & .ticketActions button {
+    flex: 1;
+    background: color-mix(in srgb, var(--blue) 8%, var(--card));
+    border: 0;
+    color: var(--blue);
+    font-size: 13px;
+    padding: 8px 4px;
+    gap: 5px;
+  }
+  & .ticketActions button:hover {
+    background: color-mix(in srgb, var(--blue) 15%, var(--card));
+  }
+  & .itemList {
+    border: var(--line);
+    border-radius: 16px;
+    padding: 0 13px;
+  }
+  & .itemList > div + div {
+    border-top: var(--line);
+  }
+  & .itemList .productLine {
+    width: 100%;
+    padding: 14px 0;
+    border: none;
+    text-align: left;
+    font-size: 15px;
+    min-height: 48px;
+  }
+  & .itemList .productLine[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+    color: var(--blue);
   }
   & .focusItem {
-    outline: none;
-  }
-  & .focusItem > .productLine {
-    font-size: 18px;
-    align-items: flex-start;
+    padding-bottom: 12px;
   }
   & .focusItem > small {
-    margin-top: 5px;
+    margin-top: 8px;
   }
   & .focusItem .terms {
     display: grid;
@@ -1187,34 +1230,16 @@
     white-space: pre-wrap;
     margin-top: 10px;
   }
-  & .relatedItems h3 {
-    font-weight: 600;
-    font-size: 12px;
-    color: var(--secondary-tk);
+  & .ticketView .focusItem .terms {
+    margin-top: 0;
+    padding: 2px 10px;
   }
-  & .relatedItems button {
-    font-size: 14px;
-    width: 100%;
-    border: 0;
-    padding: 5px 0;
-    min-height: 40px;
-    text-align: left;
-  }
-  & .ticketView .paperTotal {
-    border-top: var(--line);
-    margin-top: -6px;
-    padding: 9px 0 0;
-  }
-  & .ticketView .proofLink {
-    padding: 10px 12px;
-    color: var(--blue);
-    text-align: left;
-  }
-  & .proofLink span {
-    flex: 1;
-  }
-  & .proofLink small {
-    font-weight: 400;
-    font-size: 12px;
+  @media (max-width: 365px) {
+    & .itemList {
+      padding: 0 9px;
+    }
+    & .ticketActions button {
+      font-size: 12px;
+    }
   }
 }

@@ -11,7 +11,7 @@ import type { ToolMeta } from "@/config/tools";
  */
 export const metadata: ToolMeta = {
   id: "baby-leave-planner",
-  name: "Primeros días",
+  name: "BabyPlan",
   description: "Organiza los permisos por nacimiento de ambos progenitores.",
   icon: Baby,
   category: "Productividad",
