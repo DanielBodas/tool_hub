@@ -188,3 +188,18 @@
   .admin-workspace { gap:.8rem; }
   .admin-detail-heading { padding:.2rem 0 .7rem; }
 }
+
+/* The title itself makes the journey; nothing in the root/header is replaced
+   by a full-screen snapshot. The moving copy is exempt from scroll clipping. */
+.admin-moving-title {
+  position:fixed; z-index:70; inset:0 auto auto 0;
+  display:block; box-sizing:border-box; height:auto; margin:0; padding:0;
+  border:0; background:transparent; pointer-events:none; user-select:none;
+  transform-origin:top left; overflow:visible;
+}
+@media (max-width:767px) and (prefers-reduced-motion:no-preference) {
+  .admin-workspace[data-title-motion=true][data-detail=true] .admin-detail > .admin-section {
+    animation:admin-detail-arrive 240ms cubic-bezier(.22,.78,.22,1) both;
+  }
+  @keyframes admin-detail-arrive { from { opacity:0; transform:translateY(5px); } to { opacity:1; transform:translateY(0); } }
+}

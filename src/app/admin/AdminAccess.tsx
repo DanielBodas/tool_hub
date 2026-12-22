@@ -2,9 +2,11 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { flushSync } from "react-dom";
 import { ArrowLeft, Users, ShieldCheck, Database, UserRound, Plus, Trash2, Check, Eye, Save, AlertTriangle, ChevronRight, X, Search, LayoutGrid } from "lucide-react";
 import type { AccessPolicy, DataMode } from "@/lib/access-policy";
 import { type AdminTool, normalizePolicy, modeFor, hasGrant, changeGrant, changeMode, pendingCount, canInspect, userChanged, toolChanged, matchesPermission, type PermissionFilter } from "./admin-model";
+import { captureTitle, playTitleMotion, type TitleMotion } from "./shared-title-motion";
 import "./admin.css";
 
 type View = "users" | "tools";
@@ -57,6 +59,27 @@ export default function AdminAccess({ initial, registry, adminEmail, preview }: 
   const [error, setError] = useState("");
   const listRef = useRef<HTMLDivElement>(null);
   const detailRef = useRef<HTMLElement>(null);
+  const workspaceRef = useRef<HTMLDivElement>(null);
+  const listScroll = useRef(0);
+  const titleMotion = useRef<{ key: string; motion: TitleMotion } | null>(null);
+  const detailMotionTimer = useRef<number | null>(null);
+
+  useEffect(() => {
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const resetMotion = () => {
+      titleMotion.current?.motion.cancel();
+      titleMotion.current = null;
+      if (detailMotionTimer.current !== null) window.clearTimeout(detailMotionTimer.current);
+      workspaceRef.current?.removeAttribute("data-title-motion");
+    };
+    reduced.addEventListener("change", resetMotion);
+    window.addEventListener("resize", resetMotion);
+    return () => {
+      resetMotion();
+      reduced.removeEventListener("change", resetMotion);
+      window.removeEventListener("resize", resetMotion);
+    };
+  }, []);
   const people = draft.users.filter(u => u.email !== adminEmail);
   const user = view === "users" ? people.find(u => u.email === selected) : undefined;
   const tool = view === "tools" ? registry.find(t => t.id === selected) : undefined;
@@ -104,7 +127,62 @@ export default function AdminAccess({ initial, registry, adminEmail, preview }: 
     setSelected(id); setPermissionFilter("all");
     if (detailRef.current) detailRef.current.scrollTop = 0;
   }
-  function switchView(next: View) { if (next === view && !hasDetail) return; setView(next); setSelected(""); setQuery(""); setPermissionFilter("all"); if (listRef.current) listRef.current.scrollTop = 0; }
+  function mobileLayout() { return window.matchMedia("(max-width:767px)").matches; }
+  function motionEnabled() { return !window.matchMedia("(prefers-reduced-motion:reduce)").matches; }
+  function clearMotion() {
+    titleMotion.current?.motion.cancel();
+    titleMotion.current = null;
+    if (detailMotionTimer.current !== null) window.clearTimeout(detailMotionTimer.current);
+    workspaceRef.current?.removeAttribute("data-title-motion");
+  }
+  function fromTitle(key: string, element: HTMLElement | null) {
+    const active = titleMotion.current;
+    const from = (active?.key === key ? active.motion.snapshot() : null) ?? captureTitle(element);
+    clearMotion();
+    return from;
+  }
+  function openDetail(id: string, row: HTMLButtonElement) {
+    const key = view + ":" + id;
+    if (!mobileLayout()) { clearMotion(); select(id); return; }
+    const from = motionEnabled() ? fromTitle(key, row.querySelector<HTMLElement>("[data-admin-title]")) : null;
+    if (!from) clearMotion();
+    listScroll.current = listRef.current?.scrollTop ?? 0;
+    // Commit the destination in the same event, before the next paint.
+    flushSync(() => select(id));
+    if (detailRef.current) detailRef.current.scrollTop = 0;
+    const target = detailRef.current?.querySelector<HTMLElement>("[data-admin-title]") ?? null;
+    target?.focus({ preventScroll: true });
+    const motion = playTitleMotion(from, target);
+    if (motion) {
+      titleMotion.current = { key, motion };
+      workspaceRef.current?.setAttribute("data-title-motion", "true");
+      detailMotionTimer.current = window.setTimeout(() => workspaceRef.current?.removeAttribute("data-title-motion"), 300);
+    }
+  }
+  function closeDetail() {
+    const key = view + ":" + selected;
+    if (!mobileLayout()) { clearMotion(); setSelected(""); return; }
+    const from = motionEnabled() ? fromTitle(key, detailRef.current?.querySelector<HTMLElement>("[data-admin-title]") ?? null) : null;
+    if (!from) clearMotion();
+    flushSync(() => setSelected(""));
+    const list = listRef.current;
+    if (list) list.scrollTop = listScroll.current;
+    const target = Array.from(list?.querySelectorAll<HTMLElement>("[data-admin-title]") ?? [])
+      .find(element => element.dataset.adminTitle === key) ?? null;
+    // A changed layout or a shorter list may shift the row while the detail is open.
+    // Keep the corresponding row visible before measuring its destination.
+    if (list && target) {
+      const row = target.closest("button");
+      const listBounds = list.getBoundingClientRect();
+      const bounds = row?.getBoundingClientRect();
+      if (bounds && bounds.top < listBounds.top) list.scrollTop -= listBounds.top - bounds.top;
+      else if (bounds && bounds.bottom > listBounds.bottom) list.scrollTop += bounds.bottom - listBounds.bottom;
+      row?.focus({ preventScroll: true });
+    }
+    const motion = playTitleMotion(from, target);
+    if (motion) titleMotion.current = { key, motion };
+  }
+  function switchView(next: View) { if (next === view && !hasDetail) return; clearMotion(); setView(next); setSelected(""); setQuery(""); setPermissionFilter("all"); if (listRef.current) listRef.current.scrollTop = 0; }
   function openAdd() { setEmail(""); setEmailError(""); setModal({ kind: "add" }); }
   function add() {
     const value = email.trim().toLowerCase();
@@ -121,9 +199,11 @@ export default function AdminAccess({ initial, registry, adminEmail, preview }: 
   }
   function setMode(id: string, mode: DataMode) { setDraft(p => changeMode(p, id, mode)); clearFeedback(); }
   function remove(person: string) {
+    clearMotion();
     setDraft(p => ({ ...p, users: p.users.filter(u => u.email !== person) })); setSelected(""); setModal(null); clearFeedback();
   }
   function discard() {
+    clearMotion();
     setDraft(saved);
     if (view === "users" && !saved.users.some(u => u.email === selected)) setSelected("");
     clearFeedback();
@@ -146,9 +226,9 @@ export default function AdminAccess({ initial, registry, adminEmail, preview }: 
       : <Link href={"/tools/" + item.id + "?viewAs=" + encodeURIComponent(person)} className="admin-icon admin-inspect" title="Consultar espacio en solo lectura" aria-label={"Consultar espacio de " + person + " en " + item.name}><Eye size={18}/></Link>;
   }
 
-  return <div className="admin-workspace" data-detail={hasDetail}>
+  return <div ref={workspaceRef} className="admin-workspace" data-detail={hasDetail}>
     <div className="admin-heading">
-      <button type="button" className="admin-icon admin-mobile-back" onClick={() => setSelected("")} aria-label={view === "users" ? "Volver a usuarios" : "Volver a minitools"}><ArrowLeft size={20}/></button>
+      <button type="button" className="admin-icon admin-mobile-back" onClick={closeDetail} aria-label={view === "users" ? "Volver a usuarios" : "Volver a minitools"}><ArrowLeft size={20}/></button>
       <div className="admin-heading-copy"><h1><span className="admin-page-title">Configuración</span><span className="admin-mobile-title">{view === "users" ? "Usuario" : "Minitool"}</span></h1></div>
       <button type="button" className="admin-account" onClick={() => setModal({ kind: "account" })} aria-label="Mi cuenta de administrador"><ShieldCheck size={19}/><span>Admin</span></button>
     </div>
@@ -165,12 +245,12 @@ export default function AdminAccess({ initial, registry, adminEmail, preview }: 
           {view === "users" && <button type="button" className="admin-button primary" onClick={openAdd} disabled={busy}><Plus size={18}/> Añadir</button>}
         </div>
         <div className="admin-directory-list" ref={listRef}>
-          {view === "users" ? matchingUsers.map(person => <button type="button" disabled={busy} key={person.email} onClick={() => select(person.email)} aria-current={selected === person.email ? "true" : undefined} className="admin-directory-row">
+          {view === "users" ? matchingUsers.map(person => <button type="button" disabled={busy} key={person.email} onClick={e => openDetail(person.email, e.currentTarget)} aria-current={selected === person.email ? "true" : undefined} className="admin-directory-row">
             <span className="admin-avatar">{person.email.slice(0, 1).toUpperCase()}</span>
-            <span className="admin-row-copy"><strong>{person.email}</strong><span className="admin-row-meta"><small>{person.tools.length ? person.tools.length + " de " + registry.length + " minitools" : "Sin minitools asignadas"}</small>{userChanged(saved,draft,person.email) && <Pending/>}</span></span><ChevronRight size={17} className="admin-chevron"/>
-          </button>) : matchingTools.map(item => <button type="button" disabled={busy} key={item.id} onClick={() => select(item.id)} aria-current={selected === item.id ? "true" : undefined} className="admin-directory-row">
+            <span className="admin-row-copy"><strong data-admin-title={"users:" + person.email}>{person.email}</strong><span className="admin-row-meta"><small>{person.tools.length ? person.tools.length + " de " + registry.length + " minitools" : "Sin minitools asignadas"}</small>{userChanged(saved,draft,person.email) && <Pending/>}</span></span><ChevronRight size={17} className="admin-chevron"/>
+          </button>) : matchingTools.map(item => <button type="button" disabled={busy} key={item.id} onClick={e => openDetail(item.id, e.currentTarget)} aria-current={selected === item.id ? "true" : undefined} className="admin-directory-row">
             <span className="admin-avatar" data-mode={modeFor(draft, item.id)}>{modeFor(draft, item.id) === "shared" ? <Users size={20}/> : <Database size={20}/>}</span>
-            <span className="admin-row-copy"><strong>{item.name}</strong><span className="admin-row-meta"><ModeBadge mode={modeFor(draft, item.id)}/><small>{people.filter(u => u.tools.includes(item.id)).length} usuarios</small>{toolChanged(saved,draft,item.id) && <Pending/>}</span></span><ChevronRight size={17} className="admin-chevron"/>
+            <span className="admin-row-copy"><strong data-admin-title={"tools:" + item.id}>{item.name}</strong><span className="admin-row-meta"><ModeBadge mode={modeFor(draft, item.id)}/><small>{people.filter(u => u.tools.includes(item.id)).length} usuarios</small>{toolChanged(saved,draft,item.id) && <Pending/>}</span></span><ChevronRight size={17} className="admin-chevron"/>
           </button>)}
           {(view === "users" ? !matchingUsers.length : !matchingTools.length) && <div className="admin-empty"><Search size={26}/><strong>{query ? "Sin resultados" : view === "users" ? "Todavía no hay usuarios" : "No hay minitools"}</strong><p>{query ? "Prueba con otra búsqueda." : view === "users" ? "Añade un correo para configurar sus accesos." : ""}</p></div>}
         </div>
@@ -179,7 +259,7 @@ export default function AdminAccess({ initial, registry, adminEmail, preview }: 
       <section className="admin-detail" ref={detailRef} aria-label="Ficha de configuración">
 
         {user ? <>
-          <div className="admin-detail-heading"><span className="admin-avatar large">{user.email.slice(0, 1).toUpperCase()}</span><div className="admin-row-copy"><h2>{user.email}</h2><p>{user.tools.length} de {registry.length} minitools habilitadas</p></div><button type="button" className="admin-icon danger" disabled={busy} onClick={() => setModal({ kind: "remove", email: user.email })} aria-label="Retirar accesos del usuario"><Trash2 size={19}/></button></div>
+          <div className="admin-detail-heading"><span className="admin-avatar large">{user.email.slice(0, 1).toUpperCase()}</span><div className="admin-row-copy"><h2 tabIndex={-1} data-admin-title={"users:" + user.email}>{user.email}</h2><p>{user.tools.length} de {registry.length} minitools habilitadas</p></div><button type="button" className="admin-icon danger" disabled={busy} onClick={() => setModal({ kind: "remove", email: user.email })} aria-label="Retirar accesos del usuario"><Trash2 size={19}/></button></div>
           <div className="admin-section"><h3>Permisos de acceso</h3><PermissionFilterControl value={permissionFilter} onChange={setPermissionFilter}/><div className="admin-card">
             {userTools.map(item => <div className="admin-permission" key={item.id}>
               <div className="admin-row-copy"><strong>{item.name}</strong><span className="admin-row-meta"><ModeBadge mode={modeFor(draft, item.id)}/>{hasGrant(saved,user.email,item.id) !== hasGrant(draft,user.email,item.id) && <Pending/>}</span></div>
@@ -189,7 +269,7 @@ export default function AdminAccess({ initial, registry, adminEmail, preview }: 
             {!userTools.length && <div className="admin-empty compact"><p>No hay minitools con este filtro.</p><button type="button" className="admin-text-action" onClick={() => setPermissionFilter("all")}>Ver todas</button></div>}
           </div>{hasInspection && <p className="admin-note"><Eye size={15}/> {dirty ? "Guarda los cambios para consultar los espacios." : "Consultar espacio individual en solo lectura."}</p>}</div>
         </> : tool ? <>
-          <div className="admin-detail-heading"><span className="admin-avatar large" data-mode={modeFor(draft, tool.id)}><Database size={24}/></span><div className="admin-row-copy"><h2>{tool.name}</h2><p>{tool.category}</p></div></div>
+          <div className="admin-detail-heading"><span className="admin-avatar large" data-mode={modeFor(draft, tool.id)}><Database size={24}/></span><div className="admin-row-copy"><h2 tabIndex={-1} data-admin-title={"tools:" + tool.id}>{tool.name}</h2><p>{tool.category}</p></div></div>
           <div className="admin-section"><h3>Almacenamiento {modeFor(saved,tool.id) !== modeFor(draft,tool.id) && <Pending/>}</h3><div className="admin-mode-options" role="group" aria-label={"Modo de datos de " + tool.name}>
             {(["shared","individual"] as const).map(mode => <button key={mode} type="button" className="admin-mode-option" aria-pressed={modeFor(draft, tool.id) === mode} disabled={busy} onClick={() => setMode(tool.id, mode)}><span className="admin-mode-title">{mode === "shared" ? <Users size={20}/> : <UserRound size={20}/>}<strong>{nameFor(mode)}</strong>{modeFor(draft, tool.id) === mode && <Check size={17} className="admin-mode-check"/>}</span><span>{mode === "shared" ? "Un espacio para todos" : "Un espacio por usuario"}</span></button>)}
           </div><p className="admin-note"><ShieldCheck size={15}/> Cambiar de modo conserva los datos anteriores.</p></div>
