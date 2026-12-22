@@ -46,6 +46,8 @@ Use `ToolWorkspace`, `useWorkspace().scopedFetch`, `authorizeTool(request)` and 
 
 ### 🎨 2.5 Maximized Full-Viewport UX (`ToolBaseLayout`)
 - The root `AppHeader` remains mounted on every route, changing its compact content to Panel, Tool Title, and Logout inside tools. It owns the iOS top safe area; `AppFooter` remains hidden inside tools.
+- In Preview, use the subtle environment subtitle and header underline in `AppHeader`, not a separate TEST badge or extra navigation row. Production has neither.
+- Keep /admin as a directory and detail view (one pane at a time on mobile). Both user and tool views edit the same draft; indicate pending changes in both directions, and never write until explicitly saved. The persistent header must warn before leaving an unsaved draft.
 - `ToolBaseLayout` wraps module content only. Use `--app-header-height` for sticky sub-navigation and fixed workspace panels. Keep route and data loading below the shared header; The native iOS launch image is only for cold starts; `WorkspaceLoadingShell` handles actual document/route/data loading. Never add a timed splash to individual pages.
 
 ---
@@ -162,3 +164,4 @@ tool_hub/
 When making updates to the framework:
 1. Run `npm run lint` to ensure zero TypeScript and ESLint warnings.
 2. Run `npm run build` to confirm static page generation and route compilation pass cleanly.
+

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { normalizePolicy, modeFor, changeGrant, changeMode, pendingCount, canInspect } from "./admin-model.ts";
+import { normalizePolicy, modeFor, changeGrant, changeMode, pendingCount, canInspect, userChanged, toolChanged, matchesPermission } from "./admin-model.ts";
 import type { AccessPolicy } from "../../lib/access-policy";
 
 const alice = "alice@example.com", bob = "bob@example.com";
@@ -33,4 +33,31 @@ test("pending changes include removals and mode changes, not versions", () => {
   const draft = changeMode({...saved,users:saved.users.filter(u=>u.email!==bob)},"space","shared");
   assert.equal(pendingCount(saved,draft),2);
   assert.equal(draft.tools[1].version,1);
+});
+test("changed grants are highlighted from both directions without changing other entities", () => {
+  const next = changeGrant(saved,bob,"space",true);
+  assert.equal(userChanged(saved,next,bob),true);
+  assert.equal(userChanged(saved,next,alice),false);
+  assert.equal(toolChanged(saved,next,"space"),true);
+  assert.equal(toolChanged(saved,next,"calendar"),false);
+  const reverted=changeGrant(next,bob,"space",false);
+  assert.equal(userChanged(saved,reverted,bob),false);
+  assert.equal(toolChanged(saved,reverted,"space"),false);
+});
+test("mode changes mark only the affected tool; permission filters never modify policy", () => {
+  const next=changeMode(saved,"space","shared");
+  assert.equal(toolChanged(saved,next,"space"),true);
+  assert.equal(userChanged(saved,next,alice),false);
+  assert.equal(matchesPermission(true,"all"),true);
+  assert.equal(matchesPermission(false,"all"),true);
+  assert.equal(matchesPermission(true,"allowed"),true);
+  assert.equal(matchesPermission(false,"allowed"),false);
+  assert.equal(matchesPermission(true,"denied"),false);
+  assert.equal(matchesPermission(false,"denied"),true);
+});
+test("removing a user flags all previously granted tools", () => {
+  const next={...saved, users:saved.users.filter(u=>u.email!==alice)};
+  assert.equal(userChanged(saved,next,alice),true);
+  assert.equal(toolChanged(saved,next,"space"),true);
+  assert.equal(toolChanged(saved,next,"calendar"),true);
 });

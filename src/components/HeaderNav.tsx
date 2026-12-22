@@ -98,6 +98,7 @@ export function HeaderNav() {
 
             <button
               onClick={handleLogout}
+              data-admin-exit="true"
               className="flex items-center gap-1 text-[11px] font-semibold px-2 py-1 bg-destructive/10 text-destructive rounded-lg hover:bg-destructive/20 transition active:scale-95 cursor-pointer"
               title="Cerrar sesión"
             >
@@ -151,3 +152,4 @@ export function HeaderNav() {
     </>
   );
 }
+
