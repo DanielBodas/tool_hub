@@ -1,7 +1,7 @@
 "use client";
 
 import { captureTitle, playTitleMotion, TITLE_MOTION_DURATION, TITLE_MOTION_EASING, type TitleMotion } from "./shared-title-motion";
-import { routeMotionPhase } from "./hub-route-motion-state";
+import { routeMotionPhase, ROUTE_PROGRESS_DELAY_MS } from "./hub-route-motion-state";
 import { hasActiveOpeningSignal } from "./loading-latch";
 
 type Direction = "open" | "back";
@@ -80,6 +80,9 @@ function captureScene(sourceTitle: HTMLElement): Scene | null {
   const scene=document.createElement("div");
   scene.className="hub-route-scene"; scene.setAttribute(SCENE,""); scene.setAttribute("aria-hidden","true"); scene.inert=true;
   const match={element:null as HTMLElement|null};
+  // The progress line follows the actual safe-area/header height and never
+  // occupies a second navigation row.
+  scene.style.setProperty("--hub-route-progress-top", `${bar.getBoundingClientRect().bottom}px`);
   document.body.appendChild(scene);
   try {
     copyPane(body,scene,sourceTitle,match);
@@ -92,7 +95,11 @@ function captureScene(sourceTitle: HTMLElement): Scene | null {
 /** Start before Next commits navigation; the route itself is still Next's Link.
  * The persistent shell remains the source of truth for readiness. */
 export function beginHubRouteMotion(id: string, direction: Direction, source: HTMLElement | null, kind = "card") {
-  if (typeof window === "undefined" || window.matchMedia("(prefers-reduced-motion: reduce)").matches || !source || !visible(source)) return;
+  if (typeof window === "undefined") return;
+  // Even if shared motion is disabled/unavailable, a catalog click is not a
+  // cold start. This is set before any Next route fallback can paint.
+  workspace()?.setAttribute("data-opening-mode", "navigation");
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches || !source || !visible(source)) return;
   if (active) { active.cancel(); }
   const currentPath = header()?.dataset.hubPath ?? "";
   const fromPath = direction === "open" ? "/dashboard" : currentPath;
@@ -107,6 +114,7 @@ export function beginHubRouteMotion(id: string, direction: Direction, source: HT
   document.documentElement.setAttribute("data-hub-route-motion","waiting");
   const started=performance.now();
   let frame=0,fade:Animation|null=null,title:TitleMotion|null=null,done=false;
+  let readySince: number | null = null;
   const reduce=window.matchMedia("(prefers-reduced-motion: reduce)");
   let width=window.innerWidth;
   function onResize(){if(Math.abs(window.innerWidth-width)>2){width=window.innerWidth;clean();}}
@@ -129,13 +137,13 @@ export function beginHubRouteMotion(id: string, direction: Direction, source: HT
     const preferred=lastOrigin?.id===id?lastOrigin.kind:"card";
     return titleFor(id,preferred,includeOffscreen)||titleFor(id,"card",includeOffscreen)||titleFor(id,"recent",includeOffscreen);
   }
-  function play(target:HTMLElement|null, loading:boolean){
+  function play(target:HTMLElement|null){
     if(done)return;
     if(direction==="back"&&target&&!visible(target)){
       target.scrollIntoView({block:"nearest",inline:"nearest",behavior:"auto"});
       // The opaque old scene masks the scroll adjustment.
     }
-    document.documentElement.setAttribute("data-hub-route-motion",loading?"loading":"animating");
+    document.documentElement.setAttribute("data-hub-route-motion","animating");
     const now=document.timeline?.currentTime;
     const startAt=typeof now==="number"?now:undefined;
     scene!.hideSource();
@@ -155,9 +163,15 @@ export function beginHubRouteMotion(id: string, direction: Direction, source: HT
     const dashboardReady=dashboard?.dataset.hubDashboardReady==="true";
     const routeReady=direction==="open"?!dashboard?.getClientRects().length:dashboardReady;
     const target=destination(direction==="back");
-    const phase=routeMotionPhase({elapsed:performance.now()-started,path,fromPath,toPath,ready:!!routeReady&&!loading,loading,target:!!target});
+    const now=performance.now();
+    const ready=path===toPath&&!!routeReady&&!!target&&!loading;
+    if (ready) readySince ??= now;
+    else readySince=null;
+    const elapsed=now-started;
+    if (!ready && elapsed>=ROUTE_PROGRESS_DELAY_MS) scene!.element.setAttribute("data-waiting","");
+    const phase=routeMotionPhase({elapsed,path,fromPath,toPath,ready,loading,target:!!target,readyFor:readySince===null?0:now-readySince});
     if(phase==="release"){clean();return;}
-    if(phase==="animate"){play(target,loading);return;}
+    if(phase==="animate"){play(target);return;}
     frame=requestAnimationFrame(tick);
   }
   active={cancel:clean};

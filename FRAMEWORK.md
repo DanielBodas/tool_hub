@@ -165,11 +165,14 @@ The catalog's normal tool links and persistent header's Panel link use the root
 `hub-route-motion` controller. It measures the visible name, freezes the outgoing
 scene, and cross-dissolves that scene while moving the title on the same 650 ms
 document timeline, including the compact mobile header label when necessary.
-A quick navigation reveals the destination; a genuinely slow one reveals the
-existing workspace loading surface. No new splash or mandatory navigation
-delay is introduced. Tool modules need no animation logic. Unsupported motion,
-reduced motion, redirects and interrupted navigation fall back to the normal
-router without a stuck overlay. Animation does not alter access or data scopes.
+Never start the animated reveal while a route or client-data marker is active.
+Wait for the destination to settle briefly, then reveal it once. While waiting,
+retain the outgoing scene; after 300 ms show only a thin header progress line.
+After 3.2 s, release to ordinary navigation with a compact non-branded loading
+status if still pending. The branded workspace loader is reserved for the initial
+document and cannot replay across client routes (including browser history).
+Tool modules need no motion logic. Unsupported motion, reduced motion,
+redirects and interrupted navigation fall back to the ordinary router. Animation does not alter access or data scopes.
 
 ## 5. Verification Checklist for Agents
 

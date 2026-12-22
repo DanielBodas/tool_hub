@@ -144,7 +144,8 @@ select.hub-input {
 
 /* One surface below the persistent header. The CSS fallback covers the first
  * streamed paint before React hydrates. The controller then bridges short
- * route/data gaps without exposing underlying content or restarting the logo. */
+ * route/data gaps without exposing underlying content or restarting the logo.
+ * Only the initial document can show the branded launch presentation. */
 .tool-opening-feedback {
   display: none;
   position: fixed;
@@ -153,6 +154,16 @@ select.hub-input {
   background: var(--background);
   overflow: hidden;
 }
+/* An internal navigation never displays the launch logo. If a route remains
+   pending after the visual handoff deadline, show a minimal inline status
+   below the persistent header, with no central splash or logo. */
+.tool-opening-brand { display:none; }
+.tool-opening-quiet { display:none; width:100%; align-items:center; gap:.85rem; flex-direction:column; padding:0 0 .75rem; color:var(--muted-foreground); font-size:.78rem; }
+.tool-opening-shell[data-opening-mode=initial] .tool-opening-brand { display:flex; }
+.tool-opening-shell:not([data-opening-mode=initial]) .tool-opening-quiet { display:flex; }
+.tool-opening-quiet-track { display:block; width:100%; height:2px; overflow:hidden; background:var(--muted); }
+.tool-opening-quiet-track span { display:block; height:100%; width:32%; background:var(--primary); animation:hub-route-progress 1.2s ease-in-out infinite; }
+@keyframes hub-route-progress { from { transform:translateX(-100%); } to { transform:translateX(420%); } }
 .tool-opening-content { display: flex; }
 .tool-opening-shell[data-opening-held],
 .tool-opening-shell:not([data-opening-managed]):has(> .tool-opening-content [data-tool-opening]:not([hidden], [hidden] *, [style*="display: none"], [style*="display: none"] *, [style*="display:none"], [style*="display:none"] *)) {
@@ -177,10 +188,18 @@ select.hub-input {
 }
 .hub-moving-title-text { position:absolute; inset:0; display:block; overflow:hidden; text-overflow:ellipsis; }
 html[data-hub-route-motion] #app-workspace, html[data-hub-route-motion] [data-hub-path] { pointer-events:none; }
-/* If a genuine slow opening is revealed, hold the existing loading surface
-   through the cross-dissolve, rather than flashing the app beneath it. */
-html[data-hub-route-motion=loading] #app-workspace > .tool-opening-feedback { display:flex; }
-html[data-hub-route-motion=loading] #app-workspace > .tool-opening-content { visibility:hidden; pointer-events:none; }
+/* The old scene stays fully opaque while the actual destination is pending.
+   Slow requests show only this small line; it fades out with the old scene. */
+.hub-route-scene[data-waiting]::after {
+  content:""; position:absolute; z-index:3; top:var(--hub-route-progress-top, var(--app-header-height));
+  left:0; width:32%; height:2px; background:var(--primary);
+  animation:hub-route-progress 1.2s ease-in-out infinite;
+}
+/* Safety for any marker that appears after the initial boot:
+   no launch logo may ever reappear during an internal transition. */
+html[data-hub-route-motion] #app-workspace .tool-opening-brand { display:none; }
+html[data-hub-route-motion] #app-workspace .tool-opening-quiet { display:flex; }
 @media (prefers-reduced-motion:reduce) {
   .hub-route-scene, .hub-moving-title { display:none !important; }
+  .tool-opening-quiet-track span { animation:none; }
 }
