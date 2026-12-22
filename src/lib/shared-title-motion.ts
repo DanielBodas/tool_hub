@@ -12,7 +12,7 @@ export function captureTitle(element: HTMLElement | null, alignToText = false): 
   const rect = element.getBoundingClientRect();
   if (rect.width <= 0 || rect.height <= 0) return null;
   const style = window.getComputedStyle(element);
-  let x = rect.left, width = rect.width, textAlign = style.textAlign;
+  let x = rect.left, width = rect.width, textAlign = style.textAlign, whiteSpace = style.whiteSpace;
   // A single line may be centred in a wide header or left aligned in a
   // card. Measure the actual lettering to avoid a horizontal jump as the
   // alignment changes. Keep the whole box for wrapping or clipped text.
@@ -25,6 +25,7 @@ export function captureTitle(element: HTMLElement | null, alignToText = false): 
       x = text.left;
       width = text.width;
       textAlign = "left";
+      whiteSpace = "nowrap";
     }
   }
   return {
@@ -33,7 +34,7 @@ export function captureTitle(element: HTMLElement | null, alignToText = false): 
     fontFamily: style.fontFamily, fontSize: style.fontSize,
     fontWeight: style.fontWeight, fontStyle: style.fontStyle,
     lineHeight: style.lineHeight, letterSpacing: style.letterSpacing,
-    color: style.color, textAlign, whiteSpace: style.whiteSpace,
+    color: style.color, textAlign, whiteSpace,
     overflowWrap: style.overflowWrap, wordBreak: style.wordBreak,
   };
 }
@@ -63,7 +64,7 @@ export function playTitleMotion(from: TitleSnapshot | null, target: HTMLElement 
   const moving = document.createElement("span");
   moving.className = "hub-moving-title";
   moving.setAttribute("aria-hidden", "true");
-  const changingText = from.text !== to.text || (allowTextChange && (from.textAlign !== to.textAlign || from.whiteSpace !== to.whiteSpace));
+  const changingText = from.text !== to.text;
   let previousText: HTMLElement | undefined, nextText: HTMLElement | undefined;
   if (changingText) {
     // The catalog uses complete names; the mobile header may abbreviate
@@ -81,7 +82,7 @@ export function playTitleMotion(from: TitleSnapshot | null, target: HTMLElement 
   } else moving.textContent = to.text;
   Object.assign(moving.style, {
     fontFamily: to.fontFamily, fontStyle: to.fontStyle, textAlign: to.textAlign,
-    whiteSpace: to.whiteSpace, overflowWrap: to.overflowWrap, wordBreak: to.wordBreak,
+    whiteSpace: allowTextChange && !changingText && from.whiteSpace !== to.whiteSpace ? "normal" : to.whiteSpace, overflowWrap: to.overflowWrap, wordBreak: to.wordBreak,
   }, titleKeyframe(from));
   document.body.appendChild(moving);
   const oldOpacity = target.style.opacity;

@@ -13,7 +13,7 @@ const SCENE = "data-hub-route-scene";
 const header = () => document.querySelector<HTMLElement>("[data-hub-path]");
 const workspace = () => document.getElementById("app-workspace");
 const liveDashboard = () => workspace()?.querySelector<HTMLElement>("[data-hub-dashboard]") ?? null;
-function visible(element: HTMLElement | null): element is HTMLElement {
+function visible(element: HTMLElement | null): boolean {
   if (!element?.isConnected || !element.getClientRects().length) return false;
   const rect = element.getBoundingClientRect();
   return rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
@@ -92,7 +92,7 @@ function captureScene(sourceTitle: HTMLElement): Scene | null {
 /** Start before Next commits navigation; the route itself is still Next's Link.
  * The persistent shell remains the source of truth for readiness. */
 export function beginHubRouteMotion(id: string, direction: Direction, source: HTMLElement | null, kind = "card") {
-  if (typeof window === "undefined" || window.matchMedia("(prefers-reduced-motion: reduce)").matches || !visible(source)) return;
+  if (typeof window === "undefined" || window.matchMedia("(prefers-reduced-motion: reduce)").matches || !source || !visible(source)) return;
   if (active) { active.cancel(); }
   const currentPath = header()?.dataset.hubPath ?? "";
   const fromPath = direction === "open" ? "/dashboard" : currentPath;
