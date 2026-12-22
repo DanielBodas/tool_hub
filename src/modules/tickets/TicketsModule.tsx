@@ -99,6 +99,37 @@ async function prepare(f: File) {
   if (!b || b.size > 4000000) throw Error("Reduce el tamaño de la imagen.");
   return new File([b], "Ticket.jpg", { type: "image/jpeg" });
 }
+function DateField({
+  label,
+  value,
+  change,
+}: {
+  label: string;
+  value: string;
+  change: (v: string) => void;
+}) {
+  return (
+    <div className="abDate">
+      <label>
+        {label}
+        <input
+          type="date"
+          aria-label={label}
+          value={value}
+          onChange={(e) => change(e.target.value)}
+        />
+      </label>
+      <button
+        type="button"
+        disabled={!value}
+        aria-label={"Borrar " + label.toLowerCase()}
+        onClick={() => change("")}
+      >
+        <X />
+      </button>
+    </div>
+  );
+}
 export function TicketsModule() {
   const { scopedFetch, readOnly, mode } = useWorkspace();
   const [data, setData] = useState<{ rows: Ticket[]; prefs: Settings }>();
@@ -112,6 +143,13 @@ export function TicketsModule() {
     [error, setError] = useState("");
   const [dirty, setDirty] = useState(false);
   const [detail, setDetail] = useState<number | null>(null);
+  const [panel, setPanel] = useState(0),
+    [current, setCurrent] = useState(0);
+  const manual = useRef(new WeakMap<Item, Set<string>>());
+  function choose(k: number) {
+    setCurrent(k);
+    setError("");
+  }
   const dialog = useRef<HTMLDialogElement>(null);
   const load = useCallback(async () => {
     try {
@@ -203,6 +241,8 @@ export function TicketsModule() {
     if (!force && (busy || (dirty && !confirm("¿Descartar los cambios?"))))
       return;
     setDirty(false);
+    setPanel(0);
+    setCurrent(0);
     setDetail(null);
     setDraft(undefined);
     setSettings(undefined);
@@ -212,23 +252,34 @@ export function TicketsModule() {
   function edit(p: Partial<Ticket>) {
     if (!draft) return;
     setDirty(true);
+    setError("");
     setDraft({ ...draft, ...p });
   }
   function item(k: number, p: Partial<Item>) {
-    edit({ items: draft!.items.map((i, j) => (j === k ? { ...i, ...p } : i)) });
+    const old = draft!.items[k],
+      updated = { ...old, ...p };
+    manual.current.set(
+      updated,
+      new Set([...(manual.current.get(old) || []), ...Object.keys(p)]),
+    );
+    edit({ items: draft!.items.map((i, j) => (j === k ? updated : i)) });
   }
   function changeDate(p: Partial<Ticket>) {
     const t = { ...draft!, ...p };
-    const prev = suggested(draft!.delivery || draft!.date, prefs),
-      next = suggested(t.delivery || t.date, prefs);
+    const next = suggested(t.delivery || t.date, prefs);
     edit({
       ...p,
-      items: t.items.map((i) => ({
-        ...i,
-        until: !t.id && i.until === prev.until ? next.until : i.until,
-        warranty:
-          !t.id && i.warranty === prev.warranty ? next.warranty : i.warranty,
-      })),
+      items: t.items.map((i) => {
+        if (t.id) return i;
+        const touched = manual.current.get(i) || new Set<string>();
+        const updated = {
+          ...i,
+          until: touched.has("until") ? i.until : next.until,
+          warranty: touched.has("warranty") ? i.warranty : next.warranty,
+        };
+        manual.current.set(updated, touched);
+        return updated;
+      }),
     });
   }
   async function save(op: string) {
@@ -238,11 +289,38 @@ export function TicketsModule() {
         !confirm("¿Eliminar el ticket, todos sus productos y el justificante?")
       )
         return;
-    } else if (settings ? !checkSettings(settings) : !checkTicket(draft!)) {
-      setError(
-        "Revisa los nombres, importes y plazos. Las fechas límite deben ser iguales o posteriores a la entrega o compra.",
-      );
+    } else if (settings && !checkSettings(settings)) {
+      setError("Usa de 0 a 999. El aviso es obligatorio.");
       return;
+    } else if (draft && !checkTicket(draft)) {
+      const fail = (msg: string, page: number, index = current) => {
+        setPanel(page);
+        setCurrent(index);
+        setError(msg);
+      };
+      if (!draft.shop.trim()) return fail("Indica la tienda.", 0);
+      if (draft.delivery && draft.delivery < draft.date)
+        return fail("La entrega no puede ser anterior a la compra.", 1);
+      for (const [k, i] of draft.items.entries()) {
+        const prefix = "Producto " + (k + 1) + " · ";
+        if (!i.name.trim()) return fail(prefix + "Falta el nombre.", 0, k);
+        if (i.price && !/^\d{1,8}([.,]\d{1,2})?$/.test(i.price))
+          return fail(prefix + "Usa un precio como 29,95.", 0, k);
+        for (const [name, date] of [
+          ["devolución", i.until],
+          ["garantía", i.warranty],
+        ])
+          if (date && date < (draft.delivery || draft.date))
+            return fail(
+              prefix +
+                "La fecha de " +
+                name +
+                " debe ser igual o posterior a la entrega o compra.",
+              1,
+              k,
+            );
+      }
+      return fail("Revisa que las fechas estén completas.", 1);
     }
     setBusy(true);
     setError("");
@@ -277,7 +355,8 @@ export function TicketsModule() {
       const blob = await r.blob(),
         a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = "Ticket-" + ticket.date + "." + blob.type.split("/")[1];
+      a.download =
+        "Ticket-" + (ticket.date || ticket.id) + "." + blob.type.split("/")[1];
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     } catch {
@@ -292,17 +371,12 @@ export function TicketsModule() {
     dialog.current?.querySelector(".tkbody")?.scrollTo(0, 0);
   }
   function beginEdit() {
-    const index = detail;
+    choose(detail ?? 0);
+    setPanel(0);
     setDetail(null);
-    requestAnimationFrame(() => {
-      const body = dialog.current?.querySelector(".tkbody");
-      body?.scrollTo(0, 0);
-      if (index)
-        document
-          .getElementById("tk-" + index)
-          ?.scrollIntoView({ block: "start" });
-    });
+    dialog.current?.querySelector(".tkbody")?.scrollTo(0, 0);
   }
+  const active = draft?.items[current];
   const start = draft?.delivery || draft?.date;
   return (
     <div className="tickets">
@@ -533,9 +607,10 @@ export function TicketsModule() {
           e.preventDefault();
           close();
         }}
-        aria-label={selected ? "Detalle de compra" : "Gestión de compras"}
+        aria-label={selected ? "Mi compra" : "Gestión de compras"}
       >
         <form
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
             if (selected) return;
@@ -548,7 +623,7 @@ export function TicketsModule() {
                 ? "Configuración"
                 : draft?.id
                   ? selected
-                    ? "Detalle de compra"
+                    ? "Mi compra"
                     : "Editar ticket"
                   : "Nuevo ticket"}
             </h2>
@@ -568,9 +643,9 @@ export function TicketsModule() {
                   <label key={k}>
                     {
                       [
-                        "Devolución en días",
-                        "Garantía en meses",
-                        "Avisar en la lista con estos días de antelación",
+                        "Devolución en días (opcional)",
+                        "Garantía en meses (opcional)",
+                        "Antelación del aviso en días (obligatorio)",
                       ][j]
                     }
                     <input
@@ -591,19 +666,6 @@ export function TicketsModule() {
             )}
             {draft && selected && detail !== null && (
               <div className="abDetail">
-                <div className="abReceipt">
-                  <div className="abMerchant">
-                    <Store />
-                    <b>{draft.shop}</b>
-                    <time>{dateLabel(draft.date)}</time>
-                  </div>
-                  {draft.reference && (
-                    <small>Pedido o ticket · {draft.reference}</small>
-                  )}
-                  {draft.delivery && (
-                    <small>Entrega · {dateLabel(draft.delivery)}</small>
-                  )}
-                </div>
                 {draft.items.length > 1 && (
                   <div className="abNav">
                     <button
@@ -639,7 +701,7 @@ export function TicketsModule() {
                   </span>
                   {selected.serial && <small>Serie · {selected.serial}</small>}
                 </div>
-                {selected.status !== states[2] && (
+                {
                   <div className="abDates">
                     {[selected.until, selected.warranty].map((date, k) => {
                       const n = remaining(date, now),
@@ -648,7 +710,7 @@ export function TicketsModule() {
                         <div
                           key={k}
                           className={
-                            !date || n < 0
+                            !date || n < 0 || selected.status === states[2]
                               ? "past"
                               : n <= +prefs.notice
                                 ? "urgent"
@@ -664,7 +726,7 @@ export function TicketsModule() {
                               {date ? dateLabel(date) : "Sin fecha"}
                             </small>
                           </div>
-                          {date && (
+                          {date && selected.status !== states[2] && (
                             <b>
                               {n < 0
                                 ? "Vencida"
@@ -677,7 +739,20 @@ export function TicketsModule() {
                       );
                     })}
                   </div>
-                )}
+                }
+                <div className="abReceipt">
+                  <div className="abMerchant">
+                    <Store />
+                    <b>{draft.shop}</b>
+                    <time>{dateLabel(draft.date)}</time>
+                  </div>
+                  {draft.reference && (
+                    <small>Pedido o ticket · {draft.reference}</small>
+                  )}
+                  {draft.delivery && (
+                    <small>Entrega · {dateLabel(draft.delivery)}</small>
+                  )}
+                </div>
                 {selected.notes && (
                   <div className="abNotes">
                     <b>Seguimiento</b>
@@ -702,73 +777,136 @@ export function TicketsModule() {
                 )}
               </div>
             )}
-            {draft && !selected && (
-              <>
-                {draft.file && !file && (
-                  <button
-                    type="button"
-                    onClick={() => download(draft)}
-                    disabled={busy}
-                  >
-                    <Download />
-                    {draft.file}
-                  </button>
-                )}
-                <fieldset disabled={busy || readOnly}>
-                  {!readOnly && (
-                    <div className="tkbar">
-                      <label className="attach">
-                        <Camera />
-                        {file
-                          ? file.name
-                          : draft.file
-                            ? "Sustituir documento"
-                            : "Añadir foto o PDF · 4 MB"}
+            {draft && active && !selected && (
+              <fieldset className="abEditor" disabled={busy || readOnly}>
+                <div className="abPicker">
+                  {draft.items.length > 1 ? (
+                    <select
+                      aria-label="Producto del ticket"
+                      value={current}
+                      onChange={(e) => choose(+e.target.value)}
+                    >
+                      {draft.items.map((entry, j) => (
+                        <option key={j} value={j}>
+                          {j + 1}. {entry.name || "Sin nombre"}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <b>Producto 1</b>
+                  )}
+                  {draft.items.length < 50 && (
+                    <button
+                      type="button"
+                      aria-label="Otro producto"
+                      onClick={() => {
+                        edit({
+                          items: [...draft.items, suggested(start!, prefs)],
+                        });
+                        choose(draft.items.length);
+                        setPanel(0);
+                      }}
+                    >
+                      <Plus />
+                      Añadir
+                    </button>
+                  )}
+                  {draft.items.length > 1 && (
+                    <button
+                      type="button"
+                      className="danger"
+                      aria-label="Quitar producto"
+                      onClick={() => {
+                        if (confirm("¿Quitar este producto del ticket?")) {
+                          edit({
+                            items: draft.items.filter((_, j) => j !== current),
+                          });
+                          choose(Math.max(0, current - 1));
+                        }
+                      }}
+                    >
+                      <Trash2 />
+                    </button>
+                  )}
+                </div>
+                <div className="abTabs">
+                  {["Datos", "Fechas", "Detalles"].map((title, j) => (
+                    <button
+                      type="button"
+                      key={title}
+                      aria-pressed={panel === j}
+                      onClick={() => {
+                        setPanel(j);
+                        dialog.current
+                          ?.querySelector(".tkbody")
+                          ?.scrollTo(0, 0);
+                      }}
+                    >
+                      {title}
+                    </button>
+                  ))}
+                </div>
+                {panel === 0 && (
+                  <>
+                    <small>
+                      Solo los campos con <b className="requiredMark">*</b> son
+                      obligatorios.
+                    </small>
+                    <label>
+                      Nombre del producto{" "}
+                      <b aria-hidden="true" className="requiredMark">
+                        *
+                      </b>
+                      <input
+                        aria-label="Nombre"
+                        required
+                        maxLength={150}
+                        placeholder="Ej. Auriculares"
+                        value={active.name}
+                        onChange={(e) =>
+                          item(current, { name: e.target.value })
+                        }
+                      />
+                    </label>
+                    <div className="pair">
+                      <label>
+                        Precio (€)
                         <input
-                          type="file"
-                          accept="image/*,application/pdf"
-                          onChange={async (e) => {
-                            const f = e.target.files?.[0];
-                            e.target.value = "";
-                            if (!f) return;
-                            setBusy(true);
-                            setError("");
-                            try {
-                              const ready = await prepare(f);
-                              setFile(ready);
-                              edit({ file: ready.name });
-                            } catch {
-                              setError(
-                                "No se pudo procesar. Prueba con un JPG, PNG o PDF de hasta 4 MB.",
-                              );
-                            } finally {
-                              setBusy(false);
-                            }
-                          }}
+                          inputMode="decimal"
+                          placeholder="0,00"
+                          value={active.price}
+                          onChange={(e) =>
+                            item(current, { price: e.target.value })
+                          }
                         />
                       </label>
-                      {draft.file && (
-                        <button
-                          className="danger"
-                          type="button"
-                          aria-label="Quitar documento"
-                          onClick={() => {
-                            setFile(undefined);
-                            edit({ file: "" });
-                          }}
+                      <label>
+                        Estado
+                        <select
+                          aria-label="Estado"
+                          value={active.status}
+                          onChange={(e) =>
+                            item(current, { status: e.target.value })
+                          }
                         >
-                          <Trash2 />
-                        </button>
-                      )}
+                          {states.map((s) => (
+                            <option key={s}>{s}</option>
+                          ))}
+                        </select>
+                      </label>
                     </div>
-                  )}
-                  <div className="pair">
+                    <div className="abGroup">Para todo el ticket</div>
                     <label>
-                      Tienda
+                      Tienda{" "}
+                      <b aria-hidden="true" className="requiredMark">
+                        *
+                      </b>
                       <input
+                        aria-label="Tienda"
                         required
                         list="tkstores"
                         maxLength={150}
+                        placeholder="Nombre del comercio"
                         value={draft.shop}
                         onChange={(e) => edit({ shop: e.target.value })}
                       />
@@ -780,161 +918,160 @@ export function TicketsModule() {
                         )}
                       </datalist>
                     </label>
-                    <label>
-                      Nº ticket o pedido
-                      <input
-                        maxLength={150}
-                        value={draft.reference}
-                        onChange={(e) => edit({ reference: e.target.value })}
-                      />
-                    </label>
-                    <label>
-                      Compra
-                      <input
-                        required
-                        type="date"
-                        value={draft.date}
-                        onChange={(e) => changeDate({ date: e.target.value })}
-                      />
-                    </label>
-                    <label>
-                      Entrega opcional
-                      <input
-                        type="date"
-                        min={draft.date}
-                        value={draft.delivery}
-                        onChange={(e) =>
-                          changeDate({ delivery: e.target.value })
-                        }
-                      />
-                    </label>
-                  </div>
-                  {!readOnly && (
-                    <small>
-                      Confirma los plazos con la tienda. Puedes dejar las fechas
-                      límite en blanco.
-                    </small>
-                  )}
-                  {draft.items.map((i, k) => (
-                    <section key={k} id={"tk-" + k}>
+                    {draft.file && !file && (
+                      <button
+                        type="button"
+                        onClick={() => download(draft)}
+                        disabled={busy}
+                      >
+                        <Download />
+                        {draft.file}
+                      </button>
+                    )}
+
+                    {!readOnly && (
                       <div className="tkbar">
-                        <b style={{ flex: 1 }}>Producto {k + 1}</b>
-                        {draft.items.length > 1 && !readOnly && (
+                        <label className="attach">
+                          <Camera />
+                          {file
+                            ? file.name
+                            : draft.file
+                              ? "Sustituir documento"
+                              : "Añadir foto o PDF · 4 MB"}
+                          <input
+                            type="file"
+                            accept="image/*,application/pdf"
+                            onChange={async (e) => {
+                              const f = e.target.files?.[0];
+                              e.target.value = "";
+                              if (!f) return;
+                              setBusy(true);
+                              setError("");
+                              try {
+                                const ready = await prepare(f);
+                                setFile(ready);
+                                edit({ file: ready.name });
+                              } catch {
+                                setError(
+                                  "No se pudo procesar. Prueba con un JPG, PNG o PDF de hasta 4 MB.",
+                                );
+                              } finally {
+                                setBusy(false);
+                              }
+                            }}
+                          />
+                        </label>
+                        {draft.file && (
                           <button
                             className="danger"
-                            aria-label="Quitar producto"
                             type="button"
+                            aria-label="Quitar documento"
                             onClick={() => {
-                              if (confirm("¿Quitar este producto?"))
-                                edit({
-                                  items: draft.items.filter((_, j) => j !== k),
-                                });
+                              setFile(undefined);
+                              edit({ file: "" });
                             }}
                           >
                             <Trash2 />
                           </button>
                         )}
                       </div>
-                      <label>
-                        Nombre
-                        <input
-                          required
-                          maxLength={150}
-                          value={i.name}
-                          onChange={(e) => item(k, { name: e.target.value })}
-                        />
-                      </label>
-                      <div className="pair">
-                        <label>
-                          Precio (€)
-                          <input
-                            inputMode="decimal"
-                            placeholder="0,00"
-                            value={i.price}
-                            onChange={(e) => item(k, { price: e.target.value })}
-                          />
-                        </label>
-                        <label>
-                          Estado
-                          <select
-                            value={i.status}
-                            onChange={(e) =>
-                              item(k, { status: e.target.value })
-                            }
-                          >
-                            {states.map((s) => (
-                              <option key={s}>{s}</option>
-                            ))}
-                          </select>
-                        </label>
-                        <label>
-                          Devolver hasta
-                          <input
-                            type="date"
-                            min={start}
-                            value={i.until}
-                            onChange={(e) => item(k, { until: e.target.value })}
-                          />
-                        </label>
-                        <label>
-                          Garantía hasta
-                          <input
-                            type="date"
-                            min={start}
-                            value={i.warranty}
-                            onChange={(e) =>
-                              item(k, { warranty: e.target.value })
-                            }
-                          />
-                        </label>
-                      </div>
-                      <details open={!!(i.serial || i.notes) || undefined}>
-                        <summary>Serie y notas</summary>
-                        <label>
-                          Número de serie
-                          <input
-                            maxLength={150}
-                            value={i.serial}
-                            onChange={(e) =>
-                              item(k, { serial: e.target.value })
-                            }
-                          />
-                        </label>
-                        <label>
-                          Notas o seguimiento
-                          <textarea
-                            maxLength={1500}
-                            value={i.notes}
-                            onChange={(e) => item(k, { notes: e.target.value })}
-                          />
-                        </label>
-                      </details>
-                    </section>
-                  ))}
-                  {!readOnly && draft.items.length < 50 && (
+                    )}
+
                     <button
                       type="button"
-                      onClick={() => {
-                        edit({
-                          items: [...draft.items, suggested(start!, prefs)],
-                        });
-                        requestAnimationFrame(() => {
-                          const section = document.getElementById(
-                            "tk-" + draft.items.length,
-                          );
-                          section?.scrollIntoView({ block: "start" });
-                          section
-                            ?.querySelector("input")
-                            ?.focus({ preventScroll: true });
-                        });
-                      }}
+                      className="abNext"
+                      onClick={() => setPanel(1)}
                     >
-                      <Plus />
-                      Otro producto
+                      <Clock3 />
+                      Revisar fechas
+                      <ChevronRight />
                     </button>
-                  )}
-                </fieldset>
-              </>
+                  </>
+                )}
+                {panel === 1 && (
+                  <>
+                    <small>
+                      Todas las fechas son opcionales. Usa la × para borrar una
+                      fecha.
+                    </small>
+                    <div className="abGroup">Para todo el ticket</div>
+                    <DateField
+                      label="Compra"
+                      value={draft.date}
+                      change={(date) => changeDate({ date })}
+                    />
+                    <DateField
+                      label="Entrega"
+                      value={draft.delivery}
+                      change={(delivery) => changeDate({ delivery })}
+                    />
+                    <div className="abGroup">Para este producto</div>
+                    <DateField
+                      label="Devolver hasta"
+                      value={active.until}
+                      change={(until) => item(current, { until })}
+                    />
+                    <DateField
+                      label="Garantía hasta"
+                      value={active.warranty}
+                      change={(warranty) => item(current, { warranty })}
+                    />
+                    {(prefs.days || prefs.months) && start && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const s = suggested(start, prefs);
+                          item(current, {
+                            until: active.until || s.until,
+                            warranty: active.warranty || s.warranty,
+                          });
+                        }}
+                      >
+                        Aplicar plazos a fechas vacías
+                      </button>
+                    )}
+                    <small>
+                      Confirma los plazos con la tienda. Se calculan desde la
+                      entrega o, si falta, desde la compra.
+                    </small>
+                  </>
+                )}
+                {panel === 2 && (
+                  <>
+                    <small>Todos estos datos son opcionales.</small>
+                    <label>
+                      Número de serie
+                      <input
+                        maxLength={150}
+                        value={active.serial}
+                        onChange={(e) =>
+                          item(current, { serial: e.target.value })
+                        }
+                      />
+                    </label>
+                    <label>
+                      Notas o seguimiento
+                      <textarea
+                        rows={3}
+                        maxLength={1500}
+                        value={active.notes}
+                        onChange={(e) =>
+                          item(current, { notes: e.target.value })
+                        }
+                      />
+                    </label>
+                    <div className="abGroup">Para todo el ticket</div>
+                    <label>
+                      Nº de ticket o pedido
+                      <input
+                        maxLength={150}
+                        value={draft.reference}
+                        onChange={(e) => edit({ reference: e.target.value })}
+                      />
+                    </label>
+                  </>
+                )}
+              </fieldset>
             )}
           </div>
           {error && <p role="alert">{error}</p>}

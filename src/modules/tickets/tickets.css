@@ -687,3 +687,168 @@
     }
   }
 }
+.tickets {
+  & .abEditor {
+    gap: 11px;
+  }
+  & .abPicker,
+  .abTabs,
+  .abDate {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  & .abPicker > b,
+  & .abPicker select {
+    flex: 1;
+  }
+  & .abPicker button {
+    min-height: 36px;
+    font-size: 13px;
+    padding: 5px 9px;
+  }
+  & .abTabs {
+    padding: 4px;
+    background: var(--muted);
+    border-radius: 13px;
+    gap: 3px;
+  }
+  & .abTabs button {
+    flex: 1;
+    border: 0;
+    background: transparent;
+    min-height: 37px;
+    padding: 4px;
+    color: var(--secondary-tk);
+    border-radius: 10px;
+  }
+  & .abTabs button[aria-pressed="true"] {
+    background: var(--card);
+    color: var(--blue);
+    box-shadow: 0 1px 5px #07132615;
+  }
+  & .requiredMark {
+    color: #e04951;
+  }
+  & .abGroup {
+    font-size: 12px;
+    font-weight: 650;
+    color: var(--secondary-tk);
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+  & .abGroup::after {
+    content: "";
+    flex: 1;
+    border-bottom: var(--line);
+  }
+  & .abDate label {
+    display: grid;
+    grid-template-columns: minmax(88px, 1fr) minmax(0, 1.45fr);
+    align-items: center;
+    flex: 1;
+    gap: 6px;
+  }
+  & .abDate input {
+    margin: 0;
+    min-width: 0;
+    font-size: 16px;
+  }
+  & .abDate button {
+    padding: 6px;
+    min-width: 38px;
+    border: none;
+    background: #ed354810;
+    color: color-mix(in srgb, #ed3548 78%, var(--foreground));
+  }
+  & .abDate button:disabled {
+    background: var(--muted);
+    color: var(--secondary-tk);
+  }
+  & .abNext {
+    color: var(--blue);
+    background: var(--muted);
+    border: none;
+    justify-content: start;
+  }
+  & .abNext svg:last-child {
+    margin-left: auto;
+  }
+  & .abDetail .abProduct {
+    order: -2;
+    padding: 18px;
+    border-radius: 17px;
+    background: linear-gradient(115deg, #183468, #2b55a1);
+    color: white;
+  }
+  & .abDetail .abProduct small {
+    color: #dae6ff;
+  }
+  & .abDetail .abProduct > span:not(.claim) {
+    color: white;
+    background: #ffffff20;
+  }
+  & .abDetail .abNav {
+    order: -1;
+  }
+  & .abDetail .abDates {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+    border: none;
+    border-radius: 0;
+  }
+  & .abDetail .abDates > div {
+    display: grid;
+    align-content: start;
+    gap: 6px;
+    border: var(--line);
+    border-radius: 14px;
+    padding: 12px;
+  }
+  & .abDetail .abDates > div > b {
+    margin: 0;
+    text-align: left;
+  }
+  & .abDetail .abDates small {
+    color: inherit;
+    font-weight: 700;
+    font-size: 16px;
+  }
+  & .abDetail .abDates > div > div > b {
+    font-weight: 500;
+    font-size: 13px;
+    color: var(--secondary-tk);
+  }
+  & .abDetail .abReceipt {
+    border-bottom: 0;
+    background: var(--muted);
+    border-radius: 13px;
+    padding: 13px;
+  }
+  @media (max-width: 500px) {
+    & dialog:has(.abEditor) {
+      margin: auto auto 0;
+      width: 100%;
+      max-width: 100%;
+      border-radius: 22px 22px 0 0;
+      max-height: 96dvh;
+    }
+    & dialog:has(.abEditor) form {
+      max-height: 96dvh;
+      padding-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    & .abEditor {
+      gap: 9px;
+    }
+    & .abDate input {
+      padding: 4px;
+    }
+  }
+}
+.tickets dialog:has(.abEditor) form {
+  height: min(670px, 88dvh);
+  & .tkbody { flex: 1; }
+  @media(max-width:500px){height:min(685px,96dvh)}
+}

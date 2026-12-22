@@ -29,6 +29,7 @@ export type Ticket = ReturnType<typeof blank>;
 export const iso = (d: Date) => d.toISOString().slice(0, 10);
 export function valid(s: string) {
   return (
+    typeof s === "string" &&
     /^\d{4}-\d\d-\d\d$/.test(s) &&
     Number.isFinite(Date.parse(s)) &&
     iso(new Date(s)) === s
@@ -64,7 +65,7 @@ export function checkTicket(t: Ticket) {
   return (
     title(t.shop) &&
     short(t.reference) &&
-    valid(t.date) &&
+    (t.date === "" || valid(t.date)) &&
     (t.delivery === "" || (valid(t.delivery) && t.delivery >= t.date)) &&
     Array.isArray(t.items) &&
     t.items.length > 0 &&
