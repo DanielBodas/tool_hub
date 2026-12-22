@@ -29,3 +29,27 @@ test("GLB validation and parsing",()=>{
   new DataView(file).setUint32(4,1,true);
   assert.throws(()=>parseGlb(file),/GLB/);
 });
+
+
+import { versionNumbers, versionFloor } from "../src/modules/space-3d/versioning.ts";
+const row=(id,createdAt,label,versionNumber)=>({_id:id,createdAt,label,versionNumber});
+test("new project starts at one, independent of other projects",()=>{
+  assert.equal(versionFloor(versionNumbers([]).values())+1,1);
+});
+test("legacy versions preserve their explicit number and gaps",()=>{
+  const numbers=versionNumbers([row("c","2026-03-01","Versión 4"),row("a","2026-01-01","Versión 1"),row("b","2026-02-01","V2")]);
+  assert.deepEqual([...numbers], [["a",1],["b",2],["c",4]]);
+  assert.equal(versionFloor(numbers.values())+1,5);
+});
+test("legacy custom and duplicate labels are deterministically disambiguated",()=>{
+  const rows=[row("b","2026-01-01","Versión 1"),row("a","2026-01-01","Versión 1"),row("c","2026-03-01","Original")];
+  const numbers = versionNumbers(rows);
+  assert.equal(numbers.get("a"),1);assert.equal(numbers.get("b"),2);assert.equal(numbers.get("c"),3);
+  assert.deepEqual(versionNumbers(rows.map(r=>r._id==="a"?{...r,versionNumber:1}:r)),numbers);
+});
+test("persisted numbers and the high-water mark survive deletion",()=>{
+  const rows=[row("a","2026-01-01","Old",1),row("b","2026-02-01","Old",3)];
+  assert.equal(versionFloor(versionNumbers(rows).values(),7)+1,8);
+  assert.equal(versionFloor(versionNumbers(rows.slice(0,1)).values(),7)+1,8);
+  assert.equal(versionFloor(versionNumbers([]).values(),7)+1,8);
+});
