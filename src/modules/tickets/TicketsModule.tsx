@@ -1,0 +1,713 @@
+"use client";
+import { useCallback, useEffect, useState, useRef } from "react";
+import {
+  Plus,
+  Settings2,
+  Paperclip,
+  ReceiptText,
+  Search,
+  ChevronRight,
+  ShieldCheck,
+  Undo2,
+  Clock3,
+  X,
+  Trash2,
+  Camera,
+  Download,
+} from "lucide-react";
+import { useWorkspace } from "@/components/WorkspaceProvider";
+import { ToolOpening } from "@/components/ToolOpening";
+import {
+  blank,
+  product,
+  shift,
+  remaining,
+  states,
+  checkTicket,
+  checkSettings,
+  type Ticket,
+  type Settings,
+  type Item,
+} from "./model";
+import "./tickets.css";
+
+const today = () =>
+  new Date().toLocaleDateString("sv-SE", { timeZone: "Europe/Madrid" });
+const dateLabel = (v: string) =>
+  v ? v.split("-").reverse().join("/") : "Sin fecha";
+const money = (s: string) =>
+  Number(s.replace(",", ".")).toLocaleString("es-ES", {
+    style: "currency",
+    currency: "EUR",
+  });
+const normalize = (s: string) =>
+  s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+const api = "/api/tickets";
+const filters = [
+  "Todos",
+  "Devolución",
+  "Garantía",
+  "Próximos",
+  "Sin adjunto",
+  "Reclamaciones",
+  "Devueltos",
+  "Sin plazos",
+];
+function deadline(value: string, now: string) {
+  const n = remaining(value, now);
+  return n === 0
+    ? "Hoy"
+    : n === 1
+      ? "Mañana"
+      : n < 0
+        ? "Venció el " + dateLabel(value)
+        : dateLabel(value);
+}
+function suggested(start: string, p: Settings) {
+  return {
+    ...product(),
+    until: shift(start, p.days),
+    warranty: shift(start, p.months, true),
+  };
+}
+async function prepare(f: File) {
+  if (
+    f.size <= 4000000 &&
+    ["application/pdf", "image/jpeg", "image/png"].includes(f.type)
+  )
+    return f;
+  if (!f.type.startsWith("image/") || f.size > 30000000)
+    throw Error("Elige un PDF de hasta 4 MB o una imagen de hasta 30 MB.");
+  const img = await createImageBitmap(f);
+  const c = document.createElement("canvas"),
+    ratio = Math.min(1, 2700 / Math.max(img.width, img.height));
+  c.width = img.width * ratio;
+  c.height = img.height * ratio;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "white";
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(img, 0, 0, c.width, c.height);
+  img.close();
+  const b = await new Promise<Blob | null>((resolve) =>
+    c.toBlob(resolve, "image/jpeg", 0.88),
+  );
+  if (!b || b.size > 4000000) throw Error("Reduce el tamaño de la imagen.");
+  return new File([b], "Ticket.jpg", { type: "image/jpeg" });
+}
+export function TicketsModule() {
+  const { scopedFetch, readOnly, mode } = useWorkspace();
+  const [data, setData] = useState<{ rows: Ticket[]; prefs: Settings }>();
+  const [now, setNow] = useState(today),
+    [query, setQuery] = useState(""),
+    [filter, setFilter] = useState(0);
+  const [draft, setDraft] = useState<Ticket>(),
+    [settings, setSettings] = useState<Settings>();
+  const [file, setFile] = useState<File>(),
+    [busy, setBusy] = useState(false),
+    [error, setError] = useState("");
+  const [dirty, setDirty] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const load = useCallback(async () => {
+    try {
+      const r = await scopedFetch(api);
+      if (!r.ok) throw Error();
+      setData(await r.json());
+      setError("");
+    } catch {
+      setError(
+        "No se pudo actualizar la lista. Comprueba el acceso y vuelve a intentarlo.",
+      );
+    }
+  }, [scopedFetch]);
+  useEffect(() => {
+    const timer = setTimeout(load, 0);
+    const interval = setInterval(() => setNow(today()), 30000);
+    return () => {
+      clearTimeout(timer);
+      clearInterval(interval);
+    };
+  }, [load]);
+  const open = !!(draft || settings);
+  useEffect(() => {
+    if (open) dialog.current?.showModal();
+    else dialog.current?.close();
+  }, [open]);
+  if (!data)
+    return error ? (
+      <div role="alert">
+        {error} <button onClick={load}>Reintentar</button>
+      </div>
+    ) : (
+      <ToolOpening />
+    );
+  const { rows, prefs } = data;
+  const list = rows.flatMap((t) =>
+    t.items.map((i, index) => {
+      const active = i.status !== "Devuelto";
+      const a = remaining(i.until, now),
+        b = remaining(i.warranty, now);
+      const ret = active && a >= 0 && isFinite(a),
+        w = active && b >= 0 && isFinite(b);
+      const next = Math.min(ret ? a : Infinity, w ? b : Infinity);
+      return {
+        t,
+        i,
+        index,
+        next,
+        matches: [
+          true,
+          ret,
+          w,
+          next <= Number(prefs.notice),
+          !t.file,
+          i.status === "En reclamación",
+          !active,
+          active && !i.until && !i.warranty,
+        ],
+      };
+    }),
+  );
+  const shown = list.filter(
+    ({ t, i, matches }) =>
+      matches[filter] &&
+      normalize(
+        [t.shop, t.reference, i.name, i.serial, i.notes].join(" "),
+      ).includes(normalize(query.trim())),
+  );
+  if (filter === 3 || filter === 1 || filter === 2)
+    shown.sort((a, b) =>
+      filter === 3
+        ? a.next - b.next
+        : (filter === 1 ? a.i.until : a.i.warranty).localeCompare(
+            filter === 1 ? b.i.until : b.i.warranty,
+          ),
+    );
+  function close(force = false) {
+    if (!force && (busy || (dirty && !confirm("¿Descartar los cambios?"))))
+      return;
+    setDirty(false);
+    setDraft(undefined);
+    setSettings(undefined);
+    setFile(undefined);
+    setError("");
+  }
+  function edit(p: Partial<Ticket>) {
+    if (!draft) return;
+    setDirty(true);
+    setDraft({ ...draft, ...p });
+  }
+  function item(k: number, p: Partial<Item>) {
+    edit({ items: draft!.items.map((i, j) => (j === k ? { ...i, ...p } : i)) });
+  }
+  function changeDate(p: Partial<Ticket>) {
+    const t = { ...draft!, ...p };
+    const prev = suggested(draft!.delivery || draft!.date, prefs),
+      next = suggested(t.delivery || t.date, prefs);
+    edit({
+      ...p,
+      items: t.items.map((i) => ({
+        ...i,
+        until: !t.id && i.until === prev.until ? next.until : i.until,
+        warranty:
+          !t.id && i.warranty === prev.warranty ? next.warranty : i.warranty,
+      })),
+    });
+  }
+  async function save(op: string) {
+    if (busy || readOnly) return;
+    if (op === "delete") {
+      if (
+        !confirm("¿Eliminar el ticket, todos sus productos y el justificante?")
+      )
+        return;
+    } else if (settings ? !checkSettings(settings) : !checkTicket(draft!)) {
+      setError(
+        "Revisa los nombres, importes y plazos. Las fechas límite deben ser iguales o posteriores a la entrega o compra.",
+      );
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const form = new FormData();
+      form.set("op", op);
+      form.set("record", JSON.stringify(settings || draft));
+      if (file && op === "save") form.set("file", file);
+      const r = await scopedFetch(api, { method: "POST", body: form });
+      if (!r.ok) {
+        setError((await r.json()).error || "No se pudo guardar.");
+        return;
+      }
+      close(true);
+      setFilter(0);
+      setQuery("");
+      await load();
+    } catch {
+      setError(
+        "No se pudo confirmar el cambio. Comprueba la conexión y revisa la lista.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function download() {
+    setBusy(true);
+    setError("");
+    try {
+      const r = await scopedFetch(api + "?file=" + draft!.id);
+      if (!r.ok) throw Error();
+      const blob = await r.blob(),
+        a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "Ticket-" + draft!.date + "." + blob.type.split("/")[1];
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    } catch {
+      setError("No se pudo descargar el documento.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  const start = draft?.delivery || draft?.date;
+  return (
+    <div className="tickets">
+      <div className="tkbar">
+        <div style={{ flex: 1 }}>
+          <h2>Mis compras</h2>
+          <small>
+            {rows.length} tickets ·{" "}
+            {mode === "shared" ? "Compartido" : "Individual"}
+          </small>
+        </div>
+        <button
+          aria-label="Configuración"
+          onClick={() => setSettings({ ...prefs })}
+        >
+          <Settings2 />
+        </button>
+        {!readOnly && (
+          <button
+            className="primary"
+            onClick={() =>
+              setDraft({ ...blank(now), items: [suggested(now, prefs)] })
+            }
+          >
+            <Plus />
+            Nuevo ticket
+          </button>
+        )}
+      </div>
+      <div className="stats">
+        {[Undo2, ShieldCheck, Clock3].map((Icon, j) => (
+          <button
+            key={j}
+            aria-pressed={filter === j + 1}
+            onClick={() => setFilter(filter === j + 1 ? 0 : j + 1)}
+          >
+            <Icon />
+            <strong>{list.filter((x) => x.matches[j + 1]).length}</strong>
+            <span>
+              {["Devolución", "En garantía", "En " + prefs.notice + " días"][j]}
+            </span>
+          </button>
+        ))}
+      </div>
+      <div className="tkbar">
+        <label className="finder">
+          <Search />
+          <input
+            type="search"
+            aria-label="Buscar compras"
+            placeholder="Producto, tienda, serie…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </label>
+        <select
+          aria-label="Filtrar"
+          value={filter}
+          onChange={(e) => setFilter(+e.target.value)}
+        >
+          {filters.map((s, k) => (
+            <option key={s} value={k}>
+              {s}
+            </option>
+          ))}
+        </select>
+      </div>
+      {!open && error && (
+        <p role="alert">
+          {error} <button onClick={load}>Reintentar</button>
+        </p>
+      )}
+      <div className="tklist">
+        {!shown.length ? (
+          <div className="empty">
+            <ReceiptText size={42} />
+            <h2>{rows.length ? "Sin coincidencias" : "Tu primer ticket"}</h2>
+            {rows.length ? (
+              <button
+                onClick={() => {
+                  setFilter(0);
+                  setQuery("");
+                }}
+              >
+                Ver todo
+              </button>
+            ) : (
+              <p>
+                Añade una foto o un PDF y registra cada producto con sus plazos.
+              </p>
+            )}
+          </div>
+        ) : (
+          shown.map(({ t, i, index, matches }) => (
+            <button
+              className="purchase"
+              key={t.id + index}
+              onClick={() => {
+                setDraft(t);
+                requestAnimationFrame(() =>
+                  document
+                    .getElementById("tk-" + index)
+                    ?.scrollIntoView({ block: "nearest" }),
+                );
+              }}
+            >
+              <span>
+                <b>{i.name}</b>{" "}
+                {t.file && <Paperclip aria-label="Con documento" />}
+                <small>
+                  {t.shop} · {dateLabel(t.date)}
+                </small>
+              </span>
+              <b>{i.price && money(i.price)}</b>
+              <span className="dates">
+                {i.status !== states[0] && <em>{i.status}</em>}
+                {!matches[6] &&
+                  [i.until, i.warranty].map((v, k) => (
+                    <em
+                      key={k}
+                      className={
+                        matches[k + 1]
+                          ? remaining(v, now) <= +prefs.notice
+                            ? "soon"
+                            : "live"
+                          : ""
+                      }
+                    >
+                      {k ? "Garantía" : "Devolución"} · {deadline(v, now)}
+                    </em>
+                  ))}
+              </span>
+              <ChevronRight />
+            </button>
+          ))
+        )}
+      </div>
+      <dialog
+        ref={dialog}
+        onCancel={(e) => {
+          e.preventDefault();
+          close();
+        }}
+        aria-label="Ficha de compras"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            save(settings ? "settings" : "save");
+          }}
+        >
+          <div className="tkbar">
+            <h2 style={{ flex: 1 }}>
+              {settings
+                ? "Configuración"
+                : draft?.id
+                  ? "Ficha del ticket"
+                  : "Nuevo ticket"}
+            </h2>
+            <button type="button" aria-label="Cerrar" onClick={() => close()}>
+              <X />
+            </button>
+          </div>
+          <div className="tkbody">
+            {settings && (
+              <>
+                <p>
+                  Los plazos se aplican a nuevas compras desde la entrega o, si
+                  falta, desde la compra. Déjalos vacíos si dependen de la
+                  tienda.
+                </p>
+                {(["days", "months", "notice"] as const).map((k, j) => (
+                  <label key={k}>
+                    {
+                      [
+                        "Devolución en días",
+                        "Garantía en meses",
+                        "Avisar en la lista con estos días de antelación",
+                      ][j]
+                    }
+                    <input
+                      disabled={readOnly}
+                      inputMode="numeric"
+                      pattern="[0-9]{1,3}"
+                      required={j === 2}
+                      placeholder="Sin definir"
+                      value={settings[k]}
+                      onChange={(e) => {
+                        setDirty(true);
+                        setSettings({ ...settings, [k]: e.target.value });
+                      }}
+                    />
+                  </label>
+                ))}
+              </>
+            )}
+            {draft && (
+              <>
+                {draft.file && !file && (
+                  <button type="button" onClick={download} disabled={busy}>
+                    <Download />
+                    {draft.file}
+                  </button>
+                )}
+                <fieldset disabled={busy || readOnly}>
+                  {!readOnly && (
+                    <div className="tkbar">
+                      <label className="attach">
+                        <Camera />
+                        {file
+                          ? file.name
+                          : draft.file
+                            ? "Sustituir documento"
+                            : "Foto o PDF · 4 MB"}
+                        <input
+                          type="file"
+                          accept="image/*,application/pdf"
+                          onChange={async (e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = "";
+                            if (!f) return;
+                            setBusy(true);
+                            setError("");
+                            try {
+                              const ready = await prepare(f);
+                              setFile(ready);
+                              edit({ file: ready.name });
+                            } catch {
+                              setError(
+                                "No se pudo procesar. Prueba con un JPG, PNG o PDF de hasta 4 MB.",
+                              );
+                            } finally {
+                              setBusy(false);
+                            }
+                          }}
+                        />
+                      </label>
+                      {draft.file && (
+                        <button
+                          className="danger"
+                          type="button"
+                          aria-label="Quitar documento"
+                          onClick={() => {
+                            setFile(undefined);
+                            edit({ file: "" });
+                          }}
+                        >
+                          <Trash2 />
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <div className="pair">
+                    <label>
+                      Tienda
+                      <input
+                        required
+                        list="tkstores"
+                        maxLength={150}
+                        value={draft.shop}
+                        onChange={(e) => edit({ shop: e.target.value })}
+                      />
+                      <datalist id="tkstores">
+                        {Array.from(new Set(rows.map((t) => t.shop))).map(
+                          (s) => (
+                            <option key={s}>{s}</option>
+                          ),
+                        )}
+                      </datalist>
+                    </label>
+                    <label>
+                      Nº ticket o pedido
+                      <input
+                        maxLength={150}
+                        value={draft.reference}
+                        onChange={(e) => edit({ reference: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      Compra
+                      <input
+                        required
+                        type="date"
+                        value={draft.date}
+                        onChange={(e) => changeDate({ date: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      Entrega opcional
+                      <input
+                        type="date"
+                        min={draft.date}
+                        value={draft.delivery}
+                        onChange={(e) =>
+                          changeDate({ delivery: e.target.value })
+                        }
+                      />
+                    </label>
+                  </div>
+                  <small>
+                    Comprueba las fechas con la tienda. Deja en blanco los
+                    plazos que desconozcas.
+                  </small>
+                  {draft.items.map((i, k) => (
+                    <section key={k} id={"tk-" + k}>
+                      <div className="tkbar">
+                        <b style={{ flex: 1 }}>Producto {k + 1}</b>
+                        {draft.items.length > 1 && !readOnly && (
+                          <button
+                            className="danger"
+                            aria-label="Quitar producto"
+                            type="button"
+                            onClick={() => {
+                              if (confirm("¿Quitar este producto?"))
+                                edit({
+                                  items: draft.items.filter((_, j) => j !== k),
+                                });
+                            }}
+                          >
+                            <Trash2 />
+                          </button>
+                        )}
+                      </div>
+                      <label>
+                        Nombre
+                        <input
+                          required
+                          maxLength={150}
+                          value={i.name}
+                          onChange={(e) => item(k, { name: e.target.value })}
+                        />
+                      </label>
+                      <div className="pair">
+                        <label>
+                          Precio (€)
+                          <input
+                            inputMode="decimal"
+                            placeholder="0,00"
+                            value={i.price}
+                            onChange={(e) => item(k, { price: e.target.value })}
+                          />
+                        </label>
+                        <label>
+                          Estado
+                          <select
+                            value={i.status}
+                            onChange={(e) =>
+                              item(k, { status: e.target.value })
+                            }
+                          >
+                            {states.map((s) => (
+                              <option key={s}>{s}</option>
+                            ))}
+                          </select>
+                        </label>
+                        <label>
+                          Devolver hasta
+                          <input
+                            type="date"
+                            min={start}
+                            value={i.until}
+                            onChange={(e) => item(k, { until: e.target.value })}
+                          />
+                        </label>
+                        <label>
+                          Garantía hasta
+                          <input
+                            type="date"
+                            min={start}
+                            value={i.warranty}
+                            onChange={(e) =>
+                              item(k, { warranty: e.target.value })
+                            }
+                          />
+                        </label>
+                      </div>
+                      <details open={!!(i.serial || i.notes) || undefined}>
+                        <summary>Serie y notas</summary>
+                        <label>
+                          Número de serie
+                          <input
+                            maxLength={150}
+                            value={i.serial}
+                            onChange={(e) =>
+                              item(k, { serial: e.target.value })
+                            }
+                          />
+                        </label>
+                        <label>
+                          Notas o seguimiento
+                          <textarea
+                            maxLength={1500}
+                            value={i.notes}
+                            onChange={(e) => item(k, { notes: e.target.value })}
+                          />
+                        </label>
+                      </details>
+                    </section>
+                  ))}
+                  {!readOnly && draft.items.length < 50 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        edit({
+                          items: [...draft.items, suggested(start!, prefs)],
+                        })
+                      }
+                    >
+                      <Plus />
+                      Otro producto
+                    </button>
+                  )}
+                </fieldset>
+              </>
+            )}
+          </div>
+          {error && <p role="alert">{error}</p>}
+          {!readOnly && (
+            <div className="tkbar">
+              {draft?.id && (
+                <button
+                  className="danger"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => save("delete")}
+                >
+                  <Trash2 />
+                  Eliminar
+                </button>
+              )}
+              <button disabled={busy} className="primary" style={{ flex: 1 }}>
+                {busy ? "Procesando…" : "Guardar"}
+              </button>
+            </div>
+          )}
+        </form>
+      </dialog>
+    </div>
+  );
+}
