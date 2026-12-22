@@ -11,9 +11,8 @@ import type { ToolMeta } from "@/config/tools";
  */
 export const metadata: ToolMeta = {
   id: "baby-leave-planner",
-  name: "Permiso de Nacimiento",
-  description:
-    "Planifica los días de permiso por nacimiento para madre y padre en España.",
+  name: "LeavePlan",
+  description: "Organiza los permisos por nacimiento de ambos progenitores.",
   icon: Baby,
   category: "Productividad",
 };

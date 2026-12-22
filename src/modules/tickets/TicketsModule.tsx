@@ -766,6 +766,11 @@ export function TicketsModule() {
                     onClick={() => {
                       setDraft(t);
                       setDetail(index);
+                      requestAnimationFrame(() =>
+                        dialog.current
+                          ?.querySelector('[data-chosen="true"]')
+                          ?.scrollIntoView({ block: "nearest" }),
+                      );
                     }}
                   >
                     <span className="productLine">
@@ -846,91 +851,78 @@ export function TicketsModule() {
             )}
             {draft && selected && detail !== null && (
               <div className="paper">
-                <div className="billSummary">
-                  <div className="billTitle">
-                    <h3>{draft.shop}</h3>
-                    {draft.items.every((x) => x.price) && (
-                      <div>
-                        <small>Total del ticket</small>
-                        <strong>
-                          {money(
-                            String(
-                              draft.items.reduce(
-                                (sum, x) =>
-                                  sum +
-                                  Math.round(
-                                    Number(x.price.replace(",", ".")) * 100,
-                                  ),
-                                0,
-                              ) / 100,
-                            ),
-                          )}
-                        </strong>
-                      </div>
+                <div className="paperHead">
+                  <div>
+                    <h3 className="shopTag">{draft.shop}</h3>
+                    <small>
+                      {dateLabel(draft.date)}
+                      {draft.reference && " · Nº " + draft.reference}
+                    </small>
+                    {draft.delivery && (
+                      <small>Entrega · {dateLabel(draft.delivery)}</small>
                     )}
                   </div>
-                  <dl>
-                    <div>
-                      <dt>Compra</dt>
-                      <dd>{dateLabel(draft.date)}</dd>
-                    </div>
-                    {draft.delivery && (
-                      <div>
-                        <dt>Entrega</dt>
-                        <dd>{dateLabel(draft.delivery)}</dd>
-                      </div>
-                    )}
-                    {draft.reference && (
-                      <div>
-                        <dt>Nº de ticket o pedido</dt>
-                        <dd>{draft.reference}</dd>
-                      </div>
-                    )}
-                  </dl>
+                  {draft.file && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => download(draft)}
+                    >
+                      <Download />
+                      Descargar
+                    </button>
+                  )}
                 </div>
-                <h4>
-                  {draft.items.length === 1
-                    ? "Producto"
-                    : draft.items.length + " productos"}
-                </h4>
-                {draft.items
-                  .map((entry, j) => ({ entry, j }))
-                  .sort(
-                    (a, b) => Number(b.j === detail) - Number(a.j === detail),
-                  )
-                  .map(({ entry, j }) => (
-                    <div key={j} className="paperProduct">
-                      <div className="productLine">
-                        <b>{entry.name}</b>
-                        {draft.items.length > 1 && entry.price && (
-                          <b>{money(entry.price)}</b>
-                        )}
-                        {draft.items.length > 1 && !readOnly && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            aria-label={"Editar " + entry.name}
-                            onClick={() => beginEdit(j)}
-                          >
-                            <PencilLine />
-                          </button>
-                        )}
-                      </div>
-                      {entry.serial && <small>Serie · {entry.serial}</small>}
-                      <Deadlines
-                        entry={entry}
-                        now={now}
-                        notice={+prefs.notice}
-                        full
-                      />
-                      {entry.notes && (
-                        <div className="billNotes">
-                          <small>Seguimiento</small>
-                          <p>{entry.notes}</p>
-                        </div>
+                {draft.items.map((entry, j) => (
+                  <div
+                    className="paperProduct"
+                    key={j}
+                    data-chosen={j === detail && draft.items.length > 1}
+                  >
+                    <div className="productLine">
+                      <b>{entry.name}</b>
+                      {entry.price && <b>{money(entry.price)}</b>}
+                      {draft.items.length > 1 && !readOnly && (
+                        <button
+                          type="button"
+                          aria-label={"Editar " + entry.name}
+                          onClick={() => beginEdit(j)}
+                        >
+                          <PencilLine />
+                        </button>
                       )}
                     </div>
-                  ))}
+                    <Deadlines
+                      entry={entry}
+                      now={now}
+                      notice={+prefs.notice}
+                      full
+                    />
+                    {entry.serial && <small>Serie · {entry.serial}</small>}
+                    {entry.notes && <p>{entry.notes}</p>}
+                  </div>
+                ))}
+                {draft.items.length > 1 &&
+                  draft.items.every((x) => x.price) && (
+                    <div className="paperTotal">
+                      <b>Total del ticket</b>
+                      <strong>
+                        {money(
+                          String(
+                            draft.items.reduce(
+                              (sum, x) =>
+                                sum +
+                                Math.round(
+                                  Number(x.price.replace(",", ".")) * 100,
+                                ),
+                              0,
+                            ) / 100,
+                          ),
+                        )}
+                      </strong>
+                    </div>
+                  )}
+                {!draft.file && <small>Sin justificante adjunto</small>}
               </div>
             )}
             {draft && active && !selected && (
@@ -1196,30 +1188,18 @@ export function TicketsModule() {
             )}
           </div>
           {error && <p role="alert">{error}</p>}
-          {selected && draft && (!readOnly || draft.file) && (
-            <div className="tkbar billActions">
-              {draft.file && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => download(draft)}
-                >
-                  <Download />
-                  Justificante
-                </button>
-              )}
-              {!readOnly && (
-                <button
-                  type="button"
-                  className="primary"
-                  style={{ flex: 1 }}
-                  disabled={busy}
-                  onClick={() => beginEdit(detail ?? 0)}
-                >
-                  <PencilLine />
-                  Editar ticket
-                </button>
-              )}
+          {selected && !readOnly && (
+            <div className="tkbar">
+              <button
+                type="button"
+                className="primary"
+                style={{ flex: 1 }}
+                disabled={busy}
+                onClick={() => beginEdit(detail ?? 0)}
+              >
+                <PencilLine />
+                Editar ticket
+              </button>
             </div>
           )}
           {!selected && !readOnly && (
@@ -1271,7 +1251,7 @@ export function TicketsModule() {
       >
         {question && (
           <>
-            <small>AfterBuy</small>
+            <small>TicketBox</small>
             <h2 id="abQuestion">{question.title}</h2>
             <p id="abReason">{question.description}</p>
             <div>

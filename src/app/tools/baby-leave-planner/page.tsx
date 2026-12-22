@@ -4,6 +4,6 @@ import { BabyLeavePlannerModule } from "@/modules/baby-leave-planner/BabyLeavePl
 import { metadata } from "@/modules/baby-leave-planner/metadata";
 export default async function Page({ searchParams }: ToolPageProps) {
   return <ToolWorkspace toolId={metadata.id} toolName={metadata.name} searchParams={searchParams}>
-    <ToolBaseLayout toolName="Permiso de Nacimiento"><BabyLeavePlannerModule /></ToolBaseLayout>
+    <ToolBaseLayout toolName={metadata.name}><BabyLeavePlannerModule /></ToolBaseLayout>
   </ToolWorkspace>;
 }

@@ -8,9 +8,8 @@ import type { ToolMeta } from "@/config/tools";
  */
 export const metadata: ToolMeta = {
   id: "baby-weight-tracker",
-  name: "Seguimiento de Peso",
-  description:
-    "Seguimiento del peso del bebé con soporte para múltiples básculas, márgenes y gráficos de velas.",
+  name: "BabyScale",
+  description: "Registra el peso del bebé y sigue su evolución.",
   icon: Scale,
   category: "Salud",
 };
