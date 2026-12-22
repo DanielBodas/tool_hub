@@ -6,7 +6,7 @@ import { flushSync } from "react-dom";
 import { ArrowLeft, Users, ShieldCheck, Database, UserRound, Plus, Trash2, Check, Eye, Save, AlertTriangle, ChevronRight, X, Search, LayoutGrid } from "lucide-react";
 import type { AccessPolicy, DataMode } from "@/lib/access-policy";
 import { type AdminTool, normalizePolicy, modeFor, hasGrant, changeGrant, changeMode, pendingCount, canInspect, userChanged, toolChanged, matchesPermission, type PermissionFilter } from "./admin-model";
-import { captureTitle, playTitleMotion, type TitleMotion } from "./shared-title-motion";
+import { captureTitle, playTitleMotion, TITLE_MOTION_DURATION, type TitleMotion } from "./shared-title-motion";
 import "./admin.css";
 
 type View = "users" | "tools";
@@ -72,12 +72,22 @@ export default function AdminAccess({ initial, registry, adminEmail, preview }: 
       if (detailMotionTimer.current !== null) window.clearTimeout(detailMotionTimer.current);
       workspaceRef.current?.removeAttribute("data-title-motion");
     };
+    // Mobile Safari can resize its visual area while retracting the toolbar
+    // or keyboard. A height-only change must not cut off the title movement.
+    let layoutWidth = window.innerWidth;
+    const onResize = () => {
+      const nextWidth = window.innerWidth;
+      if (Math.abs(nextWidth - layoutWidth) > 2) {
+        layoutWidth = nextWidth;
+        resetMotion();
+      }
+    };
     reduced.addEventListener("change", resetMotion);
-    window.addEventListener("resize", resetMotion);
+    window.addEventListener("resize", onResize);
     return () => {
       resetMotion();
       reduced.removeEventListener("change", resetMotion);
-      window.removeEventListener("resize", resetMotion);
+      window.removeEventListener("resize", onResize);
     };
   }, []);
   const people = draft.users.filter(u => u.email !== adminEmail);
@@ -156,7 +166,7 @@ export default function AdminAccess({ initial, registry, adminEmail, preview }: 
     if (motion) {
       titleMotion.current = { key, motion };
       workspaceRef.current?.setAttribute("data-title-motion", "true");
-      detailMotionTimer.current = window.setTimeout(() => workspaceRef.current?.removeAttribute("data-title-motion"), 300);
+      detailMotionTimer.current = window.setTimeout(() => workspaceRef.current?.removeAttribute("data-title-motion"), TITLE_MOTION_DURATION);
     }
   }
   function closeDetail() {

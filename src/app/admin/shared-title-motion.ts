@@ -4,7 +4,8 @@
  * the persistent application header is animated. The actual destination
  * remains accessible, and is revealed before the visual copy is removed.
  */
-export const TITLE_MOTION_DURATION = 300;
+export const TITLE_MOTION_DURATION = 650;
+export const TITLE_MOTION_EASING = "cubic-bezier(.42, 0, .35, 1)";
 export type TitleSnapshot = {
   x: number; y: number; width: number; height: number; text: string;
   fontFamily: string; fontSize: string; fontWeight: string; fontStyle: string;
@@ -71,7 +72,7 @@ export function playTitleMotion(from: TitleSnapshot | null, target: HTMLElement 
   }
   try {
     animation = moving.animate([titleKeyframe(from), titleKeyframe(to)], {
-      duration: TITLE_MOTION_DURATION, easing: "cubic-bezier(.22, .78, .22, 1)", fill: "both",
+      duration: TITLE_MOTION_DURATION, easing: TITLE_MOTION_EASING, fill: "both",
     });
     // The rejection handler also restores the title if a browser interrupts
     // the animation (e.g. route change or reduced-motion changes).

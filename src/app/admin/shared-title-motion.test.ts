@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { canAnimateTitle, titleKeyframe, playTitleMotion, captureTitle, TITLE_MOTION_DURATION, type TitleSnapshot } from "./shared-title-motion.ts";
+import { canAnimateTitle, titleKeyframe, playTitleMotion, captureTitle, TITLE_MOTION_DURATION, TITLE_MOTION_EASING, type TitleSnapshot } from "./shared-title-motion.ts";
 
 const source: TitleSnapshot = {
   x:63, y:329, width:114.2, height:17, text:"Espacio 3D", fontFamily:"system-ui",
@@ -15,7 +15,8 @@ test("the title follows its measured start and end positions with no opacity fad
   assert.equal(titleKeyframe(source).width, "115px");
   assert.equal(titleKeyframe(destination).fontSize, "16px");
   assert.equal(titleKeyframe(destination).opacity, undefined);
-  assert.equal(TITLE_MOTION_DURATION, 300);
+  assert.equal(TITLE_MOTION_DURATION, 650);
+  assert.equal(TITLE_MOTION_EASING, "cubic-bezier(.42, 0, .35, 1)");
 });
 test("only the same non-hidden title moves; unchanged geometry skips animation", () => {
   assert.equal(canAnimateTitle(source, destination), true);
@@ -53,7 +54,7 @@ test("a single visible copy moves and the real title is restored on completion",
     assert.equal(c.getMoving()?.textContent,source.text);
     assert.equal(c.frames()[0].transform,titleKeyframe(source).transform);
     assert.equal(c.frames()[1].transform,titleKeyframe(destination).transform);
-    assert.equal(c.duration(),300);
+    assert.equal(c.duration(),TITLE_MOTION_DURATION);
     c.resolve(); await Promise.resolve();
     assert.equal(c.target.style.opacity,"");
     assert.equal(c.getMoving(),null);

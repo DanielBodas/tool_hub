@@ -199,7 +199,7 @@
 }
 @media (max-width:767px) and (prefers-reduced-motion:no-preference) {
   .admin-workspace[data-title-motion=true][data-detail=true] .admin-detail > .admin-section {
-    animation:admin-detail-arrive 240ms cubic-bezier(.22,.78,.22,1) both;
+    animation:admin-detail-arrive 470ms cubic-bezier(.42,0,.35,1) 120ms both;
   }
-  @keyframes admin-detail-arrive { from { opacity:0; transform:translateY(5px); } to { opacity:1; transform:translateY(0); } }
+  @keyframes admin-detail-arrive { from { opacity:.2; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
 }
