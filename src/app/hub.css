@@ -176,9 +176,20 @@ select.hub-input {
 /* Shared title and one cross-dissolve across catalog, tool and admin views.
    Keep the outgoing scene opaque until the new shell can be revealed. */
 .hub-route-scene {
-  position:fixed; inset:0; z-index:60; background:var(--background);
+  position:fixed; inset:0; z-index:60; background:transparent;
   overflow:hidden; isolation:isolate; transform:translateZ(0);
   pointer-events:none; user-select:none;
+}
+/* Separately retained layers let a slow uncached route move its title
+   immediately without dissolving the content into a loading screen. */
+.hub-route-body-layer, .hub-route-header-layer { position:absolute; inset:0; pointer-events:none; }
+.hub-route-body-layer {
+  z-index:1; background:var(--background);
+  clip-path:inset(var(--hub-route-progress-top, var(--app-header-height)) 0 0 0);
+}
+.hub-route-header-layer {
+  z-index:2; background:var(--card);
+  clip-path:inset(0 0 calc(100% - var(--hub-route-progress-top, var(--app-header-height))) 0);
 }
 .hub-moving-title {
   position:fixed; z-index:70; inset:0 auto auto 0;
@@ -187,7 +198,8 @@ select.hub-input {
   transform-origin:top left; overflow:visible;
 }
 .hub-moving-title-text { position:absolute; inset:0; display:block; overflow:hidden; text-overflow:ellipsis; }
-html[data-hub-route-motion] #app-workspace, html[data-hub-route-motion] [data-hub-path] { pointer-events:none; }
+html[data-hub-route-motion] #app-workspace,
+html[data-hub-route-motion]:not([data-hub-route-motion=retaining]) [data-hub-path] { pointer-events:none; }
 /* The old scene stays fully opaque while the actual destination is pending.
    Slow requests show only this small line; it fades out with the old scene. */
 .hub-route-scene[data-waiting]::after {
@@ -195,6 +207,7 @@ html[data-hub-route-motion] #app-workspace, html[data-hub-route-motion] [data-hu
   left:0; width:32%; height:2px; background:var(--primary);
   animation:hub-route-progress 1.2s ease-in-out infinite;
 }
+.hub-route-scene[data-revealing]::after { opacity:0; transition:opacity .25s ease; }
 /* Safety for any marker that appears after the initial boot:
    no launch logo may ever reappear during an internal transition. */
 html[data-hub-route-motion] #app-workspace .tool-opening-brand { display:none; }

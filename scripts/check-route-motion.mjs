@@ -16,7 +16,7 @@ const modules = new Map(
   ["hub-route-motion", "hub-route-motion-state", "shared-title-motion", "loading-latch"].map(name => [
     "/" + name + ".js",
     stripTypeScriptTypes(readFileSync(new URL("src/lib/" + name + ".ts", root), "utf8"))
-      .replace(/from "(\.\/[^"]+)"/g, 'from "$1.js"'),
+      .replace(/from "(\.\/[^"]+?)(?:\.ts)?"/g, 'from "$1.js"'),
   ]),
 );
 
@@ -42,7 +42,7 @@ ${css}
   <div class="tool-opening-content flex-1 flex-col"></div>
 </main>
 <script type="module">
-import { beginHubRouteMotion, findVisibleHeaderTitle } from "/hub-route-motion.js";
+import { beginHubRouteMotion, findVisibleHeaderTitle, subscribeHubRouteTitle, getHubRouteTitle } from "/hub-route-motion.js";
 import { createLoadingLatch, hasActiveOpeningSignal } from "/loading-latch.js";
 const root=document.querySelector("#app-workspace"), body=root.querySelector(".tool-opening-content"), header=document.querySelector("header");
 let routeTimer,dataTimer;
@@ -51,7 +51,9 @@ const sync=()=>latch.update(hasActiveOpeningSignal(body));
 new MutationObserver(sync).observe(body,{subtree:true,childList:true,attributes:true,attributeFilter:["hidden","style","class","data-tool-opening"]});
 const card='<section class="hub-dashboard" data-hub-dashboard data-hub-dashboard-ready="true"><h1>Tus herramientas</h1><div class="fixture-card"><a id="open" href="#"><h2 class="hub-tool-name" data-hub-tool-title="space-3d" data-hub-title-kind="card">Espacio 3D</h2><p>Modelos y espacios</p></a></div><div class="fixture-card">Calendario familiar</div><div class="fixture-card">Inventario de pañales</div></section>';
 function dashboard(){header.dataset.hubPath="/dashboard";header.innerHTML="<strong>ToolHub</strong><span>Configuración</span>";body.innerHTML=card;}
-function tool(){header.dataset.hubPath="/tools/space-3d";header.innerHTML='<a href="#" id="back">‹ Panel</a><span data-hub-tool-title="space-3d" data-hub-title-kind="header" class="hub-header-name">Espacio 3D</span><span>Salir</span>';}
+function renderToolHeader(){if(header.querySelector("[data-hub-title-kind=header]"))return;header.innerHTML='<a href="#" id="back">‹ Panel</a><span data-hub-tool-title="space-3d" data-hub-title-kind="header" class="hub-header-name">Espacio 3D</span><span>Salir</span>';}
+function tool(){header.dataset.hubPath="/tools/space-3d";renderToolHeader();}
+subscribeHubRouteTitle(()=>{if(header.dataset.hubPath==="/dashboard"){if(getHubRouteTitle())renderToolHeader();else if(header.querySelector("[data-hub-title-kind=header]")){header.innerHTML="<strong>ToolHub</strong><span>Configuración</span>";}}});
 window.navigate=(direction,routeMs,dataMs)=>{
   if(direction==="open")beginHubRouteMotion("space-3d","open",body.querySelector("[data-hub-tool-title]"));
   else beginHubRouteMotion("space-3d","back",findVisibleHeaderTitle("space-3d"));
@@ -74,7 +76,7 @@ const server=createServer((req,res)=>{
   else {res.writeHead(200,{"Content-Type":"text/html"});res.end(fixture);}
 });
 await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
-const path=process.env.CHROMIUM_PATH || (existsSync("/usr/bin/chromium")?"/usr/bin/chromium":undefined);
+const path=process.env.CHROMIUM_PATH || (existsSync("/usr/lib/chromium/chromium")?"/usr/bin/chromium":undefined);
 const browser=await chromium.launch({headless:true,executablePath:path,args:["--no-sandbox"]});
 const page=await browser.newPage({viewport:{width:390,height:844},deviceScaleFactor:1,isMobile:true,hasTouch:true});
 const errors=[];
@@ -82,13 +84,16 @@ page.on("pageerror",error=>errors.push(String(error)));
 const url="http://127.0.0.1:"+server.address().port;
 const state=()=>page.evaluate(()=>{
   const scene=document.querySelector(".hub-route-scene"), moving=document.querySelector(".hub-moving-title");
+  const headerLayer=scene?.querySelector(".hub-route-header-layer"), bodyLayer=scene?.querySelector(".hub-route-body-layer");
+  const activeFade=headerLayer?.getAnimations()[0]??scene?.getAnimations()[0];
   const brand=document.querySelector("#app-workspace .tool-opening-brand"), feedback=brand.parentElement;
   const painted=e=>getComputedStyle(e).display!=="none" && e.getClientRects().length>0;
   return {phase:document.documentElement.dataset.hubRouteMotion??null,
     sceneOpacity:scene?Number(getComputedStyle(scene).opacity):null,
+    bodyOpacity:bodyLayer?Number(getComputedStyle(bodyLayer).opacity):null,
     waiting:!!scene?.hasAttribute("data-waiting"),
     title:!!moving,
-    sameClock:!!scene&&!!moving&&scene.getAnimations()[0]?.startTime===moving.getAnimations()[0]?.startTime,
+    sameClock:!!activeFade&&!!moving&&activeFade.startTime===moving.getAnimations()[0]?.startTime,
     logo:painted(brand)&&painted(feedback),
     quiet:painted(feedback)&&painted(document.querySelector("#app-workspace .tool-opening-quiet")),
     mode:document.querySelector("#app-workspace").dataset.openingMode};
@@ -104,28 +109,38 @@ try{
   await page.evaluate(()=>window.reset());
   await page.waitForFunction(()=>!document.querySelector("#app-workspace").hasAttribute("data-opening-held"));
 
-  // Route+data taking >420 ms used to animate to the splash. The previous
-  // scene must remain opaque and the only progress is a tiny line.
+  // A slow cached route keeps the old workspace below an animated title.
   await page.evaluate(()=>window.navigate("open",100,900));
-  await page.waitForFunction(()=>document.querySelector(".hub-route-scene")?.hasAttribute("data-waiting"));
+  await page.waitForFunction(()=>document.documentElement.dataset.hubRouteMotion==="header-moving");
   let s=await state();
-  assert.equal(s.phase,"waiting");assert.equal(s.sceneOpacity,1);assert.equal(s.title,false);assert.equal(s.logo,false);assert.equal(s.mode,"navigation");
-  if(process.env.ROUTE_MOTION_SCREENSHOTS)await page.screenshot({path:process.env.ROUTE_MOTION_SCREENSHOTS+"/waiting.png"});
-  await waitMotion();s=await state();
-  assert.equal(s.title,true);assert.equal(s.sameClock,true);assert.equal(s.logo,false);assert.equal(s.quiet,false);
-  if(process.env.ROUTE_MOTION_SCREENSHOTS)await page.screenshot({path:process.env.ROUTE_MOTION_SCREENSHOTS+"/reveal.png"});
+  assert.equal(s.title,true);assert.equal(s.sameClock,true);assert.equal(s.bodyOpacity,1);assert.equal(s.logo,false);assert.equal(s.mode,"navigation");
+  if(process.env.ROUTE_MOTION_SCREENSHOTS)await page.screenshot({path:process.env.ROUTE_MOTION_SCREENSHOTS+"/title.png"});
+  await page.waitForFunction(()=>document.documentElement.dataset.hubRouteMotion==="retaining");
+  s=await state();assert.equal(s.logo,false);assert.ok(s.bodyOpacity>0);
   await waitDone();assert.equal((await state()).title,false);
   assert.equal(await page.locator(".fixture-app h1").textContent(),"Mis espacios");
 
-  // Return direction also waits for the settled catalog.
+  // Return direction waits for the actual catalog and shares one clock.
   await page.evaluate(()=>window.navigate("back",60,80));await waitMotion();
   s=await state();assert.equal(s.title,true);assert.equal(s.sameClock,true);assert.equal(s.logo,false);
   await waitDone();assert.equal(await page.locator(".hub-tool-name").textContent(),"Espacio 3D");
 
-  // A pathological load must release the visual lock after the deadline,
-  // but remain unbranded, and the final content must still appear.
-  await page.evaluate(()=>window.navigate("open",80,4000));await waitDone();
-  s=await state();assert.equal(s.logo,false);assert.equal(s.quiet,true);assert.equal(s.sceneOpacity,null);
+  // The actual server route can take longer than the old 3.2 s deadline.
+  // The optimistic header title must already be moving before it commits.
+  await page.evaluate(()=>window.navigate("open",3600,100));
+  await page.waitForFunction(()=>document.documentElement.dataset.hubRouteMotion==="header-moving");
+  s=await state();assert.equal(s.title,true);assert.equal(s.sameClock,true);assert.equal(s.bodyOpacity,1);assert.equal(s.logo,false);
+  assert.equal(await page.locator("header[data-hub-path]").getAttribute("data-hub-path"),"/dashboard");
+  await waitDone();
+  assert.equal(await page.locator(".fixture-app h1").textContent(),"Mis espacios");
+
+  // A genuinely exceptional data delay reveals the quiet loading status
+  // only after the title has arrived.
+  await page.evaluate(()=>window.navigate("back",20,20));await waitMotion();await waitDone();
+  await page.evaluate(()=>window.navigate("open",80,7000));
+  await page.waitForFunction(()=>document.documentElement.dataset.hubRouteMotion==="header-moving");
+  s=await state();assert.equal(s.title,true);assert.equal(s.logo,false);
+  await waitDone();s=await state();assert.equal(s.logo,false);assert.equal(s.quiet,true);assert.equal(s.sceneOpacity,null);
   await page.waitForSelector(".fixture-app");await page.waitForFunction(()=>!document.querySelector("#app-workspace").hasAttribute("data-opening-held"));
   // Reduced-motion users have no cloned scene and never replay the logo.
   await page.emulateMedia({reducedMotion:"reduce"});
@@ -134,5 +149,5 @@ try{
   s=await state();assert.equal(s.logo,false);assert.equal(s.phase,null);
   await page.waitForSelector(".hub-tool-name");
   assert.deepEqual(errors,[]);
-  console.log("PASS: cold start, slow opening, synchronized reveal, return, timeout and reduced motion on 390×844 mobile viewport.");
+  console.log("PASS: cold start, immediate optimistic title, retained workspace, synchronized return, long network delay, timeout and reduced motion on 390×844 mobile viewport.");
 }finally{await browser.close();await new Promise(resolve=>server.close(resolve));}

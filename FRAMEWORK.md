@@ -165,14 +165,18 @@ The catalog's normal tool links and persistent header's Panel link use the root
 `hub-route-motion` controller. It measures the visible name, freezes the outgoing
 scene, and cross-dissolves that scene while moving the title on the same 650 ms
 document timeline, including the compact mobile header label when necessary.
-Never start the animated reveal while a route or client-data marker is active.
-Wait for the destination to settle briefly, then reveal it once. While waiting,
-retain the outgoing scene; after 300 ms show only a thin header progress line.
-After 3.2 s, release to ordinary navigation with a compact non-branded loading
-status if still pending. The branded workspace loader is reserved for the initial
-document and cannot replay across client routes (including browser history).
-Tool modules need no motion logic. Unsupported motion, reduced motion,
-redirects and interrupted navigation fall back to the ordinary router. Animation does not alter access or data scopes.
+On opening, the root header renders the selected title optimistically, solely
+for visual continuity; the actual pathname and access checks are unchanged.
+If the content is ready quickly, both layers dissolve together. Otherwise,
+the title and header start moving independently after 220 ms (360 ms if the route has already committed, to allow a fast combined reveal) while the opaque
+outgoing workspace remains below them. When data is ready, dissolve the retained
+workspace; after 300 ms of waiting a thin progress line indicates actual loading.
+An exceptional load releases to the compact non-branded status after 6.5 seconds
+once the route has committed. A route that never commits or never supplies a
+destination has a 10-second safety deadline. The branded workspace loader is
+reserved for the initial document. Unsupported and reduced motion, redirects and
+interrupted navigation fall back to the ordinary router. Tool modules need no
+motion logic; the visual header does not change access or data scopes.
 
 ## 5. Verification Checklist for Agents
 

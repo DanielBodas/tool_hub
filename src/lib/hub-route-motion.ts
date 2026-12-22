@@ -1,20 +1,36 @@
 "use client";
 
-import { captureTitle, playTitleMotion, TITLE_MOTION_DURATION, TITLE_MOTION_EASING, type TitleMotion } from "./shared-title-motion";
-import { routeMotionPhase, ROUTE_PROGRESS_DELAY_MS } from "./hub-route-motion-state";
-import { hasActiveOpeningSignal } from "./loading-latch";
+import { captureTitle, playTitleMotion, TITLE_MOTION_DURATION, TITLE_MOTION_EASING, type TitleMotion } from "./shared-title-motion.ts";
+import { routeMotionPhase, routeBodyPhase, ROUTE_PROGRESS_DELAY_MS, type RouteMotionInput } from "./hub-route-motion-state.ts";
+import { hasActiveOpeningSignal } from "./loading-latch.ts";
 
 type Direction = "open" | "back";
-type Scene = { element: HTMLElement; hideSource: () => void; restoreSource: () => void; remove: () => void };
+type Scene = { element: HTMLElement; headerLayer: HTMLElement; bodyLayer: HTMLElement; hideSource: () => void; restoreSource: () => void; remove: () => void };
 let active: { cancel: () => void } | null = null;
 let lastOrigin: { id: string; kind: string } | null = null;
+
+// The active header can render the clicked tool immediately. This is purely
+// visual: Next's real pathname, authentication and route remain unchanged.
+let pendingTool: string | null = null;
+const pendingListeners = new Set<() => void>();
+export function subscribeHubRouteTitle(listener: () => void) {
+  pendingListeners.add(listener);
+  return () => { pendingListeners.delete(listener); };
+}
+export function getHubRouteTitle() { return pendingTool; }
+export function getServerHubRouteTitle() { return null; }
+function setPendingTool(id: string | null) {
+  if (pendingTool === id) return;
+  pendingTool = id;
+  pendingListeners.forEach(listener => listener());
+}
 
 const SCENE = "data-hub-route-scene";
 const header = () => document.querySelector<HTMLElement>("[data-hub-path]");
 const workspace = () => document.getElementById("app-workspace");
 const liveDashboard = () => workspace()?.querySelector<HTMLElement>("[data-hub-dashboard]") ?? null;
 function visible(element: HTMLElement | null): boolean {
-  if (!element?.isConnected || !element.getClientRects().length) return false;
+  if (!element?.isConnected || !element.getClientRects().length || getComputedStyle(element).visibility === "hidden") return false;
   const rect = element.getBoundingClientRect();
   return rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < window.innerHeight;
 }
@@ -83,13 +99,18 @@ function captureScene(sourceTitle: HTMLElement): Scene | null {
   // The progress line follows the actual safe-area/header height and never
   // occupies a second navigation row.
   scene.style.setProperty("--hub-route-progress-top", `${bar.getBoundingClientRect().bottom}px`);
+  const bodyLayer = document.createElement("div");
+  const headerLayer = document.createElement("div");
+  bodyLayer.className = "hub-route-body-layer";
+  headerLayer.className = "hub-route-header-layer";
+  scene.append(bodyLayer, headerLayer);
   document.body.appendChild(scene);
   try {
-    copyPane(body,scene,sourceTitle,match);
-    copyPane(bar,scene,sourceTitle,match);
+    copyPane(body,bodyLayer,sourceTitle,match);
+    copyPane(bar,headerLayer,sourceTitle,match);
   } catch { scene.remove(); return null; }
   const opacity=match.element?.style.opacity ?? "";
-  return {element:scene,hideSource:()=>{if(match.element)match.element.style.opacity="0";},restoreSource:()=>{if(match.element)match.element.style.opacity=opacity;},remove:()=>scene.remove()};
+  return {element:scene,headerLayer,bodyLayer,hideSource:()=>{if(match.element)match.element.style.opacity="0";},restoreSource:()=>{if(match.element)match.element.style.opacity=opacity;},remove:()=>scene.remove()};
 }
 
 /** Start before Next commits navigation; the route itself is still Next's Link.
@@ -113,8 +134,11 @@ export function beginHubRouteMotion(id: string, direction: Direction, source: HT
   if (direction === "open") lastOrigin={id,kind};
   document.documentElement.setAttribute("data-hub-route-motion","waiting");
   const started=performance.now();
-  let frame=0,fade:Animation|null=null,title:TitleMotion|null=null,done=false;
+  let frame=0, title:TitleMotion|null=null, done=false;
   let readySince: number | null = null;
+  let phase: "waiting" | "full" | "split" = "waiting";
+  let titleStarted=0, headerDone=false, bodyDone=false, bodyStarted=false;
+  const fades: Animation[] = [];
   const reduce=window.matchMedia("(prefers-reduced-motion: reduce)");
   let width=window.innerWidth;
   function onResize(){if(Math.abs(window.innerWidth-width)>2){width=window.innerWidth;clean();}}
@@ -123,8 +147,9 @@ export function beginHubRouteMotion(id: string, direction: Direction, source: HT
     cancelAnimationFrame(frame);
     title?.cancel();
     scene!.remove();
-    if(fade&&fade.playState!=="finished"&&fade.playState!=="idle")fade.cancel();
+    for(const fade of fades)if(fade.playState!=="finished"&&fade.playState!=="idle")fade.cancel();
     document.documentElement.removeAttribute("data-hub-route-motion");
+    setPendingTool(null);
     reduce.removeEventListener("change",clean); window.removeEventListener("resize",onResize); window.removeEventListener("pagehide",clean);
     if(active?.cancel===clean)active=null;
   }
@@ -137,45 +162,98 @@ export function beginHubRouteMotion(id: string, direction: Direction, source: HT
     const preferred=lastOrigin?.id===id?lastOrigin.kind:"card";
     return titleFor(id,preferred,includeOffscreen)||titleFor(id,"card",includeOffscreen)||titleFor(id,"recent",includeOffscreen);
   }
-  function play(target:HTMLElement|null){
-    if(done)return;
+  function timelineTime(){
+    const now=document.timeline?.currentTime;
+    return typeof now==="number"?now:undefined;
+  }
+  function fadeLayer(layer:HTMLElement,duration:number,startAt:number|undefined,onFinished:()=>void){
+    try{
+      const fade=layer.animate([{opacity:1},{opacity:0}],{duration,easing:TITLE_MOTION_EASING,fill:"both"});
+      fades.push(fade);
+      if(startAt!==undefined)fade.startTime=startAt;
+      void fade.finished.then(onFinished,clean);
+    }catch{clean();}
+  }
+  function startTitle(target:HTMLElement|null,startAt:number|undefined){
     if(direction==="back"&&target&&!visible(target)){
       target.scrollIntoView({block:"nearest",inline:"nearest",behavior:"auto"});
-      // The opaque old scene masks the scroll adjustment.
     }
-    document.documentElement.setAttribute("data-hub-route-motion","animating");
-    const now=document.timeline?.currentTime;
-    const startAt=typeof now==="number"?now:undefined;
     scene!.hideSource();
     title=playTitleMotion(from,target,startAt,true);
     if(!title)scene!.restoreSource();
-    try{
-      fade=scene!.element.animate([{opacity:1},{opacity:0}],{duration:TITLE_MOTION_DURATION,easing:TITLE_MOTION_EASING,fill:"both"});
-      if(startAt!==undefined)fade.startTime=startAt;
-      void fade.finished.then(clean,clean);
-    }catch{clean();}
+  }
+  function playFull(target:HTMLElement|null){
+    phase="full";
+    document.documentElement.setAttribute("data-hub-route-motion","animating");
+    const startAt=timelineTime();
+    startTitle(target,startAt);
+    fadeLayer(scene!.element,TITLE_MOTION_DURATION,startAt,clean);
+  }
+  function finishSplit(){
+    if(headerDone&&bodyDone)clean();
+  }
+  function playHeader(target:HTMLElement|null){
+    phase="split";
+    titleStarted=performance.now();
+    document.documentElement.setAttribute("data-hub-route-motion","header-moving");
+    const startAt=timelineTime();
+    startTitle(target,startAt);
+    // Reveal the real (or optimistic) destination header while keeping the
+    // old workspace opaque. The logo never appears between the two pages.
+    fadeLayer(scene!.headerLayer,TITLE_MOTION_DURATION,startAt,()=>{
+      headerDone=true;
+      scene!.headerLayer.remove();
+      finishSplit();
+    });
+  }
+  function playBody(){
+    if(bodyStarted||done)return;
+    bodyStarted=true;
+    scene!.element.setAttribute("data-revealing","");
+    // If content is ready during title motion, use the remaining part of that
+    // motion when possible. A late response gets a shorter, natural dissolve.
+    const duration=Math.max(280,TITLE_MOTION_DURATION-(performance.now()-titleStarted));
+    fadeLayer(scene!.bodyLayer,duration,timelineTime(),()=>{
+      bodyDone=true;
+      scene!.bodyLayer.remove();
+      finishSplit();
+    });
   }
   function tick(){
     if(done)return;
     const path=header()?.dataset.hubPath??fromPath;
+    // Keep monitoring route changes even after the animations start.
+    if(path!==fromPath&&path!==toPath){clean();return;}
     const loading=loadingNow();
     const dashboard=liveDashboard();
-    const dashboardReady=dashboard?.dataset.hubDashboardReady==="true";
-    const routeReady=direction==="open"?!dashboard?.getClientRects().length:dashboardReady;
+    const routeReady=direction==="open"?!dashboard?.getClientRects().length:dashboard?.dataset.hubDashboardReady==="true";
     const target=destination(direction==="back");
     const now=performance.now();
-    const ready=path===toPath&&!!routeReady&&!!target&&!loading;
-    if (ready) readySince ??= now;
+    const ready=path===toPath&&!!routeReady&&!loading;
+    if(ready)readySince??=now;
     else readySince=null;
     const elapsed=now-started;
-    if (!ready && elapsed>=ROUTE_PROGRESS_DELAY_MS) scene!.element.setAttribute("data-waiting","");
-    const phase=routeMotionPhase({elapsed,path,fromPath,toPath,ready,loading,target:!!target,readyFor:readySince===null?0:now-readySince});
-    if(phase==="release"){clean();return;}
-    if(phase==="animate"){play(target);return;}
-    frame=requestAnimationFrame(tick);
+    const input:RouteMotionInput={direction,elapsed,path,fromPath,toPath,ready,loading,target:!!target,readyFor:readySince===null?0:now-readySince};
+    if(phase!=="full"&&!ready&&!bodyStarted&&elapsed>=ROUTE_PROGRESS_DELAY_MS)scene!.element.setAttribute("data-waiting","");
+    if(phase==="waiting"){
+      const next=routeMotionPhase(input);
+      if(next==="release"){clean();return;}
+      if(next==="animate")playFull(target);
+      else if(next==="title")playHeader(target);
+    }else if(phase==="split"){
+      // Once the real header has arrived, Panel can interrupt a slow load.
+      if(headerDone&&path===toPath)document.documentElement.setAttribute("data-hub-route-motion","retaining");
+      const next=routeBodyPhase(input);
+      if(next==="release"){clean();return;}
+      if(next==="reveal")playBody();
+    }
+    if(!done)frame=requestAnimationFrame(tick);
   }
   active={cancel:clean};
   reduce.addEventListener("change",clean); window.addEventListener("resize",onResize);window.addEventListener("pagehide",clean);
+  // Synchronous subscription gives the persistent header a measurable
+  // destination before the server route or client request has finished.
+  if(direction==="open")setPendingTool(id);
   frame=requestAnimationFrame(tick);
 }
 

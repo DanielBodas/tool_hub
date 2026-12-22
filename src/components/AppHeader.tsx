@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import { useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
-import { beginHubRouteMotion, findVisibleHeaderTitle, isNormalHubNavigation } from "@/lib/hub-route-motion";
+import { beginHubRouteMotion, findVisibleHeaderTitle, isNormalHubNavigation, subscribeHubRouteTitle, getHubRouteTitle, getServerHubRouteTitle } from "@/lib/hub-route-motion";
 import { ArrowLeft, LogOut } from "lucide-react";
 import { HeaderNav } from "./HeaderNav";
 import { BrandLogo } from "./BrandLogo";
@@ -13,7 +14,8 @@ type ToolTitle = { id: string; name: string; shortName?: string };
 export function AppHeader({ tools, preview }: { tools: ToolTitle[]; preview: boolean }) {
   const pathname = usePathname();
   const { lock } = useSecurity();
-  const toolId = pathname?.startsWith("/tools/") ? pathname.split("/")[2] : undefined;
+  const pending = useSyncExternalStore(subscribeHubRouteTitle, getHubRouteTitle, getServerHubRouteTitle);
+  const toolId = pathname?.startsWith("/tools/") ? pathname.split("/")[2] : pathname === "/dashboard" ? pending ?? undefined : undefined;
   const tool = tools.find(item => item.id === toolId);
 
   return (
