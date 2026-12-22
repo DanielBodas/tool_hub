@@ -1050,3 +1050,148 @@
     color: #c94040;
   }
 }
+.tickets {
+  & dialog:has(.paper) .tkbody {
+    background: var(--background);
+    padding: 14px;
+  }
+  & .paper {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  & .billSummary,
+  & .paper .paperProduct {
+    border: var(--line);
+    border-radius: 16px;
+    background: var(--card);
+    padding: 13px 15px;
+  }
+  & .billTitle,
+  & .billSummary dl > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+  }
+  & .billTitle h3 {
+    font-size: 20px;
+    letter-spacing: -0.03em;
+    font-weight: 720;
+  }
+  & .billTitle > div {
+    text-align: right;
+    flex: none;
+  }
+  & .billTitle small {
+    font-size: 12px;
+  }
+  & .billTitle strong {
+    font-size: 21px;
+    font-variant-numeric: tabular-nums;
+  }
+  & .billSummary dl {
+    border-top: var(--line);
+    margin-top: 10px;
+    padding-top: 8px;
+    display: grid;
+    gap: 4px;
+    font-size: 13px;
+  }
+  & .billSummary dt {
+    color: var(--secondary-tk);
+    flex: none;
+  }
+  & .billSummary dd {
+    text-align: right;
+    font-weight: 550;
+  }
+  & .paper h4 {
+    font-size: 13px;
+    color: var(--secondary-tk);
+    font-weight: 650;
+    margin: 3px 2px -3px;
+  }
+  & .paperProduct .terms {
+    border-top: var(--line);
+    margin-top: 10px;
+    padding-top: 10px;
+    gap: 8px;
+  }
+  & .paperProduct .terms > span[data-deadline] {
+    display: grid;
+    grid-template-columns: 7px minmax(0, 1fr) auto;
+    gap: 0 7px;
+  }
+  & .paperProduct .terms small {
+    grid-column: 3;
+    font-size: 12px;
+  }
+  & .paperProduct .terms b {
+    font-size: 14px;
+  }
+  & .billNotes {
+    margin-top: 10px;
+    border-left: 2px solid var(--border);
+    padding-left: 10px;
+  }
+  & .billNotes p {
+    margin-top: 2px;
+  }
+  & .billActions button {
+    flex: 1;
+    padding-inline: 5px;
+    font-size: 13px;
+  }
+  & dialog.abPrompt {
+    width: min(360px, 92vw);
+    padding: 20px;
+    overflow-wrap: anywhere;
+    border: var(--line);
+    border-radius: 18px;
+  }
+  & .abPrompt > small {
+    font-weight: 700;
+    color: var(--blue);
+  }
+  & .abPrompt h2 {
+    margin: 5px 0;
+  }
+  & .abPrompt p {
+    color: var(--secondary-tk);
+    line-height: 1.55;
+  }
+  & .abPrompt > div {
+    display: flex;
+    gap: 8px;
+    margin-top: 18px;
+  }
+  & .abPrompt button {
+    flex: 1;
+    font-size: 13px;
+    padding: 8px 4px;
+    min-height: 44px;
+  }
+  & .abPrompt .danger {
+    flex: 1.45;
+    border-color: #dc262626;
+    color: #b91c1c;
+  }
+  @media (prefers-color-scheme: dark) {
+    & .abPrompt .danger {
+      color: #ff9797;
+    }
+  }
+  @media (max-width: 365px) {
+    & .billActions button {
+      gap: 4px;
+      font-size: 12px;
+    }
+    & dialog:has(.paper) .tkbody {
+      padding: 9px;
+    }
+    & .paper .paperProduct {
+      padding: 11px;
+    }
+  }
+}

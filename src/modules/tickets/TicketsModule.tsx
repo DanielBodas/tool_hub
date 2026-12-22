@@ -317,6 +317,17 @@ export function TicketsModule() {
     setCurrent(k);
     setError("");
   }
+  const [question, ask] = useState<{
+    title: string;
+    description: string;
+    label: string;
+    run: () => void;
+  }>();
+  const promptDialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    if (question) promptDialog.current?.showModal();
+    else promptDialog.current?.close();
+  }, [question]);
   const dialog = useRef<HTMLDialogElement>(null);
   const load = useCallback(async () => {
     try {
@@ -405,8 +416,18 @@ export function TicketsModule() {
         (a.matches[3] ? a.next : Infinity) - (b.matches[3] ? b.next : Infinity),
     );
   function close(force = false) {
-    if (!force && (busy || (dirty && !confirm("¿Descartar los cambios?"))))
+    if (!force && busy) return;
+    if (!force && dirty) {
+      ask({
+        title: "¿Descartar los cambios?",
+        description: settings
+          ? "La configuración seguirá como estaba."
+          : "Se perderán los cambios que no hayas guardado.",
+        label: "Descartar",
+        run: () => close(true),
+      });
       return;
+    }
     setDirty(false);
 
     setCurrent(0);
@@ -451,15 +472,10 @@ export function TicketsModule() {
   }
   async function save(op: string) {
     if (busy || readOnly) return;
-    if (op === "delete") {
-      if (
-        !confirm("¿Eliminar el ticket, todos sus productos y el justificante?")
-      )
-        return;
-    } else if (settings && !checkSettings(settings)) {
+    if (settings && !checkSettings(settings)) {
       setError("Usa de 0 a 999. El aviso es obligatorio.");
       return;
-    } else if (draft && !checkTicket(draft)) {
+    } else if (op !== "delete" && draft && !checkTicket(draft)) {
       const fail = (msg: string, page: number, index = current) => {
         requestAnimationFrame(() => {
           const target = dialog.current?.querySelector<HTMLInputElement>(
@@ -750,11 +766,6 @@ export function TicketsModule() {
                     onClick={() => {
                       setDraft(t);
                       setDetail(index);
-                      requestAnimationFrame(() =>
-                        dialog.current
-                          ?.querySelector('[data-chosen="true"]')
-                          ?.scrollIntoView({ block: "nearest" }),
-                      );
                     }}
                   >
                     <span className="productLine">
@@ -835,78 +846,91 @@ export function TicketsModule() {
             )}
             {draft && selected && detail !== null && (
               <div className="paper">
-                <div className="paperHead">
-                  <div>
-                    <h3 className="shopTag">{draft.shop}</h3>
-                    <small>
-                      {dateLabel(draft.date)}
-                      {draft.reference && " · Nº " + draft.reference}
-                    </small>
-                    {draft.delivery && (
-                      <small>Entrega · {dateLabel(draft.delivery)}</small>
+                <div className="billSummary">
+                  <div className="billTitle">
+                    <h3>{draft.shop}</h3>
+                    {draft.items.every((x) => x.price) && (
+                      <div>
+                        <small>Total del ticket</small>
+                        <strong>
+                          {money(
+                            String(
+                              draft.items.reduce(
+                                (sum, x) =>
+                                  sum +
+                                  Math.round(
+                                    Number(x.price.replace(",", ".")) * 100,
+                                  ),
+                                0,
+                              ) / 100,
+                            ),
+                          )}
+                        </strong>
+                      </div>
                     )}
                   </div>
-                  {draft.file && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => download(draft)}
-                    >
-                      <Download />
-                      Descargar
-                    </button>
-                  )}
+                  <dl>
+                    <div>
+                      <dt>Compra</dt>
+                      <dd>{dateLabel(draft.date)}</dd>
+                    </div>
+                    {draft.delivery && (
+                      <div>
+                        <dt>Entrega</dt>
+                        <dd>{dateLabel(draft.delivery)}</dd>
+                      </div>
+                    )}
+                    {draft.reference && (
+                      <div>
+                        <dt>Nº de ticket o pedido</dt>
+                        <dd>{draft.reference}</dd>
+                      </div>
+                    )}
+                  </dl>
                 </div>
-                {draft.items.map((entry, j) => (
-                  <div
-                    className="paperProduct"
-                    key={j}
-                    data-chosen={j === detail && draft.items.length > 1}
-                  >
-                    <div className="productLine">
-                      <b>{entry.name}</b>
-                      {entry.price && <b>{money(entry.price)}</b>}
-                      {draft.items.length > 1 && !readOnly && (
-                        <button
-                          type="button"
-                          aria-label={"Editar " + entry.name}
-                          onClick={() => beginEdit(j)}
-                        >
-                          <PencilLine />
-                        </button>
+                <h4>
+                  {draft.items.length === 1
+                    ? "Producto"
+                    : draft.items.length + " productos"}
+                </h4>
+                {draft.items
+                  .map((entry, j) => ({ entry, j }))
+                  .sort(
+                    (a, b) => Number(b.j === detail) - Number(a.j === detail),
+                  )
+                  .map(({ entry, j }) => (
+                    <div key={j} className="paperProduct">
+                      <div className="productLine">
+                        <b>{entry.name}</b>
+                        {draft.items.length > 1 && entry.price && (
+                          <b>{money(entry.price)}</b>
+                        )}
+                        {draft.items.length > 1 && !readOnly && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            aria-label={"Editar " + entry.name}
+                            onClick={() => beginEdit(j)}
+                          >
+                            <PencilLine />
+                          </button>
+                        )}
+                      </div>
+                      {entry.serial && <small>Serie · {entry.serial}</small>}
+                      <Deadlines
+                        entry={entry}
+                        now={now}
+                        notice={+prefs.notice}
+                        full
+                      />
+                      {entry.notes && (
+                        <div className="billNotes">
+                          <small>Seguimiento</small>
+                          <p>{entry.notes}</p>
+                        </div>
                       )}
                     </div>
-                    <Deadlines
-                      entry={entry}
-                      now={now}
-                      notice={+prefs.notice}
-                      full
-                    />
-                    {entry.serial && <small>Serie · {entry.serial}</small>}
-                    {entry.notes && <p>{entry.notes}</p>}
-                  </div>
-                ))}
-                {draft.items.length > 1 &&
-                  draft.items.every((x) => x.price) && (
-                    <div className="paperTotal">
-                      <b>Total del ticket</b>
-                      <strong>
-                        {money(
-                          String(
-                            draft.items.reduce(
-                              (sum, x) =>
-                                sum +
-                                Math.round(
-                                  Number(x.price.replace(",", ".")) * 100,
-                                ),
-                              0,
-                            ) / 100,
-                          ),
-                        )}
-                      </strong>
-                    </div>
-                  )}
-                {!draft.file && <small>Sin justificante adjunto</small>}
+                  ))}
               </div>
             )}
             {draft && active && !selected && (
@@ -958,14 +982,21 @@ export function TicketsModule() {
                         className="danger"
                         aria-label="Quitar producto"
                         onClick={() => {
-                          if (confirm("¿Quitar este producto del ticket?")) {
-                            edit({
-                              items: draft.items.filter(
-                                (_, j) => j !== current,
-                              ),
-                            });
-                            choose(Math.max(0, current - 1));
-                          }
+                          ask({
+                            title: "¿Quitar este producto?",
+                            description:
+                              (active.name || "El producto") +
+                              " se quitará del ticket cuando guardes. Los demás productos se conservarán.",
+                            label: "Quitar producto",
+                            run: () => {
+                              edit({
+                                items: draft.items.filter(
+                                  (_, j) => j !== current,
+                                ),
+                              });
+                              choose(Math.max(0, current - 1));
+                            },
+                          });
                         }}
                       >
                         <Trash2 />
@@ -1073,8 +1104,16 @@ export function TicketsModule() {
                           type="button"
                           aria-label="Quitar documento"
                           onClick={() => {
-                            setFile(undefined);
-                            edit({ file: "" });
+                            ask({
+                              title: "¿Quitar el justificante?",
+                              description:
+                                "Al guardar, el ticket quedará sin documento adjunto.",
+                              label: "Quitar documento",
+                              run: () => {
+                                setFile(undefined);
+                                edit({ file: "" });
+                              },
+                            });
                           }}
                         >
                           <Trash2 />
@@ -1157,18 +1196,30 @@ export function TicketsModule() {
             )}
           </div>
           {error && <p role="alert">{error}</p>}
-          {selected && !readOnly && (
-            <div className="tkbar">
-              <button
-                type="button"
-                className="primary"
-                style={{ flex: 1 }}
-                disabled={busy}
-                onClick={() => beginEdit(detail ?? 0)}
-              >
-                <PencilLine />
-                Editar ticket
-              </button>
+          {selected && draft && (!readOnly || draft.file) && (
+            <div className="tkbar billActions">
+              {draft.file && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => download(draft)}
+                >
+                  <Download />
+                  Justificante
+                </button>
+              )}
+              {!readOnly && (
+                <button
+                  type="button"
+                  className="primary"
+                  style={{ flex: 1 }}
+                  disabled={busy}
+                  onClick={() => beginEdit(detail ?? 0)}
+                >
+                  <PencilLine />
+                  Editar ticket
+                </button>
+              )}
             </div>
           )}
           {!selected && !readOnly && (
@@ -1178,7 +1229,23 @@ export function TicketsModule() {
                   className="danger"
                   type="button"
                   disabled={busy}
-                  onClick={() => save("delete")}
+                  onClick={() =>
+                    ask({
+                      title: "¿Eliminar el ticket?",
+                      description:
+                        "Se borrará el ticket de " +
+                        draft.shop +
+                        " con " +
+                        draft.items.length +
+                        (draft.items.length === 1
+                          ? " producto"
+                          : " productos") +
+                        (draft.file ? " y su justificante" : "") +
+                        ". Esta acción no se puede deshacer.",
+                      label: "Eliminar ticket",
+                      run: () => void save("delete"),
+                    })
+                  }
                 >
                   <Trash2 />
                   Eliminar
@@ -1190,6 +1257,41 @@ export function TicketsModule() {
             </div>
           )}
         </form>
+      </dialog>
+      <dialog
+        ref={promptDialog}
+        className="abPrompt"
+        role="alertdialog"
+        aria-labelledby="abQuestion"
+        aria-describedby="abReason"
+        onCancel={(e) => {
+          e.preventDefault();
+          ask(undefined);
+        }}
+      >
+        {question && (
+          <>
+            <small>AfterBuy</small>
+            <h2 id="abQuestion">{question.title}</h2>
+            <p id="abReason">{question.description}</p>
+            <div>
+              <button type="button" onClick={() => ask(undefined)}>
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="danger"
+                onClick={() => {
+                  promptDialog.current?.close();
+                  ask(undefined);
+                  question.run();
+                }}
+              >
+                {question.label}
+              </button>
+            </div>
+          </>
+        )}
       </dialog>
     </div>
   );
