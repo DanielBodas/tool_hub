@@ -821,30 +821,55 @@
     gap: 6px;
   }
   & .purchase .terms {
-    gap: 5px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
     margin-top: 7px;
-    font-size: 11.5px;
+    font-size: 12px;
+    line-height: 18px;
   }
-  & .purchase .terms > span {
-    border-radius: 7px;
-    padding: 4px 6px;
-    gap: 4px;
+  & .purchase .terms > span:is(.activeTerm, .urgent, .past) {
+    display: grid;
+    grid-template-columns: 14px 1fr auto auto;
+    align-items: center;
+    column-gap: 6px;
+    background: none;
+    color: var(--secondary-tk);
+    padding: 0;
   }
   & .purchase .terms svg {
-    width: 13px;
+    width: 14px;
     height: 14px;
-    color: inherit;
   }
-  & .purchase .terms > span.activeTerm,
-  & .purchase .terms > span.past {
-    padding-inline: 0;
-    color: var(--secondary-tk);
+  & .purchase .terms b {
+    grid-column: 4;
+    text-align: right;
+    font-weight: 600;
+    white-space: nowrap;
   }
-  & .purchase .terms > span.activeTerm + span.activeTerm {
-    border-left: var(--line);
-    border-radius: 0;
-    padding-left: 9px;
-    margin-left: 4px;
+  & .purchase .terms .urgent b {
+    color: var(--foreground);
+  }
+  & .purchase .termNotice {
+    font-size: 11px;
+    line-height: 16px;
+    justify-self: end;
+  }
+  & .purchase .urgent .termNotice {
+    color: #854700;
+    background: #ffa70020;
+    padding: 1px 6px;
+    border-radius: 6px;
+    font-weight: 600;
+  }
+  & .purchase .terms .claim,
+  & .purchase .terms .returned {
+    justify-self: start;
+  }
+  @media (prefers-color-scheme: dark) {
+    & .purchase .urgent .termNotice {
+      color: #ffd08c;
+    }
   }
   & .paperHead {
     background: var(--muted);
@@ -940,9 +965,6 @@
     }
     & .stats button {
       gap: 3px;
-    }
-    & .purchase .terms svg {
-      display: none;
     }
   }
   @media (prefers-color-scheme: dark) {

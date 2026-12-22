@@ -137,15 +137,16 @@ function Deadlines({
             >
               <Icon />
               <span>{k ? "Garantía" : "Devolución"}</span>
-              <b>
-                {full
-                  ? dateLabel(value)
-                  : urgent && n > 1
-                    ? "En " + n + " días"
-                    : n < 0
-                      ? "Vencida"
-                      : deadline(value, now)}
-              </b>
+              {!full && (urgent || n < 0) && (
+                <small className="termNotice">
+                  {n < 0
+                    ? "Vencida"
+                    : n < 2
+                      ? deadline(value, now)
+                      : "En " + n + " días"}
+                </small>
+              )}
+              <b>{dateLabel(value)}</b>
               {full && value && entry.status !== states[2] && (
                 <small>
                   {n < 0
