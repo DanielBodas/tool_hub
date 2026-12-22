@@ -6,7 +6,7 @@ import { flushSync } from "react-dom";
 import { ArrowLeft, Users, ShieldCheck, Database, UserRound, Plus, Trash2, Check, Eye, Save, AlertTriangle, ChevronRight, X, Search, LayoutGrid } from "lucide-react";
 import type { AccessPolicy, DataMode } from "@/lib/access-policy";
 import { type AdminTool, normalizePolicy, modeFor, hasGrant, changeGrant, changeMode, pendingCount, canInspect, userChanged, toolChanged, matchesPermission, type PermissionFilter } from "./admin-model";
-import { captureTitle, playTitleMotion, TITLE_MOTION_DURATION, type TitleMotion } from "./shared-title-motion";
+import { captureTitle, captureOutgoingWorkspace, playWorkspaceMotion, type TitleMotion } from "./shared-title-motion";
 import "./admin.css";
 
 type View = "users" | "tools";
@@ -62,15 +62,12 @@ export default function AdminAccess({ initial, registry, adminEmail, preview }: 
   const workspaceRef = useRef<HTMLDivElement>(null);
   const listScroll = useRef(0);
   const titleMotion = useRef<{ key: string; motion: TitleMotion } | null>(null);
-  const detailMotionTimer = useRef<number | null>(null);
 
   useEffect(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     const resetMotion = () => {
       titleMotion.current?.motion.cancel();
       titleMotion.current = null;
-      if (detailMotionTimer.current !== null) window.clearTimeout(detailMotionTimer.current);
-      workspaceRef.current?.removeAttribute("data-title-motion");
     };
     // Mobile Safari can resize its visual area while retracting the toolbar
     // or keyboard. A height-only change must not cut off the title movement.
@@ -142,8 +139,6 @@ export default function AdminAccess({ initial, registry, adminEmail, preview }: 
   function clearMotion() {
     titleMotion.current?.motion.cancel();
     titleMotion.current = null;
-    if (detailMotionTimer.current !== null) window.clearTimeout(detailMotionTimer.current);
-    workspaceRef.current?.removeAttribute("data-title-motion");
   }
   function fromTitle(key: string, element: HTMLElement | null) {
     const active = titleMotion.current;
@@ -154,26 +149,28 @@ export default function AdminAccess({ initial, registry, adminEmail, preview }: 
   function openDetail(id: string, row: HTMLButtonElement) {
     const key = view + ":" + id;
     if (!mobileLayout()) { clearMotion(); select(id); return; }
-    const from = motionEnabled() ? fromTitle(key, row.querySelector<HTMLElement>("[data-admin-title]")) : null;
+    const source = row.querySelector<HTMLElement>("[data-admin-title]");
+    const animate = motionEnabled();
+    const from = animate ? fromTitle(key, source) : null;
     if (!from) clearMotion();
+    const outgoing = animate ? captureOutgoingWorkspace(workspaceRef.current, from ? source : null) : null;
     listScroll.current = listRef.current?.scrollTop ?? 0;
     // Commit the destination in the same event, before the next paint.
     flushSync(() => select(id));
     if (detailRef.current) detailRef.current.scrollTop = 0;
     const target = detailRef.current?.querySelector<HTMLElement>("[data-admin-title]") ?? null;
     target?.focus({ preventScroll: true });
-    const motion = playTitleMotion(from, target);
-    if (motion) {
-      titleMotion.current = { key, motion };
-      workspaceRef.current?.setAttribute("data-title-motion", "true");
-      detailMotionTimer.current = window.setTimeout(() => workspaceRef.current?.removeAttribute("data-title-motion"), TITLE_MOTION_DURATION);
-    }
+    const motion = animate ? playWorkspaceMotion(outgoing, from, target) : null;
+    if (motion) titleMotion.current = { key, motion };
   }
   function closeDetail() {
     const key = view + ":" + selected;
     if (!mobileLayout()) { clearMotion(); setSelected(""); return; }
-    const from = motionEnabled() ? fromTitle(key, detailRef.current?.querySelector<HTMLElement>("[data-admin-title]") ?? null) : null;
+    const source = detailRef.current?.querySelector<HTMLElement>("[data-admin-title]") ?? null;
+    const animate = motionEnabled();
+    const from = animate ? fromTitle(key, source) : null;
     if (!from) clearMotion();
+    const outgoing = animate ? captureOutgoingWorkspace(workspaceRef.current, from ? source : null) : null;
     flushSync(() => setSelected(""));
     const list = listRef.current;
     if (list) list.scrollTop = listScroll.current;
@@ -189,7 +186,7 @@ export default function AdminAccess({ initial, registry, adminEmail, preview }: 
       else if (bounds && bounds.bottom > listBounds.bottom) list.scrollTop += bounds.bottom - listBounds.bottom;
       row?.focus({ preventScroll: true });
     }
-    const motion = playTitleMotion(from, target);
+    const motion = animate ? playWorkspaceMotion(outgoing, from, target) : null;
     if (motion) titleMotion.current = { key, motion };
   }
   function switchView(next: View) { if (next === view && !hasDetail) return; clearMotion(); setView(next); setSelected(""); setQuery(""); setPermissionFilter("all"); if (listRef.current) listRef.current.scrollTop = 0; }

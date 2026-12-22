@@ -189,17 +189,21 @@
   .admin-detail-heading { padding:.2rem 0 .7rem; }
 }
 
-/* The title itself makes the journey; nothing in the root/header is replaced
-   by a full-screen snapshot. The moving copy is exempt from scroll clipping. */
+/* One composited transition inside the configuration workspace. The outgoing
+   view is opaque at the start, then cross-dissolves over the live destination
+   on the same WAAPI timeline as the title. No independent entrance effects. */
+.admin-workspace.admin-outgoing-layer {
+  position:fixed; z-index:60; inset:auto; margin:0;
+  box-sizing:border-box; overflow:hidden; background:var(--background);
+  pointer-events:none; user-select:none;
+}
+.admin-workspace[data-cross-transition=true] { pointer-events:none; }
 .admin-moving-title {
   position:fixed; z-index:70; inset:0 auto auto 0;
   display:block; box-sizing:border-box; height:auto; margin:0; padding:0;
   border:0; background:transparent; pointer-events:none; user-select:none;
   transform-origin:top left; overflow:visible;
 }
-@media (max-width:767px) and (prefers-reduced-motion:no-preference) {
-  .admin-workspace[data-title-motion=true][data-detail=true] .admin-detail > .admin-section {
-    animation:admin-detail-arrive 470ms cubic-bezier(.42,0,.35,1) 120ms both;
-  }
-  @keyframes admin-detail-arrive { from { opacity:.2; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
+@media (prefers-reduced-motion:reduce) {
+  .admin-outgoing-layer, .admin-moving-title { display:none !important; }
 }
