@@ -208,3 +208,6 @@
   .admin-permission:has(.admin-row-copy [title]) { flex-wrap:wrap; justify-content:flex-end; }
   .admin-permission:has(.admin-row-copy [title]) .admin-row-copy { flex-basis:100%; }
 }
+@media (min-width:768px) and (max-width:880px) {
+  .admin-directory-row:has([data-admin-title^="users:"]) .admin-avatar { display:none; }
+}

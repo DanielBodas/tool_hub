@@ -18,7 +18,6 @@ export function HeaderNav() {
   const { data: session, status } = useSession();
   const pathname = usePathname();
   const inSettings = pathname === "/admin";
-  const settingsLabel = inSettings ? "Cerrar configuración" : "Configuración";
   const isUnlocked = isToolUnlocked("dashboard");
 
   // PWA Install State
@@ -70,47 +69,41 @@ export function HeaderNav() {
 
   return (
     <>
-      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+      <div className="flex shrink-0 items-center gap-0 sm:gap-2">
         {/* Discreet PWA Install Icon Button in Top Header Nav */}
-        {isStandalone === false && (
+        {!inSettings && isStandalone === false && (
           <button
             onClick={handleInstallPWA}
-            className="flex items-center gap-1 text-[11px] font-bold px-2 py-1 bg-primary/10 text-primary border border-primary/20 rounded-lg hover:bg-primary/20 transition active:scale-95 cursor-pointer"
+            className="inline-flex h-9 min-w-9 items-center justify-center gap-1 text-xs font-medium text-muted-foreground hover:text-primary cursor-pointer"
             title="Instalar App en inicio"
           >
-            <Download size={12} />
+            <Download size={16} />
             <span className="hidden sm:inline">Instalar App</span>
           </button>
         )}
 
         {isUnlocked ? (
           <div className="flex items-center gap-1.5 sm:gap-2">
-            {session?.user?.role === "admin" && (
-              <Link href={inSettings ? "/dashboard" : "/admin"} title={settingsLabel}
-                aria-label={inSettings ? settingsLabel : "Configuración de administración"}
-                className="group inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-foreground focus-visible:outline-2 focus-visible:outline-primary">
-                <span className={`inline-flex size-7 items-center justify-center rounded-lg border transition-colors ${inSettings
-                  ? "border-primary/20 bg-primary/10 text-primary group-hover:bg-primary/20"
-                  : "border-border bg-muted/50 group-hover:text-primary"}`}>
-                  {inSettings ? <X size={17} aria-hidden="true"/> : <Settings size={17} aria-hidden="true"/>}
-                </span>
-              </Link>
-            )}
             {session?.user?.name && (
               <span className="text-[11px] font-semibold text-muted-foreground hidden md:inline-block max-w-[40vw]">
                 <SingleLineName name={session.user.name}/>
               </span>
             )}
 
-            <button
-              onClick={handleLogout}
-              data-admin-exit="true"
-              className="flex items-center gap-1 text-[11px] font-semibold px-2 py-1 bg-destructive/10 text-destructive rounded-lg hover:bg-destructive/20 transition active:scale-95 cursor-pointer"
-              title="Cerrar sesión"
-            >
-              <LogOut size={12} />
-              <span>Salir</span>
-            </button>
+            {!inSettings && <>
+              {session?.user?.role === "admin" && (
+                <Link href="/admin" aria-label="Configuración de administración" title="Configuración"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg px-1.5 text-xs font-semibold text-foreground hover:bg-muted hover:text-primary focus-visible:outline-2 focus-visible:outline-primary">
+                  <Settings size={16} aria-hidden="true"/>
+                  <span>Ajustes</span>
+                </Link>
+              )}
+              <span aria-hidden="true" className="h-4 w-px bg-border"/>
+              <button onClick={handleLogout} data-admin-exit="true" title="Cerrar sesión" aria-label="Cerrar sesión"
+                className="inline-flex size-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer">
+                <LogOut size={16} aria-hidden="true"/>
+              </button>
+            </>}
           </div>
         ) : status === "unauthenticated" ? (
           <Link
