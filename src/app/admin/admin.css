@@ -201,3 +201,10 @@
 @media (prefers-reduced-motion:reduce) {
   .admin-outgoing-layer { display:none !important; }
 }
+.admin-row-copy > :is(strong,h2):has([title]) { width:100%; min-width:0; }
+@media (max-width: 380px) {
+  .admin-detail-heading:has([data-admin-title^="users:"]) .admin-avatar,
+  .admin-directory-row:has([data-admin-title^="users:"]) .admin-avatar { display:none; }
+  .admin-permission:has(.admin-row-copy [title]) { flex-wrap:wrap; justify-content:flex-end; }
+  .admin-permission:has(.admin-row-copy [title]) .admin-row-copy { flex-basis:100%; }
+}

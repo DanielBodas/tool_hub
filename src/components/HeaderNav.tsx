@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { SingleLineName } from "./SingleLineName";
 import Link from "next/link";
 import { useSecurity } from "./SecurityProvider";
-import { LogOut, LogIn, Download, Share, X, Settings } from "lucide-react";
+import { LogOut, LogIn, Download, Share, ArrowLeft, X, Settings } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { usePathname } from "next/navigation";
 
@@ -83,16 +84,21 @@ export function HeaderNav() {
         {isUnlocked ? (
           <div className="flex items-center gap-1.5 sm:gap-2">
             {session?.user?.role === "admin" && (
-              <Link href="/admin" aria-label="Configuración de administración" title="Configuración"
-                aria-current={pathname === "/admin" ? "page" : undefined}
-                className={"inline-flex h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border px-2 transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary " + (pathname === "/admin" ? "border-primary/40 bg-primary/15 text-primary" : "border-border bg-muted/50 text-foreground hover:border-primary/40 hover:text-primary")}>
-                <Settings size={19} aria-hidden="true" />
-                <span className="hidden lg:inline text-xs font-semibold">Configuración</span>
-              </Link>
+              pathname === "/admin" ? (
+                <Link href="/dashboard" aria-label="Volver al panel principal" className="inline-flex h-10 items-center gap-1 rounded-lg bg-primary/10 px-2 text-xs font-bold text-primary hover:bg-primary/20">
+                  <ArrowLeft size={17} aria-hidden="true"/> Panel
+                </Link>
+              ) : (
+                <Link href="/admin" aria-label="Configuración de administración" title="Configuración"
+                  className="inline-flex h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/50 px-2 text-foreground hover:text-primary">
+                  <Settings size={19} aria-hidden="true" />
+                  <span className="hidden lg:inline text-xs font-semibold">Configuración</span>
+                </Link>
+              )
             )}
             {session?.user?.name && (
-              <span className="text-[11px] font-semibold text-muted-foreground hidden md:inline-block max-w-[100px] truncate">
-                {session.user.name}
+              <span className="text-[11px] font-semibold text-muted-foreground hidden md:inline-block max-w-[40vw]">
+                <SingleLineName name={session.user.name}/>
               </span>
             )}
 
@@ -152,4 +158,3 @@ export function HeaderNav() {
     </>
   );
 }
-
