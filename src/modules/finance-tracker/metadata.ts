@@ -11,9 +11,8 @@ import type { ToolMeta } from "@/config/tools";
  */
 export const metadata: ToolMeta = {
   id: "finance-tracker",
-  name: "Gestor Financiero",
-  description:
-    "Seguimiento de ahorros, inversiones y préstamos en un solo lugar.",
+  name: "Finance",
+  description: "Consulta tus ahorros, inversiones y préstamos.",
   icon: PiggyBank,
   category: "Finanzas",
 };
