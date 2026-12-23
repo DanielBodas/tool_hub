@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { SingleLineName } from "./SingleLineName";
 import Link from "next/link";
 import { useSecurity } from "./SecurityProvider";
-import { LogOut, LogIn, Download, Share, ArrowLeft, X, Settings } from "lucide-react";
+import { LogOut, LogIn, Download, Share, X, Settings } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { usePathname } from "next/navigation";
 
@@ -17,6 +17,8 @@ export function HeaderNav() {
   const { isToolUnlocked, lock } = useSecurity();
   const { data: session, status } = useSession();
   const pathname = usePathname();
+  const inSettings = pathname === "/admin";
+  const settingsLabel = inSettings ? "Cerrar configuración" : "Configuración";
   const isUnlocked = isToolUnlocked("dashboard");
 
   // PWA Install State
@@ -84,17 +86,15 @@ export function HeaderNav() {
         {isUnlocked ? (
           <div className="flex items-center gap-1.5 sm:gap-2">
             {session?.user?.role === "admin" && (
-              pathname === "/admin" ? (
-                <Link href="/dashboard" aria-label="Volver al panel principal" className="inline-flex h-10 items-center gap-1 rounded-lg bg-primary/10 px-2 text-xs font-bold text-primary hover:bg-primary/20">
-                  <ArrowLeft size={17} aria-hidden="true"/> Panel
-                </Link>
-              ) : (
-                <Link href="/admin" aria-label="Configuración de administración" title="Configuración"
-                  className="inline-flex h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-muted/50 px-2 text-foreground hover:text-primary">
-                  <Settings size={19} aria-hidden="true" />
-                  <span className="hidden lg:inline text-xs font-semibold">Configuración</span>
-                </Link>
-              )
+              <Link href={inSettings ? "/dashboard" : "/admin"} title={settingsLabel}
+                aria-label={inSettings ? settingsLabel : "Configuración de administración"}
+                className="group inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-foreground focus-visible:outline-2 focus-visible:outline-primary">
+                <span className={`inline-flex size-7 items-center justify-center rounded-lg border transition-colors ${inSettings
+                  ? "border-primary/20 bg-primary/10 text-primary group-hover:bg-primary/20"
+                  : "border-border bg-muted/50 group-hover:text-primary"}`}>
+                  {inSettings ? <X size={17} aria-hidden="true"/> : <Settings size={17} aria-hidden="true"/>}
+                </span>
+              </Link>
             )}
             {session?.user?.name && (
               <span className="text-[11px] font-semibold text-muted-foreground hidden md:inline-block max-w-[40vw]">
