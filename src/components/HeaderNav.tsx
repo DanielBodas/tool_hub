@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { SingleLineName } from "./SingleLineName";
 import Link from "next/link";
 import { useSecurity } from "./SecurityProvider";
-import { LogOut, LogIn, Download, Share, X, Settings } from "lucide-react";
+import { LogOut, LogIn, Download, Share, X, ArrowLeft, Settings } from "lucide-react";
 import { useSession } from "next-auth/react";
 import { usePathname } from "next/navigation";
 
@@ -71,7 +71,7 @@ export function HeaderNav() {
     <>
       <div className="flex shrink-0 items-center gap-0 sm:gap-2">
         {/* Discreet PWA Install Icon Button in Top Header Nav */}
-        {!inSettings && isStandalone === false && (
+        {isStandalone === false && (
           <button
             onClick={handleInstallPWA}
             className="inline-flex h-9 min-w-9 items-center justify-center gap-1 text-xs font-medium text-muted-foreground hover:text-primary cursor-pointer"
@@ -90,20 +90,20 @@ export function HeaderNav() {
               </span>
             )}
 
-            {!inSettings && <>
-              {session?.user?.role === "admin" && (
-                <Link href="/admin" aria-label="Configuración de administración" title="Configuración"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-lg px-1.5 text-xs font-semibold text-foreground hover:bg-muted hover:text-primary focus-visible:outline-2 focus-visible:outline-primary">
-                  <Settings size={16} aria-hidden="true"/>
-                  <span>Ajustes</span>
-                </Link>
-              )}
-              <span aria-hidden="true" className="h-4 w-px bg-border"/>
-              <button onClick={handleLogout} data-admin-exit="true" title="Cerrar sesión" aria-label="Cerrar sesión"
-                className="inline-flex size-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer">
-                <LogOut size={16} aria-hidden="true"/>
-              </button>
-            </>}
+            {session?.user?.role === "admin" && (
+              <Link href={inSettings ? "/dashboard" : "/admin"}
+                aria-label={inSettings ? "Volver al catálogo" : "Configuración de administración"}
+                title={inSettings ? "Volver a ToolHub" : "Configuración"}
+                className="inline-flex h-9 w-20 shrink-0 items-center gap-1.5 rounded-lg px-1.5 text-xs font-semibold text-foreground hover:bg-muted hover:text-primary focus-visible:outline-2 focus-visible:outline-primary">
+                {inSettings ? <ArrowLeft size={16} aria-hidden="true"/> : <Settings size={16} aria-hidden="true"/>}
+                <span>{inSettings ? "Volver" : "Ajustes"}</span>
+              </Link>
+            )}
+            <span aria-hidden="true" className="h-4 w-px bg-border"/>
+            <button onClick={handleLogout} data-admin-exit="true" title="Cerrar sesión" aria-label="Cerrar sesión"
+              className="inline-flex size-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-destructive/10 hover:text-destructive cursor-pointer">
+              <LogOut size={16} aria-hidden="true"/>
+            </button>
           </div>
         ) : status === "unauthenticated" ? (
           <Link

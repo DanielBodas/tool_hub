@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { beginHubRouteMotion, findVisibleHeaderTitle, isNormalHubNavigation, subscribeHubRouteTitle, getHubRouteTitle, getServerHubRouteTitle } from "@/lib/hub-route-motion";
-import { ChevronLeft, ArrowLeft, LogOut } from "lucide-react";
+import { ArrowLeft, LogOut } from "lucide-react";
 import { HeaderNav } from "./HeaderNav";
 import { BrandLogo } from "./BrandLogo";
 import { useSecurity } from "./SecurityProvider";
@@ -47,7 +47,6 @@ export function AppHeader({ tools, preview }: { tools: ToolTitle[]; preview: boo
             <>
               <Link href="/dashboard" aria-label={pathname === "/admin" ? "Volver a ToolHub" : undefined}
                 className="flex h-full min-w-0 items-center gap-1.5 font-black text-sm tracking-tight text-foreground hover:text-primary">
-                {pathname === "/admin" && <ChevronLeft size={20} aria-hidden="true" className="shrink-0 text-primary"/>}
                 <BrandLogo className="h-6 w-6 shrink-0 rounded-md" />
                 <span className="hub-header-stack"><span className="hub-header-name">ToolHub</span>{preview && <span className="hub-environment-name">Validación</span>}</span>
               </Link>
