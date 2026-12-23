@@ -32,7 +32,7 @@ export function AppHeader({ tools, preview }: { tools: ToolTitle[]; preview: boo
               <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5">
                 <BrandLogo className="hidden h-4 w-4 shrink-0 rounded-sm sm:block" aria-hidden="true" />
                 <span className="hub-header-stack min-w-0 text-center" title={tool?.name}>
-                  <span className="hub-header-name text-xs font-extrabold">
+                  <span className="hub-header-name text-base sm:text-lg leading-tight font-extrabold">
                   <span className="block truncate sm:hidden" data-hub-tool-title={toolId} data-hub-title-kind="header">{tool?.shortName ?? tool?.name ?? "Herramienta"}</span>
                   <span className="hidden truncate sm:block" data-hub-tool-title={toolId} data-hub-title-kind="header">{tool?.name ?? "Herramienta"}</span>
                   </span>
@@ -45,7 +45,8 @@ export function AppHeader({ tools, preview }: { tools: ToolTitle[]; preview: boo
             </>
           ) : (
             <>
-              <Link href="/dashboard" className="flex min-w-0 items-center gap-2 font-black text-sm tracking-tight text-foreground">
+              <Link href="/dashboard" aria-label={pathname === "/admin" ? "Volver a ToolHub" : undefined}
+                className="flex h-full min-w-0 items-center gap-1.5 font-black text-sm tracking-tight text-foreground hover:text-primary">
                 <BrandLogo className="h-6 w-6 shrink-0 rounded-md" />
                 <span className="hub-header-stack"><span className="hub-header-name">ToolHub</span>{preview && <span className="hub-environment-name">Validación</span>}</span>
               </Link>
@@ -57,5 +58,3 @@ export function AppHeader({ tools, preview }: { tools: ToolTitle[]; preview: boo
     </header>
   );
 }
-
-

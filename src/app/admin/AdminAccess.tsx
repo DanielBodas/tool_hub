@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { SingleLineName } from "@/components/SingleLineName";
 import Link from "next/link";
 import { flushSync } from "react-dom";
 import { ArrowLeft, Users, ShieldCheck, Database, UserRound, Plus, Trash2, Check, Eye, Save, AlertTriangle, ChevronRight, X, Search, LayoutGrid } from "lucide-react";
@@ -10,7 +11,7 @@ import { captureTitle, captureOutgoingWorkspace, playWorkspaceMotion, type Title
 import "./admin.css";
 
 type View = "users" | "tools";
-type Modal = { kind: "add" | "account" | "mode" } | { kind: "remove"; email: string };
+type Modal = { kind: "exit"; target: HTMLElement } | { kind: "add" | "account" | "mode" } | { kind: "remove"; email: string };
 const nameFor = (mode: DataMode) => mode === "shared" ? "Compartido" : "Individual";
 
 function Dialog({ title, children, close }: { title: string; children: ReactNode; close: () => void }) {
@@ -103,9 +104,7 @@ export default function AdminAccess({ initial, registry, adminEmail, preview }: 
 
   useEffect(() => {
     if (!dirty) return;
-    let confirmedExitUntil = 0;
     const warn = (event: BeforeUnloadEvent) => {
-      if (Date.now() < confirmedExitUntil) return;
       event.preventDefault(); event.returnValue = "";
     };
     // The persistent header lives outside this page. Guard its navigation
@@ -116,13 +115,10 @@ export default function AdminAccess({ initial, registry, adminEmail, preview }: 
       const exits = !!event.target.closest("[data-admin-exit]") ||
         (link && !link.hasAttribute("download") && (!link.target || link.target === "_self") && new URL(link.href).pathname !== "/admin");
       if (!exits) return;
-      if (busy || !window.confirm("Tienes cambios sin guardar. ¿Quieres salir de Configuración?")) {
-        event.preventDefault();
-        event.stopPropagation();
-      } else {
-        // Sign-out performs a full navigation; avoid asking twice for one exit.
-        confirmedExitUntil = Date.now() + 10000;
-      }
+      event.preventDefault();
+      event.stopPropagation();
+      const target = link ?? event.target.closest<HTMLElement>("[data-admin-exit]");
+      if (!busy && target) setModal({ kind: "exit", target });
     };
     window.addEventListener("beforeunload", warn);
     document.addEventListener("click", guard, true);
@@ -254,7 +250,7 @@ export default function AdminAccess({ initial, registry, adminEmail, preview }: 
         <div className="admin-directory-list" ref={listRef}>
           {view === "users" ? matchingUsers.map(person => <button type="button" disabled={busy} key={person.email} onClick={e => openDetail(person.email, e.currentTarget)} aria-current={selected === person.email ? "true" : undefined} className="admin-directory-row">
             <span className="admin-avatar">{person.email.slice(0, 1).toUpperCase()}</span>
-            <span className="admin-row-copy"><strong data-admin-title={"users:" + person.email}>{person.email}</strong><span className="admin-row-meta"><small>{person.tools.length ? person.tools.length + " de " + registry.length + " minitools" : "Sin minitools asignadas"}</small>{userChanged(saved,draft,person.email) && <Pending/>}</span></span><ChevronRight size={17} className="admin-chevron"/>
+            <span className="admin-row-copy"><strong data-admin-title={"users:" + person.email}><SingleLineName name={person.email}/></strong><span className="admin-row-meta"><small>{person.tools.length ? person.tools.length + " de " + registry.length + " minitools" : "Sin minitools asignadas"}</small>{userChanged(saved,draft,person.email) && <Pending/>}</span></span><ChevronRight size={17} className="admin-chevron"/>
           </button>) : matchingTools.map(item => <button type="button" disabled={busy} key={item.id} onClick={e => openDetail(item.id, e.currentTarget)} aria-current={selected === item.id ? "true" : undefined} className="admin-directory-row">
             <span className="admin-avatar" data-mode={modeFor(draft, item.id)}>{modeFor(draft, item.id) === "shared" ? <Users size={20}/> : <Database size={20}/>}</span>
             <span className="admin-row-copy"><strong data-admin-title={"tools:" + item.id}>{item.name}</strong><span className="admin-row-meta"><ModeBadge mode={modeFor(draft, item.id)}/><small>{people.filter(u => u.tools.includes(item.id)).length} usuarios</small>{toolChanged(saved,draft,item.id) && <Pending/>}</span></span><ChevronRight size={17} className="admin-chevron"/>
@@ -266,7 +262,7 @@ export default function AdminAccess({ initial, registry, adminEmail, preview }: 
       <section className="admin-detail" ref={detailRef} aria-label="Ficha de configuración">
 
         {user ? <>
-          <div className="admin-detail-heading"><span className="admin-avatar large">{user.email.slice(0, 1).toUpperCase()}</span><div className="admin-row-copy"><h2 tabIndex={-1} data-admin-title={"users:" + user.email}>{user.email}</h2><p>{user.tools.length} de {registry.length} minitools habilitadas</p></div><button type="button" className="admin-icon danger" disabled={busy} onClick={() => setModal({ kind: "remove", email: user.email })} aria-label="Retirar accesos del usuario"><Trash2 size={19}/></button></div>
+          <div className="admin-detail-heading"><span className="admin-avatar large">{user.email.slice(0, 1).toUpperCase()}</span><div className="admin-row-copy"><h2 tabIndex={-1} data-admin-title={"users:" + user.email}><SingleLineName name={user.email}/></h2><p>{user.tools.length} de {registry.length} minitools habilitadas</p></div><button type="button" className="admin-icon danger" disabled={busy} onClick={() => setModal({ kind: "remove", email: user.email })} aria-label="Retirar accesos del usuario"><Trash2 size={19}/></button></div>
           <div className="admin-section"><h3>Permisos de acceso</h3><PermissionFilterControl value={permissionFilter} onChange={setPermissionFilter}/><div className="admin-card">
             {userTools.map(item => <div className="admin-permission" key={item.id}>
               <div className="admin-row-copy"><strong>{item.name}</strong><span className="admin-row-meta"><ModeBadge mode={modeFor(draft, item.id)}/>{hasGrant(saved,user.email,item.id) !== hasGrant(draft,user.email,item.id) && <Pending/>}</span></div>
@@ -281,7 +277,7 @@ export default function AdminAccess({ initial, registry, adminEmail, preview }: 
             {(["shared","individual"] as const).map(mode => <button key={mode} type="button" className="admin-mode-option" aria-pressed={modeFor(draft, tool.id) === mode} disabled={busy} onClick={() => setMode(tool.id, mode)}><span className="admin-mode-title">{mode === "shared" ? <Users size={20}/> : <UserRound size={20}/>}<strong>{nameFor(mode)}</strong>{modeFor(draft, tool.id) === mode && <Check size={17} className="admin-mode-check"/>}</span><span>{mode === "shared" ? "Un espacio para todos" : "Un espacio por usuario"}</span></button>)}
           </div><p className="admin-note"><ShieldCheck size={15}/> Cambiar de modo conserva los datos anteriores.</p></div>
           <div className="admin-section"><h3>Acceso de usuarios <span>{people.filter(p => p.tools.includes(tool.id)).length} de {people.length}</span></h3>
-            {people.length ? <><PermissionFilterControl value={permissionFilter} onChange={setPermissionFilter}/><div className="admin-card">{toolPeople.map(person => <div className="admin-permission" key={person.email}><div className="admin-row-copy"><strong>{person.email}</strong>{hasGrant(saved,person.email,tool.id) !== hasGrant(draft,person.email,tool.id) && <Pending/>}</div>{inspectLink(person.email, tool)}<AccessSwitch granted={hasGrant(draft, person.email, tool.id)} label={"Acceso de " + person.email} disabled={busy} onChange={() => toggle(person.email, tool.id)}/></div>)}{!toolPeople.length && <div className="admin-empty compact"><p>No hay usuarios con este filtro.</p><button type="button" className="admin-text-action" onClick={() => setPermissionFilter("all")}>Ver todos</button></div>}</div>{hasInspection && <p className="admin-note"><Eye size={15}/> {dirty ? "Guarda los cambios para consultar los espacios." : "Consultar espacio individual en solo lectura."}</p>}</> : <div className="admin-empty admin-card"><p>No hay usuarios adicionales.</p><button type="button" className="admin-button secondary" onClick={openAdd} disabled={busy}><Plus size={18}/> Añadir usuario</button></div>}
+            {people.length ? <><PermissionFilterControl value={permissionFilter} onChange={setPermissionFilter}/><div className="admin-card">{toolPeople.map(person => <div className="admin-permission" key={person.email}><div className="admin-row-copy"><strong><SingleLineName name={person.email}/></strong>{hasGrant(saved,person.email,tool.id) !== hasGrant(draft,person.email,tool.id) && <Pending/>}</div>{inspectLink(person.email, tool)}<AccessSwitch granted={hasGrant(draft, person.email, tool.id)} label={"Acceso de " + person.email} disabled={busy} onChange={() => toggle(person.email, tool.id)}/></div>)}{!toolPeople.length && <div className="admin-empty compact"><p>No hay usuarios con este filtro.</p><button type="button" className="admin-text-action" onClick={() => setPermissionFilter("all")}>Ver todos</button></div>}</div>{hasInspection && <p className="admin-note"><Eye size={15}/> {dirty ? "Guarda los cambios para consultar los espacios." : "Consultar espacio individual en solo lectura."}</p>}</> : <div className="admin-empty admin-card"><p>No hay usuarios adicionales.</p><button type="button" className="admin-button secondary" onClick={openAdd} disabled={busy}><Plus size={18}/> Añadir usuario</button></div>}
           </div>
         </> : <div className="admin-empty admin-detail-empty"><ShieldCheck size={32}/><strong>{view === "users" ? "Selecciona un usuario" : "Selecciona una minitool"}</strong><p>{view === "users" ? "Gestiona sus permisos y consulta sus espacios." : "Configura su almacenamiento y sus accesos."}</p></div>}
       </section>
@@ -292,8 +288,11 @@ export default function AdminAccess({ initial, registry, adminEmail, preview }: 
       {dirty ? <div className="admin-actions"><button type="button" className="admin-button secondary" disabled={busy} onClick={discard}>Descartar</button><button type="button" className="admin-button primary" disabled={busy} onClick={() => modeChanges.length ? setModal({ kind: "mode" }) : void save()}><Save size={17}/>{busy ? "Guardando…" : "Guardar cambios"}</button></div> : <button type="button" className="admin-icon" aria-label="Cerrar mensaje" onClick={clearFeedback}><X size={18}/></button>}
     </footer>}
 
-    {modal && <Dialog title={modal.kind === "add" ? "Añadir usuario" : modal.kind === "account" ? "Mi cuenta" : modal.kind === "remove" ? "Retirar accesos" : "Cambiar modo de datos"} close={() => setModal(null)}>
-      {modal.kind === "add" ? <form className="admin-dialog-content" onSubmit={e => { e.preventDefault(); add(); }}>
+    {modal && <Dialog title={modal.kind === "exit" ? "Cambios sin guardar" : modal.kind === "add" ? "Añadir usuario" : modal.kind === "account" ? "Mi cuenta" : modal.kind === "remove" ? "Retirar accesos" : "Cambiar modo de datos"} close={() => setModal(null)}>
+      {modal.kind === "exit" ? <div className="admin-dialog-content">
+        <p>Si sales ahora, perderás los cambios de configuración.</p>
+        <div className="admin-actions"><button type="button" className="admin-button secondary" onClick={() => setModal(null)}>Seguir editando</button><button type="button" className="admin-button danger-solid" onClick={() => { flushSync(() => { discard(); setModal(null); }); modal.target.click(); }}>Salir sin guardar</button></div>
+      </div> : modal.kind === "add" ? <form className="admin-dialog-content" onSubmit={e => { e.preventDefault(); add(); }}>
         <label htmlFor="admin-email">Correo de Google</label><input id="admin-email" className="hub-input" type="email" placeholder="correo@gmail.com" value={email} onChange={e => { setEmail(e.target.value); setEmailError(""); }} required autoComplete="email" maxLength={254}/>
         {emailError && <p role="alert" className="admin-error">{emailError}</p>}<p>Después podrás elegir las minitools a las que tendrá acceso.</p><button className="admin-button primary" type="submit" disabled={!email.trim() || busy}><Plus size={18}/> Añadir usuario</button>
       </form> : modal.kind === "account" ? <div className="admin-dialog-content"><div className="admin-account-detail"><ShieldCheck size={26}/><div><strong>Administrador · Acceso completo</strong><p>{preview ? "Sesión privada de validación" : adminEmail}</p></div></div><p>Tu cuenta puede acceder a todas las minitools, gestionar permisos y consultar espacios individuales en solo lectura.</p></div> : modal.kind === "remove" ? <div className="admin-dialog-content"><p>Se retirarán todos los permisos de <strong>{modal.email}</strong> cuando guardes. Sus datos se conservarán.</p><div className="admin-actions"><button type="button" className="admin-button secondary" onClick={() => setModal(null)}>Cancelar</button><button type="button" className="admin-button danger-solid" onClick={() => remove(modal.email)}>Retirar</button></div></div> : <div className="admin-dialog-content">
@@ -302,4 +301,3 @@ export default function AdminAccess({ initial, registry, adminEmail, preview }: 
     </Dialog>}
   </div>;
 }
-

@@ -1,0 +1,36 @@
+name: Espacio 3D validation
+on:
+  push:
+    branches: [feature/space3d-full-viewport]
+    paths:
+      - "src/modules/space-3d/**"
+      - "src/app/api/space-3d/**"
+      - "src/app/tools/space-3d/**"
+      - "src/components/ToolBaseLayout.tsx"
+      - "tests/space-3d.test.mjs"
+      - "scripts/*space3d*"
+      - ".github/workflows/space3d-validation.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify-space3d:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - name: Validate GLB and version numbering
+        run: node --test tests/space-3d.test.mjs
+      - name: Lint changed application files
+        run: npx eslint src/modules/space-3d/Space3DModule.tsx src/modules/space-3d/versioning.ts src/modules/space-3d/model.ts src/app/api/space-3d/route.ts src/components/ToolBaseLayout.tsx src/app/tools/space-3d/page.tsx
+      - name: Install browser fixture bundler
+        run: npm install --no-save --ignore-scripts esbuild@0.25.12
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Check viewport, empty startup and version upload
+        run: node scripts/check-space3d.mjs

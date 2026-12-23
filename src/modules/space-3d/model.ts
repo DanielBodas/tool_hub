@@ -3,7 +3,7 @@ export const MAX_MODEL_BYTES = 64 * CHUNK_BYTES;
 export const MIN_MODEL_BYTES = 20;
 export type ModelVersion = {
   id: string; projectId: string; name: string; note: string; label: string;
-  filename: string; size: number; createdAt: string; updatedAt: string;
+  versionNumber: number; filename: string; size: number; createdAt: string; updatedAt: string;
 };
 export function validId(value: unknown): value is string {
   return typeof value === "string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value);
@@ -27,3 +27,4 @@ export function validateGlbHeader(data: Uint8Array, byteLength: number) {
     v.getUint32(8, true) === byteLength && v.getUint32(16, true) === 0x4e4f534a &&
     v.getUint32(12, true) > 0 && v.getUint32(12, true) + 20 <= byteLength;
 }
+
