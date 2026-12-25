@@ -97,7 +97,7 @@ export function salaryScenario(offer:JobOffer,annual:number,model:SalaryModel){
   return scenario?scoreBounds(evaluateJobOffers([scenario],model.concepts,model.groups,model.fuel,model.mealSaving)[0]):null;
 }
 export const SALARY_STEP=1000;
-export type SalaryBand={min:number;max:number;peakSalary:number;peakDelta:number};
+export type SalaryBand={min:number;max:number;minDelta:number;peakSalary:number;peakDelta:number};
 /** Compare the same weighted criteria in both jobs, without imputing unknowns.
  * A salary simulation changes only fixed pay and dependent percentage bonus.
  * Search the entire positive salary grid, independently of hard decision gates.
@@ -142,7 +142,7 @@ export function salaryImprovement(offer:JobOffer,reference:JobOffer|undefined,mo
   for(let salary=SALARY_STEP;salary<=limit;salary+=SALARY_STEP){
     const delta=deltaAt(salary);
     if(delta!==null&&delta>0){
-      if(!active){active={min:salary,max:salary,peakSalary:salary,peakDelta:delta};bands.push(active);}
+      if(!active){active={min:salary,max:salary,minDelta:delta,peakSalary:salary,peakDelta:delta};bands.push(active);}
       active.max=salary;
       if(delta>active.peakDelta){active.peakSalary=salary;active.peakDelta=delta;}
     }else active=undefined;
@@ -194,11 +194,31 @@ export function applicationFromDraft(draft:OpportunityDraft,existing?:JobOffer):
   return validApplication(application)?{application,status:draftStatus(saved.draft)}:{error:"Revisa los datos de candidatura (máximo 250 actividades y 2.000 caracteres por actividad)."};
 }
 
+export const PREVIEW_CANDIDATE_ID="preview-job-opportunity-example";
+export const PREVIEW_REFERENCE_ID="preview-job-current-example";
 export function previewOpportunity(offer:JobOffer):JobOffer{
-  return {...offer,id:"preview-job-opportunity-example",title:"Senior Product Owner · ejemplo",company:"Empresa ficticia · Digital",status:"hr_interview",
+  return {...offer,id:PREVIEW_CANDIDATE_ID,title:"Senior Product Owner · ejemplo",company:"Empresa ficticia · Digital",status:"hr_interview",
     application:{history:[
       {status:"applied",date:"2026-12-02",note:"Candidatura enviada."},
       {status:"technical_interview",date:"2026-12-09",note:"Entrevista con el responsable del producto."},
       {status:"hr_interview",date:"2026-12-12",note:"Contacto RRHH: pendiente de confirmar condiciones y siguiente reunión."}
     ]},values:Object.fromEntries(Object.entries(offer.values).filter(([id])=>id!=="c_salary_base")),personalScores:Object.fromEntries(Object.entries(offer.personalScores??{}).filter(([id])=>id!=="c_role_stability"))};
+}
+
+
+/** Test examples are additive, never replace or promote an existing reference.
+ * Demo amounts are stored in the workspace criterion's configured salary units.
+ */
+export function withPreviewExamples(offers:JobOffer[],reference:JobOffer,candidate:JobOffer,concepts:Concept[],includeCandidate=true){
+  const next=[...offers];
+  if(!next.some(o=>o.isCurrent)){
+    let id=PREVIEW_REFERENCE_ID;
+    for(let suffix=2;next.some(o=>o.id===id);suffix++)id=PREVIEW_REFERENCE_ID+"-"+suffix;
+    const values={...reference.values};
+    if(concepts.find(c=>c.id===FIXED_GATE)?.unit==="EUR_MONTH")values[FIXED_GATE]=60000/12;
+    if(concepts.find(c=>c.id==="c_bonus_annual")?.unit==="EUR_MONTH")values.c_bonus_annual=2400/12;
+    next.push({...reference,id,title:"Product Owner actual · ejemplo",company:"Empresa ficticia · Actual",isCurrent:true,status:"current",values});
+  }
+  if(includeCandidate&&!next.some(o=>o.id===PREVIEW_CANDIDATE_ID))next.push(previewOpportunity(candidate));
+  return next;
 }

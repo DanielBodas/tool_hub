@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {createDecisionPreset,createDecisionDemoOffers} from "../src/modules/job-offer-evaluator/decisionPreset.ts";
 import {DEFAULT_FUEL_SETTINGS,evaluateJobOffers} from "../src/modules/job-offer-evaluator/initialData.ts";
-import {applicationFromDraft,opportunityDraft,validApplication,validSalaryRange,isClosedApplication,scoreBounds,salaryScenario,salaryImprovement,validSourceUrl,withScenarioSalary,activityDraft,saveActivityDraft,currentApplicationStatus,allApplicationEvents,previewOpportunity} from "../src/modules/job-offer-evaluator/opportunity.ts";
+import {applicationFromDraft,opportunityDraft,validApplication,validSalaryRange,isClosedApplication,scoreBounds,salaryScenario,salaryImprovement,validSourceUrl,withScenarioSalary,activityDraft,saveActivityDraft,currentApplicationStatus,allApplicationEvents,previewOpportunity,withPreviewExamples,PREVIEW_REFERENCE_ID,PREVIEW_CANDIDATE_ID} from "../src/modules/job-offer-evaluator/opportunity.ts";
 const model={...createDecisionPreset(),fuel:DEFAULT_FUEL_SETTINGS,mealSaving:3};
 const [current,demo]=createDecisionDemoOffers();
 const newOffer={...demo,id:"new",values:{},personalScores:{},annualBonusPercent:undefined,workModality:undefined,officeDaysPerWeek:undefined,commuteMinutesRoundTrip:undefined,commuteKmOneWay:undefined};
@@ -78,7 +78,8 @@ test("Improvement is strict, not an arbitrary minimum salary",()=>{
  assert.equal(estimate.currentDelta,0);
  assert.ok(estimate.bands[0].min>60000);
  assert.ok(estimate.bands[0].peakSalary>=estimate.bands[0].min);
- assert.ok(estimate.bands[0].peakDelta>0);
+ assert.ok(estimate.bands[0].minDelta>0);
+ assert.ok(estimate.bands[0].peakDelta>=estimate.bands[0].minDelta);
  assert.equal(estimate.coverage,100);
  assert.equal(salaryImprovement(newOffer,undefined,model),null);
 });
@@ -118,4 +119,40 @@ test("Scenario annualizes a monthly criterion and recomputes percent bonus",()=>
  const scenario=withScenarioSalary({...newOffer,annualBonusPercent:10},monthly,84000);
  assert.equal(scenario.values.c_salary_base,7000);
  assert.equal(scenario.annualBonusPercent,10);
+});
+
+
+test("Adding a preview candidate to an existing reference-less workspace also creates a unique current job",()=>{
+ const existing={...newOffer,title:"Existing offer",isCurrent:false};
+ const result=withPreviewExamples([existing],current,demo,model.concepts);
+ assert.equal(result.length,3);
+ assert.deepEqual(result[0],existing);
+ const reference=result.find(o=>o.isCurrent);
+ assert.equal(reference.id,PREVIEW_REFERENCE_ID);
+ assert.equal(reference.values.c_salary_base,60000);
+ const candidate=result.find(o=>o.id===PREVIEW_CANDIDATE_ID);
+ assert.equal(candidate.values.c_salary_base,undefined);
+ const salary=salaryImprovement(candidate,reference,model);
+ assert.ok(salary.bands.length>0&&salary.bands[0].minDelta>0);
+ assert.deepEqual(withPreviewExamples(result,current,demo,model.concepts),result);
+});
+test("Adding a current example preserves a previously saved candidate and never overrides a current job",()=>{
+ const existing=previewOpportunity(demo);
+ const result=withPreviewExamples([existing],current,demo,model.concepts,false);
+ assert.equal(result.length,2);
+ assert.deepEqual(result[0],existing);
+ const real={...current,id:"actual-real",title:"Real reference",values:{...current.values,c_salary_base:58000}};
+ const preserved=withPreviewExamples([real,existing],current,demo,model.concepts);
+ assert.deepEqual(preserved,[real,existing]);
+ const oldSample={...result[1],isCurrent:false,status:"saved"};
+ const newSample=withPreviewExamples([oldSample],current,demo,model.concepts,false);
+ assert.equal(newSample.filter(o=>o.isCurrent).length,1);
+ assert.notEqual(newSample[1].id,oldSample.id);
+ assert.equal(newSample[0].isCurrent,false);
+});
+test("Preview current salaries honor monthly fixed and bonus units",()=>{
+ const monthly=model.concepts.map(c=>["c_salary_base","c_bonus_annual"].includes(c.id)?{...c,unit:"EUR_MONTH"}:c);
+ const [reference]=withPreviewExamples([],current,demo,monthly,false);
+ assert.equal(reference.values.c_salary_base,5000);
+ assert.equal(reference.values.c_bonus_annual,200);
 });

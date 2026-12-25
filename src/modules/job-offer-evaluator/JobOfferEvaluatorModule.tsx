@@ -8,7 +8,7 @@ import {OfferFormGroup,OfferFormNavigation,OfferFormProgress,type OfferFormSecti
 import { OfferDetail } from "./OfferDetail";
 import { ActivityMarker, OpportunityFields } from "./OpportunityFields";
 import { OpportunityCardMeta, ProvisionalScore, SalaryRecommendation, StagePill } from "./OpportunitySummary";
-import { isClosedApplication, scoreBounds, opportunityDraft, applicationFromDraft, allApplicationEvents, applicationStageLabel, latestApplicationEvent, draftStatus, activityDraft, previewOpportunity } from "./opportunity";
+import { isClosedApplication, scoreBounds, opportunityDraft, applicationFromDraft, allApplicationEvents, applicationStageLabel, latestApplicationEvent, draftStatus, activityDraft, withPreviewExamples, PREVIEW_CANDIDATE_ID, PREVIEW_REFERENCE_ID } from "./opportunity";
 import {isWorkHoursPerDay,workCalendar} from "./workCalendar";
 import {ALIGNMENT_ID,TRAINING_ID,isTrainingAccess} from "./developmentRubric";
 import {TEAM_CLIMATE,climateAnchors,climateObservation} from "./teamClimate";
@@ -73,12 +73,17 @@ export function JobOfferEvaluatorModule({previewExample=false}:{previewExample?:
     setExample(stored??{...defaultTemplate,offers:createDecisionDemoOffers(),fuel:DEFAULT_FUEL_SETTINGS,mealSaving:DEFAULT_MEAL_SAVING,gates:{maxCommuteHoursPerWeek:4}});
     window.scrollTo({top:0,behavior:"instant"});
   };
+  const openFreshExample=()=>{
+    const [reference,demo]=createDecisionDemoOffers();
+    setExample({...defaultTemplate,offers:withPreviewExamples([],reference,demo,defaultTemplate.concepts),fuel:DEFAULT_FUEL_SETTINGS,mealSaving:DEFAULT_MEAL_SAVING,gates:{maxCommuteHoursPerWeek:4}});
+    window.scrollTo({top:0,behavior:"instant"});
+  };
   return <JobOffersWorkspace key={example?"example":"decision"} sandbox={example} previewExample={previewExample&&!example}
-    onExample={openExample} onExit={()=>{setExample(undefined);window.scrollTo({top:0,behavior:"instant"});}}/>;
+    onExample={openExample} onFreshExample={openFreshExample} onExit={()=>{setExample(undefined);window.scrollTo({top:0,behavior:"instant"});}}/>;
 }
 
-function JobOffersWorkspace({sandbox,onExample,onExit,previewExample}:{
-  sandbox?:DecisionWorkspace;onExample:()=>void;onExit:()=>void;previewExample:boolean;
+function JobOffersWorkspace({sandbox,onExample,onFreshExample,onExit,previewExample}:{
+  sandbox?:DecisionWorkspace;onExample:()=>void;onFreshExample:()=>void;onExit:()=>void;previewExample:boolean;
 }) {
   const { scopedFetch, storageKey, readOnly } = useWorkspace();
   const [groups, setGroups] = useState<ConceptGroup[]>(sandbox?.groups??defaultTemplate.groups);
@@ -92,9 +97,10 @@ function JobOffersWorkspace({sandbox,onExample,onExit,previewExample}:{
   const [showDecisionGates,setShowDecisionGates]=useState(false);
   const [localWarning,setLocalWarning]=useState(false);
 
-  const [offerDetailId,setOfferDetailId]=useState("");
+  const [offerDetailId,setOfferDetailId]=useState(()=>sandbox?.offers.some(o=>o.id===PREVIEW_CANDIDATE_ID)?PREVIEW_CANDIDATE_ID:"");
+  const sampleLinkHandled=useRef(false);
   const [offerFilter,setOfferFilter]=useState<"active"|"closed"|"all"|"activity">("active");
-  const [activeTab, setActiveTab] = useState<ActiveTab>(sandbox&&sandbox.offers.length>=2?"comparison":"offers_crud");
+  const [activeTab, setActiveTab] = useState<ActiveTab>(sandbox&&sandbox.offers.length>=2&&!sandbox.offers.some(o=>o.id===PREVIEW_CANDIDATE_ID)?"comparison":"offers_crud");
   const [isLoading, setIsLoading] = useState<boolean>(!sandbox);
   const [statusMessage, setStatusMessage] = useState<string>("");
 
@@ -288,6 +294,29 @@ function JobOffersWorkspace({sandbox,onExample,onExit,previewExample}:{
   }, [offers, concepts, groups,fuel,mealSaving]);
 
   const currentOffer=offers.find(o=>o.isCurrent);
+  const addExample=(includeCandidate:boolean,openCandidate=false)=>{
+    if(!previewExample||mutationsBlocked||canRetry||writing.current)return;
+    const [reference,demo]=createDecisionDemoOffers();
+    const next=withPreviewExamples(offers,reference,demo,concepts,includeCandidate);
+    if(next.length!==offers.length)void saveData(next,concepts,groups);
+    if(openCandidate){
+      setOfferFilter("all");setOfferDetailId(PREVIEW_CANDIDATE_ID);
+    }else if(includeCandidate)setOfferFilter("active");
+  };
+  // Only an explicit test-example link activates this one-shot action, and only
+  // in the isolated preview branch. Keep any existing real reference untouched.
+  useEffect(()=>{
+    if(!previewExample||sandbox||isLoading||mutationsBlocked||canRetry||sampleLinkHandled.current)return;
+    const url=new URL(window.location.href);
+    if(url.searchParams.get("ejemplo")!=="actual")return;
+    sampleLinkHandled.current=true;
+    url.searchParams.delete("ejemplo");
+    window.history.replaceState(window.history.state,"",url);
+    const alreadyExample=currentOffer?.id==="decision-demo-current"||currentOffer?.id===PREVIEW_REFERENCE_ID||currentOffer?.id.startsWith(PREVIEW_REFERENCE_ID+"-");
+    if(currentOffer&&!alreadyExample)onFreshExample();
+    else addExample(true,true);
+  },[previewExample,sandbox,isLoading,mutationsBlocked,canRetry,currentOffer,addExample,onFreshExample]);
+
   const closedCount=offers.filter(isClosedApplication).length;
   const activities=allApplicationEvents(offers);
   const visibleResults=evaluationResults.filter(result=>{
@@ -363,6 +392,13 @@ function JobOffersWorkspace({sandbox,onExample,onExit,previewExample}:{
       setOfferRouteMinutes("");
     }
     setShowOfferModal(true);
+  };
+
+  const registerReference=()=>{
+    if(mutationsBlocked)return;
+    setOfferDetailId("");
+    handleOpenOfferModal(currentOffer,currentOffer?"evaluation":"position");
+    if(!currentOffer)setOfferIsCurrent(true);
   };
 
   const handleModalityChange = (modality:WorkModality) => {
@@ -908,7 +944,17 @@ function JobOffersWorkspace({sandbox,onExample,onExit,previewExample}:{
           <p className="text-xs text-muted-foreground">Empieza por tu puesto actual o por una oferta nueva.</p>
           {!sandbox&&<button type="button" className={compactButton} disabled={isSaving||canRetry||conflict} onClick={onExample}>Ver ejemplo con dos puestos</button>}
         </div>}
-        {previewExample&&!offers.some(o=>o.id==="preview-job-opportunity-example")&&<button type="button" className={compactButton+" w-full"} disabled={mutationsBlocked} onClick={()=>{const [reference,demo]=createDecisionDemoOffers();const next=[...offers,...(!offers.length?[reference]:[]),previewOpportunity(demo)];void saveData(next,concepts,groups);setOfferFilter("active");}}>Añadir candidatura de ejemplo</button>}
+        {!currentOffer&&<section aria-label="Puesto de referencia pendiente" className="space-y-2 rounded-xl border border-primary/25 bg-primary/5 p-2.5">
+          <div><h3 className="text-sm font-bold">Falta tu puesto actual</h3><p className="text-xs text-muted-foreground">Es la referencia para calcular qué salario de cada oferta mejora tus puntos.</p></div>
+          <div className="flex flex-wrap gap-1.5">
+            <button type="button" className={primaryButton+" flex-1"} disabled={mutationsBlocked} onClick={registerReference}>Registrar puesto actual</button>
+            {previewExample&&<button type="button" className={compactButton+" flex-1"} disabled={mutationsBlocked||canRetry} onClick={()=>addExample(false)}>Añadir puesto actual de ejemplo</button>}
+          </div>
+        </section>}
+        {previewExample&&<div className="flex flex-wrap gap-1.5">
+          {!offers.some(o=>o.id===PREVIEW_CANDIDATE_ID)&&<button type="button" className={compactButton+" flex-1"} disabled={mutationsBlocked||canRetry} onClick={()=>addExample(true)}>Añadir candidatura de ejemplo</button>}
+          {currentOffer&&<button type="button" className={compactButton+" flex-1"} disabled={mutationsBlocked||canRetry} onClick={onFreshExample}>Ver ejemplo aislado</button>}
+        </div>}
         {offers.length>0&&<div className="grid grid-cols-4 gap-1 rounded-xl border border-border bg-muted/50 p-1" aria-label="Filtrar candidaturas">
           {([{id:"active",label:"Activas",count:offers.length-closedCount},{id:"closed",label:"Cerradas",count:closedCount},{id:"all",label:"Todas",count:offers.length},{id:"activity",label:"Actividad",count:activities.length}] as const).map(f=><button type="button" key={f.id} onClick={()=>setOfferFilter(f.id)} aria-pressed={offerFilter===f.id} className="min-h-10 rounded-lg px-0.5 text-[11px] sm:text-xs font-bold text-muted-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-2xs">{f.label} <span className="ml-0.5 tabular-nums">{f.count}</span></button>)}
         </div>}
@@ -965,7 +1011,8 @@ function JobOffersWorkspace({sandbox,onExample,onExit,previewExample}:{
         onClose={()=>setOfferDetailId("")} onCompare={()=>compareFrom(selectedDetail)}
         onEdit={section=>{setOfferDetailId("");handleOpenOfferModal(selectedDetail,section);}}
         onActivity={()=>{setOfferDetailId("");handleOpenOfferModal(selectedDetail,"application",true);}}
-        onDelete={()=>handleDeleteOffer(selectedDetail.id)}/>}
+        onDelete={()=>handleDeleteOffer(selectedDetail.id)} onReferenceNeeded={registerReference}
+        onExampleReference={previewExample&&!currentOffer&&!canRetry?()=>addExample(false):undefined}/>}
 
       {activeTab==="settings"&&<section aria-label="Configuración de la plantilla" className="space-y-3">
         <h2 className="px-1 pt-2 text-xl font-black tracking-tight">Configuración</h2>
