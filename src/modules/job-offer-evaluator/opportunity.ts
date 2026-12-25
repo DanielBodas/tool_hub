@@ -21,6 +21,8 @@ export const applicationStages: ReadonlyArray<{id:OfferStatus;label:string}> = [
   {id:"discarded",label:"Descartada"},
 ];
 const closed=new Set<OfferStatus>(["accepted","rejected","cancelled","withdrawn","discarded"]);
+export const isClosedStatus=(status:OfferStatus)=>closed.has(status);
+export const closureReasons=[{id:"withdrawn",label:"Me retiro yo"},{id:"rejected",label:"No me seleccionan"},{id:"cancelled",label:"Cancelan la vacante"}] as const;
 export function orderedApplicationEvents(history:ApplicationEvent[]|undefined) {
   return (history??[]).map((event,index)=>({event,index})).sort((a,b)=>b.event.date.localeCompare(a.event.date)||b.index-a.index);
 }
@@ -151,7 +153,7 @@ export function salaryImprovement(offer:JobOffer,reference:JobOffer|undefined,mo
   return {bands,coverage,currentSalary,currentDelta:deltaAt(currentSalary),fixedDelta:fixed===null?null:deltaAt(fixed),limit,insufficient:false,comparableCount:comparable.length};
 }
 
-export type ActivityDraft={index?:number;status:OfferStatus|"";date:string;note:string};
+export type ActivityDraft={index?:number;status:OfferStatus|"";date:string;note:string;closing?:boolean};
 export type OpportunityDraft={
   fallbackStatus:OfferStatus;history:ApplicationEvent[];entry?:ActivityDraft;
 };
@@ -163,11 +165,17 @@ export function opportunityDraft(offer?:JobOffer):OpportunityDraft{
 export function activityDraft(event?:ApplicationEvent,index?:number):ActivityDraft{
   return event?{index,status:event.status,date:event.date,note:event.note??""}:{status:"",date:localDate(),note:""};
 }
+export const closingActivityDraft=():ActivityDraft=>({...activityDraft(),closing:true});
 export function saveActivityDraft(draft:OpportunityDraft):{draft:OpportunityDraft;error?:never}|{error:string;draft?:never}{
   const entry=draft.entry;
   if(!entry)return {draft};
   if(!entry.status||entry.status==="current"||!validApplicationStatus(entry.status))return {error:"Selecciona el tipo de actividad o cancela la edición."};
   if(!validDate(entry.date))return {error:"Revisa la fecha de la actividad."};
+  if(entry.closing){
+    if(!closureReasons.some(reason=>reason.id===entry.status))return {error:"Selecciona el motivo del cierre."};
+    const latest=orderedApplicationEvents(draft.history)[0]?.event;
+    if(latest&&entry.date<latest.date)return {error:"La fecha de cierre no puede ser anterior a la última actividad."};
+  }
   const note=entry.note.trim();
   if(note.length>2000)return {error:"La nota no puede superar los 2.000 caracteres."};
   const event:ApplicationEvent={status:entry.status,date:entry.date,...(note?{note}:{})};

@@ -8,7 +8,7 @@ import {OfferFormGroup,OfferFormNavigation,OfferFormProgress,type OfferFormSecti
 import { OfferDetail } from "./OfferDetail";
 import { ActivityMarker, OpportunityFields } from "./OpportunityFields";
 import { ProvisionalScore, SalaryRecommendation, StagePill } from "./OpportunitySummary";
-import { isClosedApplication, scoreBounds, opportunityDraft, applicationFromDraft, allApplicationEvents, applicationStageLabel, latestApplicationEvent, draftStatus, activityDraft, withPreviewExamples, PREVIEW_CANDIDATE_ID, PREVIEW_REFERENCE_ID } from "./opportunity";
+import { isClosedApplication, scoreBounds, opportunityDraft, applicationFromDraft, allApplicationEvents, applicationStageLabel, latestApplicationEvent, draftStatus, activityDraft, withPreviewExamples, PREVIEW_CANDIDATE_ID, PREVIEW_REFERENCE_ID, type ActivityDraft } from "./opportunity";
 import {isWorkHoursPerDay,workCalendar} from "./workCalendar";
 import {ALIGNMENT_ID,TRAINING_ID,isTrainingAccess} from "./developmentRubric";
 import {TEAM_CLIMATE,climateAnchors,climateObservation} from "./teamClimate";
@@ -556,6 +556,17 @@ function JobOffersWorkspace({sandbox,onExample,onFreshExample,onExit,previewExam
     setShowOfferModal(false);
   };
 
+  const handleCloseProcess=(offer:JobOffer,entry:ActivityDraft):string|undefined=>{
+    if(mutationsBlocked||writing.current)return "No se puede guardar en este momento.";
+    if(offer.isCurrent||isClosedApplication(offer))return "Esta candidatura ya no está activa.";
+    const application=applicationFromDraft({...opportunityDraft(offer),entry:{...entry,closing:true}},offer);
+    if(application.error!==undefined)return application.error;
+    const updated:JobOffer={...offer,application:application.application,status:application.status,updatedAt:new Date().toISOString()};
+    void saveData(offers.map(item=>item.id===offer.id?updated:item),concepts,groups);
+    if(offerFilter==="active")setOfferFilter("closed");
+    setOfferDetailId("");
+  };
+
   const handleDeleteOffer = (id: string) => {
     if(mutationsBlocked||writing.current||!offers.some(o=>o.id===id&&!o.isCurrent))return;
     void saveData(offers.filter(o=>o.id!==id),concepts,groups);
@@ -1010,6 +1021,7 @@ function JobOffersWorkspace({sandbox,onExample,onFreshExample,onExit,previewExam
         onClose={()=>setOfferDetailId("")} onCompare={()=>compareFrom(selectedDetail)}
         onEdit={section=>{setOfferDetailId("");handleOpenOfferModal(selectedDetail,section);}}
         onActivity={()=>{setOfferDetailId("");handleOpenOfferModal(selectedDetail,"application",true);}}
+        onCloseProcess={entry=>handleCloseProcess(selectedDetail,entry)}
         onDelete={()=>handleDeleteOffer(selectedDetail.id)} onReferenceNeeded={registerReference}
         onExampleReference={previewExample&&!currentOffer&&!canRetry?()=>addExample(false):undefined}/>}
 
@@ -1121,8 +1133,8 @@ function JobOffersWorkspace({sandbox,onExample,onFreshExample,onExit,previewExam
                   onClick={()=>{setOfferSection("evaluation");setInvalidOfferField("");document.getElementById("offer-tab-evaluation")?.focus({preventScroll:true});}}>Ir a evaluación <ChevronRight size={16} aria-hidden="true"/></button>
             </div>
             <div id="offer-step-application" hidden={offerSection!=="application"} className="space-y-2">
-              {offerSection==="application"&&!offerIsCurrent&&<SalaryRecommendation offer={draftOffer} reference={currentOffer} model={draftModel} gates={gates}/>}
               <OpportunityFields draft={applicationDraft} onChange={patch=>{setApplicationDraft(d=>({...d,...patch}));setOfferError("");}} isCurrent={offerIsCurrent}/>
+              {offerSection==="application"&&!offerIsCurrent&&!applicationDraft.entry?.closing&&<SalaryRecommendation offer={draftOffer} reference={currentOffer} model={draftModel} gates={gates}/>}
               {offerSection==="application"&&!offerIsCurrent&&<div className="rounded-xl border border-border bg-card p-3 space-y-1">
                 <h3 className="text-sm font-bold">Estimación con los datos introducidos</h3>
                 <p className="text-xs font-semibold text-primary">{pointsText(draftBounds.low)}–{pointsText(draftBounds.high)} / {pointsText(draftBounds.total)} pt · {draftBounds.coverage}% evaluado</p>

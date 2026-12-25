@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {createDecisionPreset,createDecisionDemoOffers} from "../src/modules/job-offer-evaluator/decisionPreset.ts";
 import {DEFAULT_FUEL_SETTINGS,evaluateJobOffers} from "../src/modules/job-offer-evaluator/initialData.ts";
-import {applicationFromDraft,opportunityDraft,validApplication,validSalaryRange,isClosedApplication,scoreBounds,salaryScenario,salaryImprovement,validSourceUrl,withScenarioSalary,activityDraft,saveActivityDraft,currentApplicationStatus,allApplicationEvents,previewOpportunity,withPreviewExamples,PREVIEW_REFERENCE_ID,PREVIEW_CANDIDATE_ID} from "../src/modules/job-offer-evaluator/opportunity.ts";
+import {applicationFromDraft,opportunityDraft,validApplication,validSalaryRange,isClosedApplication,scoreBounds,salaryScenario,salaryImprovement,validSourceUrl,withScenarioSalary,activityDraft,closingActivityDraft,closureReasons,saveActivityDraft,currentApplicationStatus,allApplicationEvents,previewOpportunity,withPreviewExamples,PREVIEW_REFERENCE_ID,PREVIEW_CANDIDATE_ID} from "../src/modules/job-offer-evaluator/opportunity.ts";
 const model={...createDecisionPreset(),fuel:DEFAULT_FUEL_SETTINGS,mealSaving:3};
 const [current,demo]=createDecisionDemoOffers();
 const newOffer={...demo,id:"new",values:{},personalScores:{},annualBonusPercent:undefined,workModality:undefined,officeDaysPerWeek:undefined,commuteMinutesRoundTrip:undefined,commuteKmOneWay:undefined};
@@ -35,6 +35,23 @@ test("Activities can be entered in any order, repeated, changed, and sorted chro
  assert.equal(reopened.status,"contacted");
  assert.equal(isClosedApplication({...closed,...reopened}),false);
  assert.equal(isClosedApplication({...closed,isCurrent:true}),false);
+});
+test("Quick closure records every reason from any phase without mutating earlier activities",()=>{
+ const active=previewOpportunity(demo);
+ const draft=opportunityDraft(active);
+ const previous=structuredClone(draft.history);
+ for(const reason of closureReasons){
+   const closed=applicationFromDraft({...draft,entry:{...closingActivityDraft(),status:reason.id,date:"2026-12-12",note:"Fin de proceso"}},active);
+   assert.equal(closed.error,undefined);
+   assert.equal(closed.status,reason.id);
+   assert.equal(isClosedApplication({...active,...closed}),true);
+   assert.deepEqual(closed.application.history.slice(0,-1),previous);
+   assert.deepEqual(closed.application.history.at(-1),{status:reason.id,date:"2026-12-12",note:"Fin de proceso"});
+ }
+ assert.deepEqual(draft.history,previous);
+ assert.match(saveActivityDraft({...draft,entry:{...closingActivityDraft(),status:"rejected",date:"2026-12-01"}}).error,/anterior/);
+ assert.match(saveActivityDraft({...draft,entry:{...closingActivityDraft(),status:"hr_interview",date:"2026-12-25"}}).error,/motivo/);
+ assert.match(saveActivityDraft({...draft,entry:closingActivityDraft()}).error,/tipo/);
 });
 test("Editing preserves legacy salary ranges and never invents activities",()=>{
  const legacy={...newOffer,status:"received",application:{sourceUrl:"https://example.com/old",description:"Old description",advertisedSalary:{min:70000,max:80000},targetSalary:{min:85000,max:95000}}};
