@@ -5,14 +5,13 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { ToolOpening } from "@/components/ToolOpening";
 import { NumberStepper, SegmentStrip, YesNo, groupTone } from "./VisualControls";
 import {OfferFormGroup,OfferFormNavigation,OfferFormProgress,type OfferFormSection} from "./OfferFormSections";
-import { OfferDetailSummary } from "./OfferDetailSummary";
+import { OfferDetail } from "./OfferDetail";
 import { ActivityMarker, OpportunityFields } from "./OpportunityFields";
-import { OpportunityCardMeta, OpportunitySummary, ProvisionalScore, SalaryRecommendation, StagePill } from "./OpportunitySummary";
+import { OpportunityCardMeta, ProvisionalScore, SalaryRecommendation, StagePill } from "./OpportunitySummary";
 import { isClosedApplication, scoreBounds, opportunityDraft, applicationFromDraft, allApplicationEvents, applicationStageLabel, latestApplicationEvent, draftStatus, activityDraft, previewOpportunity } from "./opportunity";
 import {isWorkHoursPerDay,workCalendar} from "./workCalendar";
 import {ALIGNMENT_ID,TRAINING_ID,isTrainingAccess} from "./developmentRubric";
 import {TEAM_CLIMATE,climateAnchors,climateObservation} from "./teamClimate";
-import { OfferDecisionGates } from "./DecisionComparisonCards";
 import { OfferComparison } from "./OfferComparison";
 import { pendingScoreText } from "./PendingScore";
 import { DecisionExampleBanner, DecisionProfileControls } from "./DecisionPreviewControls";
@@ -36,7 +35,7 @@ import { BonusFields } from "./BonusFields";
 import { annualBonusAmount, annualizeGrossSalary, BONUS_ID, isMonetaryBonus } from "./bonusAmount";
 import { GroupWeightsMixer } from "./GroupWeightsMixer";
 import { Editor, Fold, compactButton, primaryButton } from "./OfferLayout";
-import { PointsBreakdown, ScoreLabel, TotalScoreBar, pointsText } from "./PointsBreakdown";
+import { ScoreLabel, TotalScoreBar, pointsText } from "./PointsBreakdown";
 import { ScoringFields, conceptUnitText, inputStyle, scoreModeNames } from "./ScoringFields";
 import { readAmount,savedRouteMinutes,routeDistance,routeMinutes,routeHoursPerWeek,confirmedOfficeDaysPerWeek } from "./decisionMetrics";
 import {
@@ -522,11 +521,9 @@ function JobOffersWorkspace({sandbox,onExample,onExit,previewExample}:{
   };
 
   const handleDeleteOffer = (id: string) => {
-    if (confirm("¿Eliminar esta oferta?")) {
-      const updated = offers.filter((o) => o.id !== id);
-      saveData(updated, concepts, groups);
-      setOfferDetailId("");
-    }
+    if(mutationsBlocked||writing.current||!offers.some(o=>o.id===id&&!o.isCurrent))return;
+    void saveData(offers.filter(o=>o.id!==id),concepts,groups);
+    setOfferDetailId("");
   };
 
   // Live estimated commute cost in modal
@@ -962,22 +959,13 @@ function JobOffersWorkspace({sandbox,onExample,onExit,previewExample}:{
         </div>}
       </section>}
 
-      {selectedDetail&&selectedResult&&detailGateResult&&<Editor title={selectedDetail.title} onClose={()=>setOfferDetailId("")}
-        footer={<button className={primaryButton+" w-full sm:w-auto"} type="button" onClick={()=>compareFrom(selectedDetail)}><ArrowLeftRight size={15} aria-hidden="true" className="mr-2"/> Comparar este puesto</button>}>
-        <OfferDetailSummary offer={selectedDetail} result={selectedResult} modality={formatModalityText(selectedDetail,true)} gates={detailGateResult}/>
-        {!selectedDetail.isCurrent&&<OpportunitySummary offer={selectedDetail} reference={currentOffer} result={selectedResult} concepts={concepts} groups={groups} fuel={fuel} mealSaving={mealSaving} gates={gates}
-          onEdit={mutationsBlocked?undefined:()=>{setOfferDetailId("");handleOpenOfferModal(selectedDetail,"application",true);}}/>}
-        <OfferDecisionGates result={detailGateResult}/>
-        <h3 className="font-bold">Puntos por grupo</h3>
-        <PointsBreakdown result={selectedResult} offer={selectedDetail} concepts={concepts} fuel={fuel} mealSaving={mealSaving} formatValue={formatValue} formatCurrency={formatCurrency}/>
-        <Fold quiet label="Más información">
-          <div className="space-y-2 text-xs">
-
-            {selectedDetail.notes&&<p className="break-words text-muted-foreground">{selectedDetail.notes}</p>}
-            {!selectedDetail.isCurrent&&<button type="button" className="min-h-11 font-bold text-rose-700 dark:text-rose-400" disabled={mutationsBlocked} onClick={()=>handleDeleteOffer(selectedDetail.id)}>Eliminar oferta</button>}
-          </div>
-        </Fold>
-      </Editor>}
+      {selectedDetail&&selectedResult&&detailGateResult&&<OfferDetail key={selectedDetail.id} offer={selectedDetail}
+        reference={currentOffer} result={selectedResult} modality={formatModalityText(selectedDetail,true)} gateResult={detailGateResult} gates={gates}
+        model={draftModel} formatValue={formatValue} formatCurrency={formatCurrency} blocked={mutationsBlocked}
+        onClose={()=>setOfferDetailId("")} onCompare={()=>compareFrom(selectedDetail)}
+        onEdit={section=>{setOfferDetailId("");handleOpenOfferModal(selectedDetail,section);}}
+        onActivity={()=>{setOfferDetailId("");handleOpenOfferModal(selectedDetail,"application",true);}}
+        onDelete={()=>handleDeleteOffer(selectedDetail.id)}/>}
 
       {activeTab==="settings"&&<section aria-label="Configuración de la plantilla" className="space-y-3">
         <h2 className="px-1 pt-2 text-xl font-black tracking-tight">Configuración</h2>

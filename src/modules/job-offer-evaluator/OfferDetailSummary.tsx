@@ -2,12 +2,16 @@
 import {Plus} from "lucide-react";
 import {GatePill} from "./DecisionComparisonCards";
 import {pointsText,scoreScale,TotalScoreBar} from "./PointsBreakdown";
+import {scoreBounds} from "./opportunity";
+import {StagePill} from "./OpportunitySummary";
 import type {DecisionGateResult} from "./decisionGates";
 import type {EvaluationResult,JobOffer} from "./types";
 
 export function OfferDetailSummary({offer,result,modality,gates}:{offer:JobOffer;result:EvaluationResult;modality:string;gates:DecisionGateResult}){
   const base=result.compositeScore;
-  const total=result.finalScore;
+  const bounds=scoreBounds(result);
+  const provisional=bounds.coverage<100;
+  const total=provisional?bounds.low:result.finalScore;
   const {baseMax,extraMax,totalMax}=scoreScale(result);
   return <section aria-label="Resumen de la oferta" className="space-y-1.5 rounded-xl border border-primary/15 bg-gradient-to-b from-primary/8 to-card px-2.5 py-2 text-center">
     <div>
@@ -31,9 +35,13 @@ export function OfferDetailSummary({offer,result,modality,gates}:{offer:JobOffer
         <p className="text-[10px] leading-tight text-muted-foreground">máx. +{pointsText(extraMax)} pt</p>
       </div>
     </dl>
-    <TotalScoreBar result={result} prominent/>
+    {provisional?<section aria-label="Estimación de puntos" className="space-y-1">
+      <div className="relative h-2 overflow-hidden rounded-full bg-muted-foreground/15" aria-hidden="true"><div className="absolute inset-y-0 left-0 bg-primary/25" style={{width:`${bounds.total?bounds.high/bounds.total*100:0}%`}}/><div className="absolute inset-y-0 left-0 bg-primary" style={{width:`${bounds.total?bounds.low/bounds.total*100:0}%`}}/></div>
+      <p className="text-[11px] leading-tight text-muted-foreground">{pointsText(bounds.low)}–{pointsText(bounds.high)} pt posibles · {bounds.coverage}% evaluado</p>
+    </section>:<TotalScoreBar result={result} prominent/>}
     <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] empty:hidden">
-      {gates.checks.length===0&&<GatePill state={gates.state} compact/>}
+      {!offer.isCurrent&&<StagePill offer={offer}/>}
+      <GatePill state={gates.state} compact/>
     </div>
   </section>;
 }

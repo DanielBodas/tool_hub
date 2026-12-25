@@ -2,6 +2,7 @@
 import {useState} from "react";
 import type {ApplicationEvent,JobOffer,OfferStatus} from "./types";
 import {activityDraft,applicationStages,applicationStageLabel,currentApplicationStatus,draftStatus,orderedApplicationEvents,saveActivityDraft,type OpportunityDraft} from "./opportunity";
+import {DetailPager} from "./DetailPager";
 import {inputStyle} from "./ScoringFields";
 import {CalendarDays,Check,Plus,Pencil,Trash2,X} from "lucide-react";
 
@@ -13,7 +14,7 @@ const activityTone=(status:OfferStatus)=>["cancelled","rejected","withdrawn","di
 export function ActivityMarker({status}:{status:OfferStatus}){
   return <span className={`mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full ${activityTone(status)}`}><CalendarDays size={13} aria-hidden="true"/></span>;
 }
-export function ActivityTimeline({history,onEdit,onDelete}:{history:ApplicationEvent[];onEdit?:(index:number)=>void;onDelete?:(index:number)=>void}){
+export function ActivityTimeline({history,onEdit,onDelete,compact=false}:{history:ApplicationEvent[];onEdit?:(index:number)=>void;onDelete?:(index:number)=>void;compact?:boolean}){
   if(!history.length)return <p className="rounded-lg bg-muted/40 p-3 text-xs text-muted-foreground">Aún no hay actividad registrada.</p>;
   return <ol className="relative space-y-0.5 before:absolute before:left-[13px] before:top-4 before:bottom-4 before:w-px before:bg-border">
     {orderedApplicationEvents(history).map(({event,index})=><li key={index} className="relative flex items-start gap-2 py-1.5">
@@ -29,7 +30,7 @@ export function ActivityTimeline({history,onEdit,onDelete}:{history:ApplicationE
             {onDelete&&<button type="button" className={iconButton} aria-label={`Eliminar actividad ${applicationStageLabel(event.status)} (${formatDate(event.date)})`} onClick={()=>onDelete(index)}><Trash2 size={14}/></button>}
           </div>}
         </div>
-        {event.note&&<p className="whitespace-pre-wrap break-words text-xs text-muted-foreground">{event.note}</p>}
+        {event.note&&(compact&&event.note.length>140?<details className="text-xs text-muted-foreground"><summary className="cursor-pointer break-words">{event.note.slice(0,120)}… <span className="font-bold text-primary">Ver comentario</span></summary><p className="mt-1 whitespace-pre-wrap break-words">{event.note}</p></details>:<p className="whitespace-pre-wrap break-words text-xs text-muted-foreground">{event.note}</p>)}
       </div>
     </li>)}
   </ol>;
@@ -72,9 +73,13 @@ export function OpportunityFields({draft,onChange,isCurrent}:{
 }
 export function ApplicationHistory({offer,onEdit}:{offer:JobOffer;onEdit?:()=>void}){
   const events=offer.application?.history??[];
+  const [page,setPage]=useState(0);
+  const size=3,shownPage=Math.min(page,Math.max(0,Math.ceil(events.length/size)-1));
+  const shown=orderedApplicationEvents(events).slice(shownPage*size,(shownPage+1)*size).reverse().map(({event})=>event);
   return <section aria-label="Historial de candidatura" className="space-y-2 rounded-xl border border-border bg-card p-3">
     <div className="flex flex-wrap items-center justify-between gap-2"><div><h3 className="text-sm font-black">Historial de candidatura</h3><p className="text-[11px] text-muted-foreground">{events.length} {events.length===1?"registro":"registros"} · {applicationStageLabel(currentApplicationStatus(offer))}</p></div>
       {onEdit&&<button type="button" className="flex min-h-10 items-center gap-1 rounded-lg bg-primary/10 px-2.5 text-xs font-bold text-primary" onClick={onEdit}><Plus size={15}/> Añadir actividad</button>}</div>
-    <ActivityTimeline history={events}/>
+    <ActivityTimeline history={shown} compact/>
+    <DetailPager page={shownPage} total={events.length} pageSize={size} onChange={setPage} label="Páginas del historial"/>
   </section>;
 }
