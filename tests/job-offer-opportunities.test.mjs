@@ -2,16 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {createDecisionPreset,createDecisionDemoOffers} from "../src/modules/job-offer-evaluator/decisionPreset.ts";
 import {DEFAULT_FUEL_SETTINGS,evaluateJobOffers} from "../src/modules/job-offer-evaluator/initialData.ts";
-import {applicationFromDraft,opportunityDraft,validApplication,validSalaryRange,isClosedApplication,scoreBounds,salaryScenario,salaryParity,validSourceUrl,withScenarioSalary,activityDraft,saveActivityDraft,currentApplicationStatus,allApplicationEvents,previewOpportunity} from "../src/modules/job-offer-evaluator/opportunity.ts";
+import {applicationFromDraft,opportunityDraft,validApplication,validSalaryRange,isClosedApplication,scoreBounds,salaryScenario,salaryImprovement,validSourceUrl,withScenarioSalary,activityDraft,saveActivityDraft,currentApplicationStatus,allApplicationEvents,previewOpportunity} from "../src/modules/job-offer-evaluator/opportunity.ts";
 const model={...createDecisionPreset(),fuel:DEFAULT_FUEL_SETTINGS,mealSaving:3};
 const [current,demo]=createDecisionDemoOffers();
 const newOffer={...demo,id:"new",values:{},personalScores:{},annualBonusPercent:undefined,workModality:undefined,officeDaysPerWeek:undefined,commuteMinutesRoundTrip:undefined,commuteKmOneWay:undefined};
-test("Registration keeps advertised and desired salaries separate, without confirming a salary",()=>{
- const draft={...opportunityDraft(),history:[{status:"applied",date:"2026-12-25"}],advertisedMin:"70000",advertisedMax:"80000",targetMin:"85000",targetMax:"95000"};
+test("Registration does not require or generate manual salary ranges",()=>{
+ const draft={...opportunityDraft(),history:[{status:"applied",date:"2026-12-25"}]};
  const {application,error}=applicationFromDraft(draft);
  assert.equal(error,undefined);
- assert.deepEqual(application.advertisedSalary,{min:70000,max:80000});
- assert.deepEqual(application.targetSalary,{min:85000,max:95000});
+ assert.equal(application.advertisedSalary,undefined);
+ assert.equal(application.targetSalary,undefined);
  assert.deepEqual(application.history,[{status:"applied",date:"2026-12-25"}]);
  assert.equal(validApplication(application),true);
  assert.equal(newOffer.values.c_salary_base,undefined);
@@ -36,13 +36,15 @@ test("Activities can be entered in any order, repeated, changed, and sorted chro
  assert.equal(isClosedApplication({...closed,...reopened}),false);
  assert.equal(isClosedApplication({...closed,isCurrent:true}),false);
 });
-test("Editing salary alone preserves old data and never invents activities",()=>{
- const legacy={...newOffer,status:"received",application:{sourceUrl:"https://example.com/old",description:"Old description"}};
- const changed=applicationFromDraft({...opportunityDraft(legacy),targetMin:"85000"},legacy);
+test("Editing preserves legacy salary ranges and never invents activities",()=>{
+ const legacy={...newOffer,status:"received",application:{sourceUrl:"https://example.com/old",description:"Old description",advertisedSalary:{min:70000,max:80000},targetSalary:{min:85000,max:95000}}};
+ const changed=applicationFromDraft(opportunityDraft(legacy),legacy);
  assert.equal(changed.status,"received");
  assert.equal(changed.application.history,undefined);
  assert.equal(changed.application.sourceUrl,legacy.application.sourceUrl);
  assert.equal(changed.application.description,legacy.application.description);
+ assert.deepEqual(changed.application.targetSalary,legacy.application.targetSalary);
+ assert.deepEqual(changed.application.advertisedSalary,legacy.application.advertisedSalary);
  const sample=previewOpportunity(demo);
  assert.equal(currentApplicationStatus(sample),"hr_interview");
  assert.equal(sample.values.c_salary_base,undefined);
@@ -57,8 +59,7 @@ test("Validation catches inverted ranges, nonfinite amounts, impossible dates an
  assert.equal(validSourceUrl("javascript:alert(1)"),false);
  assert.equal(validApplication({history:[{status:"cancelled",date:"2026-02-30"}]}),false);
  assert.equal(validApplication({history:[{status:"invented",date:"2026-12-01"}]}),false);
- const invalid=applicationFromDraft({...opportunityDraft(),targetMin:"95000",targetMax:"85000"});
- assert.ok(invalid.error);
+ assert.equal(validApplication({targetSalary:{min:95000,max:85000}}),false);
 });
 test("Unknown conditions produce score bounds, not guessed points; salary scenarios are nonmutating",()=>{
  const actual=evaluateJobOffers([newOffer],model.concepts,model.groups,model.fuel,model.mealSaving)[0];
@@ -71,13 +72,46 @@ test("Unknown conditions produce score bounds, not guessed points; salary scenar
  assert.equal(newOffer.values.c_salary_base,undefined);
  assert.ok(salaryScenario(newOffer,85000,model).low>=scenario.low);
 });
-test("Parity uses saved annual salary and configured minimum; insufficient data are not a recommendation",()=>{
+test("Improvement is strict, not an arbitrary minimum salary",()=>{
  const equivalent={...current,id:"candidate",isCurrent:false,status:"saved"};
- const parity=salaryParity(equivalent,current,model,{minFixedAnnual:65000});
- assert.equal(parity.salary,65000);
- assert.equal(parity.insufficient,false);
- assert.equal(salaryParity(newOffer,current,model,{}).insufficient,true);
- assert.equal(salaryParity(newOffer,undefined,model,{}),null);
+ const estimate=salaryImprovement(equivalent,current,model);
+ assert.equal(estimate.currentDelta,0);
+ assert.ok(estimate.bands[0].min>60000);
+ assert.ok(estimate.bands[0].peakSalary>=estimate.bands[0].min);
+ assert.ok(estimate.bands[0].peakDelta>0);
+ assert.equal(estimate.coverage,100);
+ assert.equal(salaryImprovement(newOffer,undefined,model),null);
+});
+test("More preferred telework permits a lower salary, even without advertised pay",()=>{
+ const reference={...current,officeDaysPerWeek:5,workModality:"presencial",values:{...current.values,c_telework:0}};
+ const improved={...current,id:"candidate",isCurrent:false,status:"saved",values:{...current.values},officeDaysPerWeek:2,workModality:"hibrido"};
+ delete improved.values.c_salary_base;
+ const result=salaryImprovement(improved,reference,model);
+ assert.ok(result.currentDelta>0);
+ assert.ok(result.bands[0].min<60000);
+ assert.equal(improved.values.c_salary_base,undefined);
+ assert.equal(result.coverage,100);
+});
+test("Missing data remain provisional, with only salary comparable if no conditions yet",()=>{
+ const result=salaryImprovement(newOffer,current,model);
+ assert.equal(result.comparableCount,1);
+ assert.ok(result.coverage>0&&result.coverage<100);
+ assert.equal(result.currentDelta,0);
+ assert.ok(result.bands[0].min>60000);
+});
+test("Custom non-monotone salary scales return separate improving bands",()=>{
+ const concepts=model.concepts.map(c=>c.id==="c_salary_base"?{...c,scoreFunction:"curve",scorePoints:[{value:0,score:0},{value:30000,score:10},{value:60000,score:0},{value:90000,score:10},{value:120000,score:0}]}:c);
+ const reference={...newOffer,id:"ref",isCurrent:true,values:{c_salary_base:15000}};
+ const result=salaryImprovement(newOffer,reference,{...model,concepts});
+ assert.equal(result.bands.length,2);
+ assert.ok(result.bands[0].max<result.bands[1].min);
+ assert.ok(result.bands[0].peakSalary<result.bands[1].peakSalary);
+});
+test("No improving salary when current salary score is already maximal and other conditions are equivalent",()=>{
+ const reference={...current,values:{...current.values,c_salary_base:200000}};
+ const result=salaryImprovement({...reference,id:"candidate",isCurrent:false},reference,model);
+ assert.deepEqual(result.bands,[]);
+ assert.equal(result.currentDelta,0);
 });
 test("Scenario annualizes a monthly criterion and recomputes percent bonus",()=>{
  const monthly=model.concepts.map(c=>c.id==="c_salary_base"?{...c,unit:"EUR_MONTH"}:c);

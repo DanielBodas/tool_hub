@@ -7,8 +7,8 @@ import { NumberStepper, SegmentStrip, YesNo, groupTone } from "./VisualControls"
 import {OfferFormGroup,OfferFormNavigation,OfferFormProgress,type OfferFormSection} from "./OfferFormSections";
 import { OfferDetailSummary } from "./OfferDetailSummary";
 import { ActivityMarker, OpportunityFields } from "./OpportunityFields";
-import { OpportunityCardMeta, OpportunitySummary, ProvisionalScore, StagePill } from "./OpportunitySummary";
-import { isClosedApplication, scoreBounds, salaryScenario, formatSalary, opportunityDraft, applicationFromDraft, allApplicationEvents, applicationStageLabel, latestApplicationEvent, draftStatus, activityDraft, previewOpportunity } from "./opportunity";
+import { OpportunityCardMeta, OpportunitySummary, ProvisionalScore, SalaryRecommendation, StagePill } from "./OpportunitySummary";
+import { isClosedApplication, scoreBounds, opportunityDraft, applicationFromDraft, allApplicationEvents, applicationStageLabel, latestApplicationEvent, draftStatus, activityDraft, previewOpportunity } from "./opportunity";
 import {isWorkHoursPerDay,workCalendar} from "./workCalendar";
 import {ALIGNMENT_ID,TRAINING_ID,isTrainingAccess} from "./developmentRubric";
 import {TEAM_CLIMATE,climateAnchors,climateObservation} from "./teamClimate";
@@ -847,7 +847,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit,previewExample}:{
   }):[];
   const evaluationTotals=offerEvaluationGroups.reduce((sum,g)=>({eligible:sum.eligible+g.eligible,ready:sum.ready+g.ready}),{eligible:0,ready:0});
 
-  const draftModel={concepts,groups,fuel,mealSaving};
+  const draftModel=useMemo(()=>({concepts,groups,fuel,mealSaving}),[concepts,groups,fuel,mealSaving]);
   const draftValues={...offerValues};
   if(draftRemote>=0)draftValues.c_telework=draftRemote;else delete draftValues.c_telework;
   delete draftValues.c_commute;
@@ -861,8 +861,6 @@ function JobOffersWorkspace({sandbox,onExample,onExit,previewExample}:{
     commuteMinutesRoundTrip:offerRouteMinutes===""?undefined:Number(offerRouteMinutes)*2,
     annualBonusPercent:offerBonusMode==="percent"?(offerBonusPercent===""?null:readAmount(Number(offerBonusPercent))):undefined};
   const draftBounds=showOfferModal&&offerSection==="application"?scoreBounds(evaluateJobOffers([draftOffer],concepts,groups,fuel,mealSaving)[0]):{low:0,high:0,total:0,coverage:0};
-  const draftScenarios=showOfferModal&&offerSection==="application"?[...new Set([applicationDraft.advertisedMin,applicationDraft.advertisedMax,applicationDraft.targetMin,applicationDraft.targetMax]
-    .filter(v=>v.trim()&&readAmount(Number(v),1e6)!==null).map(Number))].sort((a,b)=>a-b).map(salary=>({salary,bounds:salaryScenario(draftOffer,salary,draftModel)})):[];
   if(loadBlocked&&!isLoading)return <section className="mx-auto max-w-xl space-y-3 rounded-xl border border-border bg-card p-4">
     <h1 className="font-black">No se pudieron cargar tus ofertas</h1>
     <p className="text-sm text-muted-foreground">No se han modificado tus datos. Comprueba la conexión e inténtalo otra vez.</p>
@@ -947,7 +945,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit,previewExample}:{
                 </div>
               </div>
               <div className="px-3.5 pb-3"><TotalScoreBar result={result}/></div>
-              <OpportunityCardMeta offer={offer} concepts={concepts}/>
+              <OpportunityCardMeta offer={offer} reference={currentOffer} model={draftModel}/>
               <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-stretch border-t border-border/70">
                 <button type="button" aria-haspopup="dialog" onClick={()=>setOfferDetailId(offer.id)} className="flex min-h-11 items-center gap-2 px-3.5 text-left text-xs font-bold text-primary hover:bg-muted/50">
                   Ver detalle <ChevronRight size={14} aria-hidden="true"/>
@@ -1089,17 +1087,17 @@ function JobOffersWorkspace({sandbox,onExample,onExit,previewExample}:{
                   onClick={()=>{setOfferSection("evaluation");setInvalidOfferField("");document.getElementById("offer-tab-evaluation")?.focus({preventScroll:true});}}>Ir a evaluación <ChevronRight size={16} aria-hidden="true"/></button>
             </div>
             <div id="offer-step-application" hidden={offerSection!=="application"} className="space-y-2">
-              <OpportunityFields draft={applicationDraft} onChange={patch=>{setApplicationDraft(d=>({...d,...patch}));setOfferError("");}} isCurrent={offerIsCurrent}
-                referenceSalary={currentOffer?annualizeGrossSalary(currentOffer.values,concepts):null} onEvaluation={()=>setOfferSection("evaluation")}/>
+              {offerSection==="application"&&!offerIsCurrent&&<SalaryRecommendation offer={draftOffer} reference={currentOffer} model={draftModel} gates={gates}/>}
+              <OpportunityFields draft={applicationDraft} onChange={patch=>{setApplicationDraft(d=>({...d,...patch}));setOfferError("");}} isCurrent={offerIsCurrent}/>
               {offerSection==="application"&&!offerIsCurrent&&<div className="rounded-xl border border-border bg-card p-3 space-y-1">
                 <h3 className="text-sm font-bold">Estimación con los datos introducidos</h3>
                 <p className="text-xs font-semibold text-primary">{pointsText(draftBounds.low)}–{pointsText(draftBounds.high)} / {pointsText(draftBounds.total)} pt · {draftBounds.coverage}% evaluado</p>
-                {draftScenarios.map(({salary,bounds})=>bounds&&<p key={salary} className="flex items-center justify-between gap-2 text-xs"><span>Con {formatSalary(salary)}</span><strong>{pointsText(bounds.low)}–{pointsText(bounds.high)} pt</strong></p>)}
                 <p className="text-[11px] text-muted-foreground">Los datos desconocidos no se inventan; cada criterio pendiente puede sumar desde cero hasta su máximo.</p>
               </div>}
             </div>
             <div id="offer-step-evaluation" hidden={offerSection!=="evaluation"} className="space-y-2">
               <OfferFormProgress total={evaluationTotals.eligible} ready={evaluationTotals.ready}/>
+              {offerSection==="evaluation"&&!offerIsCurrent&&<SalaryRecommendation offer={draftOffer} reference={currentOffer} model={draftModel} gates={gates} compact/>}
               {offerEvaluationGroups.length>0&&<div role="group" aria-label="Grupos de evaluación" className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border bg-card">
               {offerEvaluationGroups.map(({group,criteria,eligible,ready})=><OfferFormGroup key={group.id} id={group.id} label={group.name} total={eligible} ready={ready}>
                   <div className="space-y-2">{criteria.map(c=>{

@@ -1,9 +1,9 @@
 "use client";
 import {useState} from "react";
 import type {ApplicationEvent,JobOffer,OfferStatus} from "./types";
-import {activityDraft,applicationStages,applicationStageLabel,currentApplicationStatus,draftStatus,formatSalaryRange,MAX_SALARY,orderedApplicationEvents,saveActivityDraft,type OpportunityDraft} from "./opportunity";
+import {activityDraft,applicationStages,applicationStageLabel,currentApplicationStatus,draftStatus,orderedApplicationEvents,saveActivityDraft,type OpportunityDraft} from "./opportunity";
 import {inputStyle} from "./ScoringFields";
-import {CalendarDays,Check,Plus,Pencil,Trash2,Wallet,X} from "lucide-react";
+import {CalendarDays,Check,Plus,Pencil,Trash2,X} from "lucide-react";
 
 const formatDate=(date:string)=>date.split("-").reverse().join("/");
 const iconButton="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border text-muted-foreground hover:bg-muted";
@@ -35,16 +35,11 @@ export function ActivityTimeline({history,onEdit,onDelete}:{history:ApplicationE
   </ol>;
 }
 
-export function OpportunityFields({draft,onChange,isCurrent,referenceSalary,onEvaluation}:{
-  draft:OpportunityDraft;onChange:(patch:Partial<OpportunityDraft>)=>void;isCurrent:boolean;referenceSalary:number|null;onEvaluation:()=>void;
+export function OpportunityFields({draft,onChange,isCurrent}:{
+  draft:OpportunityDraft;onChange:(patch:Partial<OpportunityDraft>)=>void;isCurrent:boolean;
 }){
   const [activityError,setActivityError]=useState("");
-  if(isCurrent)return <div className="rounded-xl border border-border bg-muted/40 p-3 text-sm text-muted-foreground">Este es tu puesto actual. Las candidaturas y sus rangos de negociación se registran en las demás ofertas.</div>;
-  const salaryFields=(min:"advertisedMin"|"targetMin",max:"advertisedMax"|"targetMax",label:string)=><div className="grid grid-cols-2 gap-2">
-    {([{key:min,name:"Mínimo"},{key:max,name:"Máximo"}] as const).map(({key,name})=><label key={key} className="min-w-0 space-y-1 text-xs font-semibold">{name}
-      <input aria-label={`${label}: ${name.toLowerCase()}`} type="number" inputMode="decimal" min={0} max={MAX_SALARY} step="any" placeholder="€ / año" value={draft[key]} onChange={e=>onChange({[key]:e.target.value})} className={inputStyle}/>
-    </label>)}
-  </div>;
+  if(isCurrent)return <div className="rounded-xl border border-border bg-muted/40 p-3 text-sm text-muted-foreground">Este es tu puesto actual. El historial de selección se registra en las demás ofertas.</div>;
   const changeEntry=(patch:Partial<NonNullable<OpportunityDraft["entry"]>>)=>{if(draft.entry){setActivityError("");onChange({entry:{...draft.entry,...patch}});}};
   const saveEntry=()=>{const saved=saveActivityDraft(draft);if(saved.error!==undefined){setActivityError(saved.error);return;}setActivityError("");onChange(saved.draft);};
   return <div className="space-y-2.5">
@@ -72,13 +67,6 @@ export function OpportunityFields({draft,onChange,isCurrent,referenceSalary,onEv
         <button type="button" onClick={saveEntry} className="flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-primary text-xs font-bold text-primary-foreground"><Check size={15}/> {draft.entry.index===undefined?"Añadir al historial":"Actualizar actividad"}</button>
       </div>}
       <ActivityTimeline history={draft.history} onEdit={draft.entry?undefined:index=>{setActivityError("");onChange({entry:activityDraft(draft.history[index],index)});}} onDelete={draft.entry?undefined:index=>{onChange({history:draft.history.filter((_,i)=>i!==index)});}}/>
-    </section>
-    <section aria-label="Rangos salariales" className="space-y-3 rounded-xl border border-border bg-card p-3">
-      <div className="flex items-center justify-between gap-2"><h3 className="flex items-center gap-2 font-black"><Wallet size={16} className="text-primary" aria-hidden="true"/> Salario fijo</h3><span className="text-[11px] text-muted-foreground">Bruto anual</span></div>
-      {referenceSalary!==null&&<div className="rounded-md bg-primary/8 px-2 py-1.5 text-xs font-semibold text-primary">Puesto actual: {formatSalaryRange({min:referenceSalary,max:referenceSalary})}</div>}
-      <div className="space-y-1.5"><p className="text-xs font-bold">Rango anunciado por la empresa</p>{salaryFields("advertisedMin","advertisedMax","Rango anunciado")}</div>
-      <div className="space-y-1.5 border-t border-border pt-2"><p className="text-xs font-bold">Mi rango para plantearme cambiar</p>{salaryFields("targetMin","targetMax","Mi rango objetivo")}</div>
-      <button type="button" onClick={onEvaluation} className="min-h-9 text-left text-xs font-bold text-primary">¿Tienes un fijo confirmado? Regístralo en Evaluación.</button>
     </section>
   </div>;
 }

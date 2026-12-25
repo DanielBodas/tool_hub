@@ -24,7 +24,7 @@ const server=createServer((req,res)=>{
 });
 await new Promise(r=>server.listen(0,"127.0.0.1",r));
 const browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH||undefined});
-let state={...createDecisionPreset(),offers:[createDecisionDemoOffers()[0]],fuel:DEFAULT_FUEL_SETTINGS,mealSaving:3,gates:{minFixedAnnual:65000},revision:"1"};
+let state={...createDecisionPreset(),offers:[{...createDecisionDemoOffers()[0],workModality:"presencial",officeDaysPerWeek:5,values:{...createDecisionDemoOffers()[0].values,c_telework:0}}],fuel:DEFAULT_FUEL_SETTINGS,mealSaving:3,gates:{minFixedAnnual:65000},revision:"1"};
 try{
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1});
  const errors=[];page.on("pageerror",error=>errors.push(error.message));
@@ -50,14 +50,21 @@ try{
  assert.ok(await page.getByLabel("Fecha de actividad").inputValue());
  await page.getByLabel("Fecha de actividad").fill("2026-12-01");
  await page.getByRole("button",{name:"Añadir al historial"}).click();
- await page.getByLabel("Rango anunciado: mínimo").fill("70000");
- await page.getByLabel("Rango anunciado: máximo").fill("80000");
- await page.getByLabel("Mi rango objetivo: mínimo").fill("95000");
- await page.getByLabel("Mi rango objetivo: máximo").fill("85000");
- await page.getByRole("button",{name:"Guardar oferta"}).click();
- await page.getByRole("alert").filter({hasText:/Revisa tu rango objetivo/}).waitFor();
- await page.getByLabel("Mi rango objetivo: mínimo").fill("85000");
- await page.getByLabel("Mi rango objetivo: máximo").fill("95000");
+ const estimate=page.getByRole("region",{name:"Salario para mejorar mi puesto"});
+ await estimate.getByText("Solo salario comparable.",{exact:false}).waitFor();
+ await estimate.getByText("Con tu sueldo actual",{exact:false}).waitFor();
+ assert.equal(await page.getByLabel("Rango anunciado: mínimo").count(),0);
+ assert.equal(await page.getByLabel("Mi rango objetivo: mínimo").count(),0);
+ await page.getByRole("button",{name:"Evaluación",exact:true}).click();
+ await page.locator("summary").filter({hasText:"Tiempo y conciliación"}).click();
+ await page.getByText("Híbrido",{exact:true}).click();
+ await page.getByLabel("3 días de teletrabajo").locator("..").click();
+ const liveEstimate=page.getByRole("region",{name:"Salario para mejorar mi puesto"});
+ await liveEstimate.getByText("Con tu sueldo actual",{exact:false}).waitFor();
+ const delta=await liveEstimate.getByText("Con tu sueldo actual",{exact:false}).locator("..").innerText();
+ assert.match(delta,/\+\d/);
+ await page.getByRole("button",{name:"Candidatura",exact:true}).click();
+ await estimate.getByText("Con tu sueldo actual",{exact:false}).waitFor();
  assert.equal(await page.getByLabel("Enlace al anuncio").count(),0);
  assert.equal(await page.getByLabel("Descripción y condiciones de la oferta").count(),0);
  await overflow();
@@ -67,7 +74,8 @@ try{
  await page.getByRole("button",{name:"Guardar oferta"}).click();
  let card=page.locator("article").filter({hasText:"Empresa ficticia"});
  await card.getByRole("button",{name:"Actividad: Aplicado · esperando"}).waitFor();
- assert.equal(state.offers[1].application.targetSalary.min,85000);
+ assert.equal(state.offers[1].application.targetSalary,undefined);
+ assert.equal(state.offers[1].application.advertisedSalary,undefined);
  assert.equal(state.offers[1].values.c_salary_base,undefined);
  await card.getByRole("button",{name:"Ver detalle"}).click();
  await page.getByRole("region",{name:"Estimación de puntos"}).waitFor();
@@ -108,10 +116,16 @@ try{
  await overflow();
  await page.getByRole("button",{name:"Añadir candidatura de ejemplo"}).click();
  await page.getByText("Empresa ficticia · Digital",{exact:true}).waitFor();
+ const demoCard=page.locator("article").filter({hasText:"Empresa ficticia · Digital"});
+ await demoCard.getByText("Fijo para mejorar · estimado").waitFor();
+ await demoCard.getByRole("button",{name:"Ver detalle"}).click();
+ await page.getByRole("region",{name:"Salario para mejorar mi puesto"}).getByText("Máxima mejora con",{exact:false}).waitFor();
+ await overflow();
+ await page.getByRole("button",{name:"Cerrar editor"}).click();
  assert.equal(state.offers.filter(o=>o.id==="preview-job-opportunity-example").length,1);
  await page.reload();
  await page.getByText("Empresa ficticia · Digital",{exact:true}).waitFor();
  assert.equal(await page.getByRole("button",{name:"Añadir candidatura de ejemplo"}).count(),0);
  assert.deepEqual(errors,[]);
- console.log("Opportunity UI: ranges, validation, points, unordered activities, cancellation, global history, example, reload and mobile widths passed.");
+ console.log("Opportunity UI: automatic salary range, points, unordered activities, cancellation, global history, example, reload and mobile widths passed.");
 } finally {await browser.close();await new Promise(r=>server.close(r))}

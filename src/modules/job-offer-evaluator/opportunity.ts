@@ -1,6 +1,6 @@
-import {annualizeGrossSalary} from "./bonusAmount.ts";
-import {evaluateJobOffers, type FuelSettings} from "./initialData.ts";
-import {markedGateIds, FIXED_GATE, type DecisionGates} from "./decisionGates.ts";
+import {annualizeGrossSalary,isMonetaryBonus} from "./bonusAmount.ts";
+import {conceptScore,evaluateJobOffers, type FuelSettings} from "./initialData.ts";
+import {FIXED_GATE} from "./decisionGates.ts";
 import type {ApplicationEvent, Concept, ConceptGroup, EvaluationResult, JobApplication, JobOffer, OfferStatus, SalaryRange} from "./types";
 
 export const applicationStages: ReadonlyArray<{id:OfferStatus;label:string}> = [
@@ -91,56 +91,74 @@ export function withScenarioSalary(offer:JobOffer,concepts:Concept[],annual:numb
   const c=salaryConcept(concepts);
   return c?{...offer,values:{...offer.values,[c.id]:c.unit==="EUR_MONTH"?annual/12:annual}}:null;
 }
-type Model={concepts:Concept[];groups:ConceptGroup[];fuel:FuelSettings;mealSaving:number};
-export function salaryScenario(offer:JobOffer,annual:number,model:Model){
+export type SalaryModel={concepts:Concept[];groups:ConceptGroup[];fuel:FuelSettings;mealSaving:number};
+export function salaryScenario(offer:JobOffer,annual:number,model:SalaryModel){
   const scenario=withScenarioSalary(offer,model.concepts,annual);
   return scenario?scoreBounds(evaluateJobOffers([scenario],model.concepts,model.groups,model.fuel,model.mealSaving)[0]):null;
 }
-/** Compare only criteria scored on both sides; no mean imputation or hidden assumptions.
- * Search a 1k gross/year grid above the reference and the active salary gate.
- * Custom, non-monotonic salary curves are allowed; never extrapolate from slope.
+export const SALARY_STEP=1000;
+export type SalaryBand={min:number;max:number;peakSalary:number;peakDelta:number};
+/** Compare the same weighted criteria in both jobs, without imputing unknowns.
+ * A salary simulation changes only fixed pay and dependent percentage bonus.
+ * Search the entire positive salary grid, independently of hard decision gates.
+ * No monotonicity assumption: custom curves may produce several separate bands.
  */
-export function salaryParity(offer:JobOffer,reference:JobOffer|undefined,model:Model,gates:DecisionGates){
-  if(!reference||reference.id===offer.id)return null;
+export function salaryImprovement(offer:JobOffer,reference:JobOffer|undefined,model:SalaryModel){
+  if(!reference||reference.id===offer.id||offer.isCurrent)return null;
   const {concepts,groups,fuel,mealSaving}=model;
   const currentSalary=annualizeGrossSalary(reference.values,concepts);
   if(currentSalary===null||!salaryConcept(concepts))return null;
-  const gate=markedGateIds(gates).includes(FIXED_GATE)?gates.minFixedAnnual??0:0;
-  const floor=Math.ceil(Math.max(currentSalary,gate)/1000)*1000;
-  if(floor>MAX_SALARY)return null;
   const ref=evaluateJobOffers([reference],concepts,groups,fuel,mealSaving)[0];
-  const base=withScenarioSalary(offer,concepts,floor)!;
+  const base=withScenarioSalary(offer,concepts,currentSalary)!;
   const first=evaluateJobOffers([base],concepts,groups,fuel,mealSaving)[0];
   const referenceKnown=new Map(criteria(ref).filter(c=>c.score10!==null).map(c=>[c.conceptId,c]));
   const comparable=criteria(first).filter(c=>c.score10!==null&&referenceKnown.has(c.conceptId));
-  const ids=new Set(comparable.map(c=>c.conceptId));
-  const coverage=scoreBounds(first).total?Math.round(comparable.reduce((n,c)=>n+c.maxPoints,0)/criteria(first).reduce((n,c)=>n+c.maxPoints,0)*100):0;
-  const limit=Math.min(MAX_SALARY,Math.max(300000,floor+200000));
+  const weight=criteria(first).reduce((n,c)=>n+c.maxPoints,0);
+  const coverage=weight?Math.round(comparable.reduce((n,c)=>n+c.maxPoints,0)/weight*100):0;
   const refPoints=comparable.reduce((n,c)=>n+(referenceKnown.get(c.conceptId)?.points??0),0);
-  // One comparable criterion is merely a salary floor, not a job comparison.
-  if(!ids.has(FIXED_GATE)||comparable.length<2)return {salary:null,coverage,limit,floor,insufficient:true};
-  for(let salary=floor;salary<=limit;salary+=1000){
-    const candidate=withScenarioSalary(offer,concepts,salary)!;
-    const result=evaluateJobOffers([candidate],concepts,groups,fuel,mealSaving)[0];
-    const matched=criteria(result).filter(c=>ids.has(c.conceptId));
-    if(matched.every(c=>c.score10!==null)&&matched.reduce((n,c)=>n+(c.points??0),0)>=refPoints-1e-8){
-      return {salary,coverage,limit,floor,insufficient:false};
+  const limit=MAX_SALARY;
+  const bands:SalaryBand[]=[];
+  const insufficient=!comparable.some(c=>c.conceptId===FIXED_GATE);
+  if(insufficient)return {bands,coverage,currentSalary,currentDelta:null,fixedDelta:null,limit,insufficient,comparableCount:comparable.length};
+  // Only these criteria depend on the hypothetical salary. Reuse other contributions.
+  const dependent=comparable.flatMap(c=>{
+    const concept=concepts.find(x=>x.id===c.conceptId);
+    return concept&&(c.conceptId===FIXED_GATE||offer.annualBonusPercent!=null&&isMonetaryBonus(concept))?[{concept,maxPoints:c.maxPoints}]:[];
+  });
+  const dependentIds=new Set(dependent.map(c=>c.concept.id));
+  const constant=comparable.filter(c=>!dependentIds.has(c.conceptId)).reduce((n,c)=>n+(c.points??0),0);
+  const deltaAt=(salary:number)=>{
+    const scenario=withScenarioSalary(offer,concepts,salary)!;
+    let points=constant;
+    for(const {concept,maxPoints} of dependent){
+      const score=conceptScore(concept,scenario,fuel,concepts,mealSaving);
+      if(score===null)return null;
+      points+=score/10*maxPoints;
     }
+    // A genuinely visible improvement, at the same precision as the score UI.
+    return Math.round((points-refPoints)*10+1e-8)/10;
+  };
+  let active:SalaryBand|undefined;
+  for(let salary=SALARY_STEP;salary<=limit;salary+=SALARY_STEP){
+    const delta=deltaAt(salary);
+    if(delta!==null&&delta>0){
+      if(!active){active={min:salary,max:salary,peakSalary:salary,peakDelta:delta};bands.push(active);}
+      active.max=salary;
+      if(delta>active.peakDelta){active.peakSalary=salary;active.peakDelta=delta;}
+    }else active=undefined;
   }
-  return {salary:null,coverage,limit,floor,insufficient:false};
+  const fixed=annualizeGrossSalary(offer.values,concepts);
+  return {bands,coverage,currentSalary,currentDelta:deltaAt(currentSalary),fixedDelta:fixed===null?null:deltaAt(fixed),limit,insufficient:false,comparableCount:comparable.length};
 }
 
 export type ActivityDraft={index?:number;status:OfferStatus|"";date:string;note:string};
 export type OpportunityDraft={
   fallbackStatus:OfferStatus;history:ApplicationEvent[];entry?:ActivityDraft;
-  advertisedMin:string; advertisedMax:string; targetMin:string; targetMax:string;
 };
 export function opportunityDraft(offer?:JobOffer):OpportunityDraft{
   const a=offer?.application;
   return {fallbackStatus:a?.history?.length?"saved":offer?currentApplicationStatus(offer)==="current"?"saved":currentApplicationStatus(offer):"saved",
-    history:[...(a?.history??[])],
-    advertisedMin:a?.advertisedSalary?.min?.toString()??"",advertisedMax:a?.advertisedSalary?.max?.toString()??"",
-    targetMin:a?.targetSalary?.min?.toString()??"",targetMax:a?.targetSalary?.max?.toString()??""};
+    history:[...(a?.history??[])]};
 }
 export function activityDraft(event?:ApplicationEvent,index?:number):ActivityDraft{
   return event?{index,status:event.status,date:event.date,note:event.note??""}:{status:"",date:localDate(),note:""};
@@ -164,28 +182,21 @@ export function saveActivityDraft(draft:OpportunityDraft):{draft:OpportunityDraf
   return {draft:{...draft,history,entry:undefined}};
 }
 export const draftStatus=(draft:OpportunityDraft):OfferStatus=>orderedApplicationEvents(draft.history)[0]?.event.status??draft.fallbackStatus;
-function parseRange(min:string,max:string):SalaryRange|undefined{
-  return min.trim()||max.trim()?{...(min.trim()?{min:Number(min)}:{}),...(max.trim()?{max:Number(max)}:{})}:undefined;
-}
 export function applicationFromDraft(draft:OpportunityDraft,existing?:JobOffer):
   {application:JobApplication;status:OfferStatus;error?:never}|{error:string;application?:never;status?:never}{
-  const advertisedSalary=parseRange(draft.advertisedMin,draft.advertisedMax);
-  const targetSalary=parseRange(draft.targetMin,draft.targetMax);
-  if(advertisedSalary&&!validSalaryRange(advertisedSalary))return {error:"Revisa el rango anunciado: mínimo ≤ máximo, de 0 a 1.000.000 €."};
-  if(targetSalary&&!validSalaryRange(targetSalary))return {error:"Revisa tu rango objetivo: mínimo ≤ máximo, de 0 a 1.000.000 €."};
   const saved=saveActivityDraft(draft);
   if(saved.error!==undefined)return {error:saved.error};
   const history=saved.draft.history;
   const previous=existing?.application;
   // Existing hidden text is preserved, rather than silently deleting previously saved data.
   const application:JobApplication={...(previous?.sourceUrl?{sourceUrl:previous.sourceUrl}:{}),...(previous?.description?{description:previous.description}:{}),
-    ...(advertisedSalary?{advertisedSalary}:{}),...(targetSalary?{targetSalary}:{}),...(history.length?{history}:{})};
+    ...(previous?.advertisedSalary?{advertisedSalary:previous.advertisedSalary}:{}),...(previous?.targetSalary?{targetSalary:previous.targetSalary}:{}),...(history.length?{history}:{})};
   return validApplication(application)?{application,status:draftStatus(saved.draft)}:{error:"Revisa los datos de candidatura (máximo 250 actividades y 2.000 caracteres por actividad)."};
 }
 
 export function previewOpportunity(offer:JobOffer):JobOffer{
   return {...offer,id:"preview-job-opportunity-example",title:"Senior Product Owner · ejemplo",company:"Empresa ficticia · Digital",status:"hr_interview",
-    application:{advertisedSalary:{min:75000,max:85000},targetSalary:{min:85000,max:95000},history:[
+    application:{history:[
       {status:"applied",date:"2026-12-02",note:"Candidatura enviada."},
       {status:"technical_interview",date:"2026-12-09",note:"Entrevista con el responsable del producto."},
       {status:"hr_interview",date:"2026-12-12",note:"Contacto RRHH: pendiente de confirmar condiciones y siguiente reunión."}
