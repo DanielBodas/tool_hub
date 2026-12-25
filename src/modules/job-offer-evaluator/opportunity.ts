@@ -1,6 +1,6 @@
 import {annualizeGrossSalary,isMonetaryBonus} from "./bonusAmount.ts";
 import {conceptScore,evaluateJobOffers, type FuelSettings} from "./initialData.ts";
-import {FIXED_GATE} from "./decisionGates.ts";
+import {FIXED_GATE,evaluateDecisionGates,markedGateIds,type DecisionGates,type DecisionGateCheck} from "./decisionGates.ts";
 import type {ApplicationEvent, Concept, ConceptGroup, EvaluationResult, JobApplication, JobOffer, OfferStatus, SalaryRange} from "./types";
 
 export const applicationStages: ReadonlyArray<{id:OfferStatus;label:string}> = [
@@ -82,7 +82,7 @@ export function scoreBounds(result:EvaluationResult){
     else low+=item.points??0;
   }
   return {low:round(low),high:round(low+pendingWeight),total:round(total),
-    coverage:total?Math.round((total-pendingWeight)/total*100):0};
+    coverage:total?Math.min(pendingWeight>1e-9?99:100,Math.round((total-pendingWeight)/total*100)):0};
 }
 function salaryConcept(concepts:Concept[]){
   const c=concepts.find(c=>c.id===FIXED_GATE);
@@ -99,17 +99,29 @@ export function salaryScenario(offer:JobOffer,annual:number,model:SalaryModel){
   return scenario?scoreBounds(evaluateJobOffers([scenario],model.concepts,model.groups,model.fuel,model.mealSaving)[0]):null;
 }
 export const SALARY_STEP=1000;
+export const SALARY_TARGET_GAIN=5;
 export type SalaryBand={min:number;max:number;minDelta:number;peakSalary:number;peakDelta:number};
+export type SalaryDecisionBand=SalaryBand&{targetSalary:number;targetDelta:number;pendingGates:DecisionGateCheck[]};
+export type SalaryDecision={
+  kind:"missing"|"target"|"not_worth"|"uncertain"|"blocked";
+  bands:SalaryDecisionBand[];
+  bestSalary:number|null;bestDelta:number|null;bestPossibleDelta:number|null;
+  conditionCount:number;
+  blockers:DecisionGateCheck[];
+};
 export type SalaryCriterionComparison={conceptId:string;maxPoints:number;currentPoints:number;offerPoints:number};
 export type SalaryPointComparison={
   salary:number;currentPoints:number;offerPoints:number;delta:number;maxPoints:number;criteria:SalaryCriterionComparison[];
+  currentTotal:ReturnType<typeof scoreBounds>;offerTotal:ReturnType<typeof scoreBounds>;
+  deltaMin:number;deltaMax:number;salaryDelta:number;otherDelta:number;currentGlobal:number|null;offerGlobal:number|null;
 };
 /** Compare the same weighted criteria in both jobs, without imputing unknowns.
  * A salary simulation changes only fixed pay and dependent percentage bonus.
- * Search the entire positive salary grid, independently of hard decision gates.
+ * Search the entire positive salary grid; retain the theoretical bands and separately
+ * derive decision bands subject to the explicitly configured hard requirements.
  * No monotonicity assumption: custom curves may produce several separate bands.
  */
-export function salaryImprovement(offer:JobOffer,reference:JobOffer|undefined,model:SalaryModel){
+export function salaryImprovement(offer:JobOffer,reference:JobOffer|undefined,model:SalaryModel,gates:DecisionGates={}){
   if(!reference||reference.id===offer.id||offer.isCurrent)return null;
   const {concepts,groups,fuel,mealSaving}=model;
   const currentSalary=annualizeGrossSalary(reference.values,concepts);
@@ -121,30 +133,55 @@ export function salaryImprovement(offer:JobOffer,reference:JobOffer|undefined,mo
   const comparable=criteria(first).filter(c=>c.score10!==null&&referenceKnown.has(c.conceptId));
   const weight=criteria(first).reduce((n,c)=>n+c.maxPoints,0);
   const comparableMax=comparable.reduce((n,c)=>n+c.maxPoints,0);
-  const coverage=weight?Math.round(comparableMax/weight*100):0;
+  const complete=comparable.length===criteria(first).length;
+  const coverage=weight?Math.min(complete?100:99,Math.round(comparableMax/weight*100)):0;
   const refPoints=comparable.reduce((n,c)=>n+(referenceKnown.get(c.conceptId)?.points??0),0);
   const limit=MAX_SALARY;
   const bands:SalaryBand[]=[];
   const insufficient=!comparable.some(c=>c.conceptId===FIXED_GATE);
-  if(insufficient)return {bands,coverage,currentSalary,currentDelta:null,fixedDelta:null,limit,insufficient,comparableCount:comparable.length,comparisonAt:undefined};
+  const conditionCount=comparable.filter(c=>c.conceptId!==FIXED_GATE).length;
+  const decision:SalaryDecision={kind:"missing",bands:[],bestSalary:null,bestDelta:null,bestPossibleDelta:null,conditionCount,blockers:[]};
+  if(insufficient)return {bands,coverage,currentSalary,currentDelta:null,fixedDelta:null,limit,insufficient,comparableCount:comparable.length,comparisonAt:undefined,decision};
   // Only these criteria depend on the hypothetical salary. Reuse other contributions.
   const dependent=comparable.flatMap(c=>{
     const concept=concepts.find(x=>x.id===c.conceptId);
-    return concept&&(c.conceptId===FIXED_GATE||offer.annualBonusPercent!=null&&isMonetaryBonus(concept))?[{concept,maxPoints:c.maxPoints}]:[];
+    return concept&&(c.conceptId===FIXED_GATE||offer.annualBonusPercent!=null&&isMonetaryBonus(concept))?[{concept,maxPoints:c.maxPoints,isExtra:c.isExtra}]:[];
   });
   const dependentById=new Map(dependent.map(c=>[c.concept.id,c]));
   const dependentIds=new Set(dependentById.keys());
-  const constant=comparable.filter(c=>!dependentIds.has(c.conceptId)).reduce((n,c)=>n+(c.points??0),0);
+  const constantCriteria=comparable.filter(c=>!dependentIds.has(c.conceptId));
+  const constant=constantCriteria.reduce((n,c)=>n+(c.points??0),0);
+  const constantExtra=constantCriteria.filter(c=>c.isExtra).reduce((n,c)=>n+(c.points??0),0);
+  const displayRound=(n:number)=>Math.round((n+Number.EPSILON)*10)/10||0;
   const deltaAt=(salary:number)=>{
     const scenario=withScenarioSalary(offer,concepts,salary)!;
-    let points=constant;
-    for(const {concept,maxPoints} of dependent){
+    let points=constant,extra=constantExtra;
+    for(const {concept,maxPoints,isExtra} of dependent){
       const score=conceptScore(concept,scenario,fuel,concepts,mealSaving);
       if(score===null)return null;
       points+=score/10*maxPoints;
+      if(isExtra)extra+=score/10*maxPoints;
     }
     // A genuinely visible improvement, at the same precision as the score UI.
-    return Math.round((points-refPoints)*10+1e-8)/10;
+    if(complete&&ref.finalScore!==null)return displayRound(displayRound(points-extra)+displayRound(extra)-ref.finalScore);
+    return Math.round((points-refPoints)*10+1e-8)/10||0;
+  };
+  // Unknown contributions are bounded, never treated as actual zero or invented values.
+  const currentTotal=scoreBounds(ref);
+  const allDependent=criteria(first).flatMap(item=>{
+    const concept=concepts.find(c=>c.id===item.conceptId);
+    return concept&&(concept.id===FIXED_GATE||offer.annualBonusPercent!=null&&isMonetaryBonus(concept))?[{concept,maxPoints:item.maxPoints}]:[];
+  });
+  const allDependentIds=new Set(allDependent.map(d=>d.concept.id));
+  const otherCriteria=criteria(first).filter(c=>!allDependentIds.has(c.conceptId));
+  const otherUpper=otherCriteria.reduce((sum,c)=>sum+(c.score10===null?c.maxPoints:c.points??0),0);
+  const upperDeltaAt=(salary:number)=>{
+    const scenario=withScenarioSalary(offer,concepts,salary)!;
+    const high=allDependent.reduce((sum,{concept,maxPoints})=>{
+      const score=conceptScore(concept,scenario,fuel,concepts,mealSaving);
+      return sum+(score===null?maxPoints:score/10*maxPoints);
+    },otherUpper);
+    return round(high-currentTotal.low);
   };
   const comparisonAt=(salary:number):SalaryPointComparison|null=>{
     if(!Number.isFinite(salary)||salary<0)return null;
@@ -159,9 +196,17 @@ export function salaryImprovement(offer:JobOffer,reference:JobOffer|undefined,mo
     }
     const offerPoints=rows.reduce((sum,row)=>sum+row.offerPoints,0);
     const delta=deltaAt(salary);
-    return delta===null?null:{salary,currentPoints:refPoints,offerPoints,delta,maxPoints:comparableMax,criteria:rows};
+    const simulated=evaluateJobOffers([scenario],concepts,groups,fuel,mealSaving)[0];
+    const offerTotal=scoreBounds(simulated);
+    const fixedRow=rows.find(row=>row.conceptId===FIXED_GATE);
+    const salaryDelta=round((fixedRow?.offerPoints??0)-(fixedRow?.currentPoints??0));
+    return delta===null?null:{salary,currentPoints:refPoints,offerPoints,delta,maxPoints:comparableMax,criteria:rows,
+      currentTotal,offerTotal,currentGlobal:ref.finalScore,offerGlobal:simulated.finalScore,deltaMin:round(offerTotal.low-currentTotal.high),deltaMax:round(offerTotal.high-currentTotal.low),
+      salaryDelta,otherDelta:round(offerPoints-refPoints-((fixedRow?.offerPoints??0)-(fixedRow?.currentPoints??0)))};
   };
-  let active:SalaryBand|undefined;
+  let active:SalaryBand|undefined,eligible:SalaryDecisionBand|undefined;
+  const hasGates=markedGateIds(gates).length>0;
+  let fewestFailures=Infinity;
   for(let salary=SALARY_STEP;salary<=limit;salary+=SALARY_STEP){
     const delta=deltaAt(salary);
     if(delta!==null&&delta>0){
@@ -169,9 +214,32 @@ export function salaryImprovement(offer:JobOffer,reference:JobOffer|undefined,mo
       active.max=salary;
       if(delta>active.peakDelta){active.peakSalary=salary;active.peakDelta=delta;}
     }else active=undefined;
+    if(delta===null){eligible=undefined;continue;}
+    const scenario=withScenarioSalary(offer,concepts,salary)!;
+    const checks=hasGates?evaluateDecisionGates(scenario,concepts,gates,fuel,mealSaving).checks:[];
+    const failures=checks.filter(check=>check.state==="fails");
+    if(failures.length<fewestFailures){fewestFailures=failures.length;decision.blockers=failures;}
+    if(failures.length){eligible=undefined;continue;}
+    const possible=complete?delta:upperDeltaAt(salary);
+    if(decision.bestPossibleDelta===null||possible>decision.bestPossibleDelta)decision.bestPossibleDelta=possible;
+    if(decision.bestDelta===null||delta>decision.bestDelta){decision.bestDelta=delta;decision.bestSalary=salary;}
+    if(delta<=0){eligible=undefined;continue;}
+    if(!eligible){
+      eligible={min:salary,max:salary,minDelta:delta,peakSalary:salary,peakDelta:delta,targetSalary:salary,targetDelta:delta,pendingGates:checks.filter(c=>c.state==="pending")};
+      decision.bands.push(eligible);
+    }
+    eligible.max=salary;
+    if(delta>eligible.peakDelta){eligible.peakDelta=delta;eligible.peakSalary=salary;}
+    // First point giving a noticeable +5 pt gain; otherwise the best attainable score.
+    if(eligible.targetDelta<SALARY_TARGET_GAIN&&delta>eligible.targetDelta){
+      eligible.targetSalary=salary;eligible.targetDelta=delta;
+    }
   }
+  decision.kind=decision.bestDelta===null?"blocked":
+    decision.bestPossibleDelta!==null&&decision.bestPossibleDelta<0.05?"not_worth":
+    conditionCount===0?"missing":decision.bands.length?"target":"uncertain";
   const fixed=annualizeGrossSalary(offer.values,concepts);
-  return {bands,coverage,currentSalary,currentDelta:deltaAt(currentSalary),fixedDelta:fixed===null?null:deltaAt(fixed),limit,insufficient:false,comparableCount:comparable.length,comparisonAt};
+  return {bands,coverage,currentSalary,currentDelta:deltaAt(currentSalary),fixedDelta:fixed===null?null:deltaAt(fixed),limit,insufficient:false,comparableCount:comparable.length,comparisonAt,decision};
 }
 
 export type ActivityDraft={index?:number;status:OfferStatus|"";date:string;note:string;closing?:boolean};

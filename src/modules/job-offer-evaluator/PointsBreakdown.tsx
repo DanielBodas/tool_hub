@@ -65,20 +65,20 @@ export function PointsBreakdown({result,offer,concepts,fuel,mealSaving,formatVal
     // Large user-defined groups retain a compact preview and direct access to every criterion.
     const shown=activeId?sorted.filter(item=>item.conceptId===activeId):criterionId===""?sorted:sorted.length>6?sorted.slice(0,5):sorted;
     const pointsLabel=(item:typeof sorted[number])=>isPendingScore(item)?"Pendiente":item.maxPoints===0?"Sin peso":item.score10===null?"Sin dato":item.isExtra?`+${pointsText(item.points)} extra`:`${pointsText(item.points)} / ${pointsText(item.maxPoints)} pt`;
-    return <section aria-label={selected.groupName} className="space-y-2">
+    return <section aria-label={selected.groupName} className="space-y-2.5">
       <header className="sticky top-0 z-10 flex min-h-11 items-center gap-2 bg-card">
-        <button type="button" aria-label={activeId?"Atrás a los conceptos":"Atrás a Puntos"} className="flex min-h-11 shrink-0 items-center gap-1 rounded-lg border border-primary/25 bg-primary/5 px-2 text-xs font-bold text-primary hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-primary" onClick={()=>activeId?onNavigate({groupId,criterionId:null}):chooseGroup(null)}><ArrowLeft size={17} aria-hidden="true"/> Atrás</button>
+        <button type="button" aria-label={activeId?"Atrás a los conceptos":"Atrás a Puntos"} className="flex min-h-11 shrink-0 items-center gap-1 rounded-lg border border-primary/25 bg-primary/5 px-3 text-xs font-bold text-primary hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-primary" onClick={()=>activeId?onNavigate({groupId,criterionId:null}):chooseGroup(null)}><ArrowLeft size={17} aria-hidden="true"/> Atrás</button>
         <div className="min-w-0 flex-1">
-          <h3 className="text-xs font-black leading-tight [overflow-wrap:anywhere]">{selected.groupName}</h3>
-          <p className="mt-0.5 text-[11px] font-semibold leading-tight text-primary tabular-nums">{pointsText(selected.basePoints)} / {pointsText(selected.baseMax)} pt{selected.extraPoints>0&&` +${pointsText(selected.extraPoints)} extra`}</p>
+          <h3 className="text-sm font-bold leading-tight [overflow-wrap:anywhere]">{selected.groupName}</h3>
+          <p className="mt-1 text-xs font-semibold leading-tight text-primary tabular-nums">{pointsText(selected.basePoints)} / {pointsText(selected.baseMax)} pt{selected.extraPoints>0&&` +${pointsText(selected.extraPoints)} extra`}</p>
         </div>
       </header>
       {(activeId||sorted.length>6)&&<DetailSelect label="Seleccionar concepto" value={activeId? "concept:"+activeId : criterionId===""?"":"overview"} onChange={id=>id==="overview"?onNavigate({groupId,criterionId:null}):setCriterionId(id? id.slice("concept:".length):"")} options={[
         ...(sorted.length>6?[{value:"overview",label:`Consultar ${sorted.length} conceptos`}]:[]),
         {value:"",label:"Todos los conceptos"},
-        ...sorted.map(item=>({value:"concept:"+item.conceptId,label:`${concepts.find(c=>c.id===item.conceptId)?.name??item.conceptId} · ${pointsLabel(item)}`}))
+        ...sorted.map(item=>({value:"concept:"+item.conceptId,label:concepts.find(c=>c.id===item.conceptId)?.name??item.conceptId}))
       ]}/>}
-      <ul className="divide-y divide-border/70 rounded-xl border border-border bg-card">
+      <ul className={activeId?"":"space-y-1.5"}>
         {shown.map(item=>{
           const c=concepts.find(x=>x.id===item.conceptId);if(!c)return null;
           const v=objectiveValue(c,offer,fuel,concepts,mealSaving);
@@ -94,49 +94,52 @@ export function PointsBreakdown({result,offer,concepts,fuel,mealSaving,formatVal
               {c.scoreMode==="both"?" · ":""}
               {c.scoreMode && c.scoreMode!=="objective"?careerLevel?.label??(c.id===TEAM_CLIMATE?(personal==null?"Valoración pendiente":`${climateObservation(offer.isCurrent)}: ${pointsText(personal)}/10`):`Opinión: ${pointsText(personal??null)}/10`):""}</>;
           const scoreClass=missing?"text-amber-800 dark:text-amber-400":item.score10===null?"text-muted-foreground":"text-primary";
-          if(!activeId)return <li key={c.id}>
-            <button type="button" aria-label={`Ver concepto ${c.name}`} onClick={()=>setCriterionId(c.id)} className="grid min-h-11 w-full grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-x-1.5 gap-y-0.5 px-2.5 py-1.5 text-left hover:bg-muted/50 active:bg-primary/8 focus-visible:outline-2 focus-visible:outline-primary">
-              <strong className="min-w-0 text-xs leading-tight [overflow-wrap:anywhere]">{c.name}</strong>
-              <span className={`whitespace-nowrap text-[11px] font-bold tabular-nums ${scoreClass}`}>{pointsLabel(item)}</span>
+          if(!activeId)return <li key={c.id} className="rounded-xl border border-border bg-card">
+            <button type="button" aria-label={`Ver concepto ${c.name}`} onClick={()=>setCriterionId(c.id)} className="grid min-h-[3.1rem] w-full grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-x-2 gap-y-0.5 rounded-xl px-2.5 py-1.5 min-[360px]:py-2 text-left hover:bg-muted/50 active:bg-primary/8 focus-visible:outline-2 focus-visible:outline-primary">
+              <strong className="col-span-2 min-w-0 text-[13px] leading-tight [overflow-wrap:anywhere]">{c.name}</strong>
               <ChevronRight size={16} aria-hidden="true" className="col-start-3 row-start-1 row-span-2 text-primary"/>
-              <span className="col-span-2 min-w-0 truncate text-[11px] leading-tight text-muted-foreground">{valueText}</span>
+              <span className="min-w-0 truncate text-xs leading-tight text-muted-foreground">{valueText}</span>
+              <span className={`justify-self-end whitespace-nowrap rounded-md bg-muted/50 px-1.5 py-0.5 text-[11px] font-bold tabular-nums ${scoreClass}`}>{pointsLabel(item)}</span>
             </button>
           </li>;
-          return <li key={c.id} className={`space-y-1.5 p-3 text-xs ${missing?"bg-amber-500/5":""}`}>
-            <div className="flex flex-wrap items-start justify-between gap-2">
-              <strong className="min-w-0 break-words text-sm">{c.name}</strong>
-              <span className={`shrink-0 rounded-md bg-muted px-2 py-1 font-bold ${scoreClass}`}>{pointsLabel(item)}</span>
+          return <li key={c.id} className="space-y-3 rounded-xl border border-border bg-card p-3.5">
+            <h4 className="break-words text-base font-bold leading-snug">{c.name}</h4>
+            <div className="rounded-xl bg-muted/45 p-3">
+              <p className="text-xs font-semibold text-muted-foreground">Condición registrada</p>
+              <p className="mt-1 break-words text-base font-bold leading-snug">{valueText}</p>
+              {c.id==="c_commute"&&(km!==null||time!==null)&&<p className="mt-1 text-xs text-muted-foreground">
+                {[km===null?null:`${pointsText(km)} km`,time===null?null:`${pointsText(time/2)} min`].filter(Boolean).join(" · ")} de ida
+              </p>}
+              {isTrainingAccess(c)&&typeof offer.values[c.id]==="number"&&<p className="mt-1 text-xs text-muted-foreground">Presupuesto: {formatCurrency(Number(offer.values[c.id]))}/año</p>}
+              {isMonetaryBonus(c)&&typeof offer.annualBonusPercent==="number"&&<p className="mt-1 text-xs text-muted-foreground">{pointsText(offer.annualBonusPercent)} % del bruto fijo</p>}
             </div>
-            {c.id==="c_commute"&&(km!==null||time!==null)&&<p className="text-xs text-muted-foreground">
-              {[km===null?null:`${pointsText(km)} km`,time===null?null:`${pointsText(time/2)} min`].filter(Boolean).join(" · ")} de ida
-            </p>}
-            <p className="break-words text-muted-foreground">{valueText}</p>
-            {isTrainingAccess(c)&&typeof offer.values[c.id]==="number"&&<p className="text-xs text-muted-foreground">Presupuesto: {formatCurrency(Number(offer.values[c.id]))}/año</p>}
-            {isMonetaryBonus(c)&&typeof offer.annualBonusPercent==="number"&&<p className="text-xs text-muted-foreground">{pointsText(offer.annualBonusPercent)} % del bruto fijo</p>}
-            {!missing&&<p className="text-muted-foreground">{item.maxPoints===0?"No cuenta en la nota":item.score10===null
-              ?item.isExtra?"Sin dato · no penaliza":"Pendiente"
-              :`Nota del concepto: ${pointsText(item.score10)}/10${item.isExtra?` · máximo +${pointsText(item.maxPoints)} pt`:""}`}</p>}
-            {offer.conceptNotes?.[c.id]&&<details className="text-muted-foreground"><summary className="cursor-pointer font-semibold text-primary">Nota del concepto</summary><p className="mt-1 whitespace-pre-wrap break-words">{offer.conceptNotes[c.id]}</p></details>}
+            <div className="rounded-xl border border-border p-3">
+              <p className="text-xs font-semibold text-muted-foreground">Aportación a la puntuación</p>
+              <strong className={`mt-1 block text-xl font-black tabular-nums ${scoreClass}`}>{pointsLabel(item)}</strong>
+              {item.maxPoints>0&&item.score10!==null&&<div className="mt-2"><Meter value={item.points??0} max={item.maxPoints} height="h-2"/></div>}
+              <p className="mt-2 text-xs leading-snug text-muted-foreground">{missing?"Falta confirmar esta condición.":item.maxPoints===0?"No cuenta en la nota":item.score10===null?item.isExtra?"Sin dato · no penaliza":"Pendiente":`Nota: ${pointsText(item.score10)}/10${item.isExtra?` · máximo +${pointsText(item.maxPoints)} pt`:""}`}</p>
+            </div>
+            {offer.conceptNotes?.[c.id]&&<details className="text-xs text-muted-foreground"><summary className="cursor-pointer font-semibold text-primary">Nota del concepto</summary><p className="mt-1 whitespace-pre-wrap break-words">{offer.conceptNotes[c.id]}</p></details>}
           </li>;
         })}
       </ul>
     </section>;
   }
 
-  return <section aria-label="Puntos por grupo" className="space-y-1.5">
+  return <section aria-label="Puntos por grupo" className="space-y-2.5">
     {allGroups.length>4&&<DetailSelect label="Seleccionar grupo" value="" onChange={id=>{if(id)chooseGroup(id);}} options={[{value:"",label:"Consultar cualquier grupo"},...allGroups.map(g=>({value:g.groupId,label:g.groupName+" · "+pointsText(g.basePoints)+" / "+pointsText(g.baseMax)+" pt"}))]}/>}
     {allGroups.slice(0,allGroups.length>4?3:4).map(g=>{
       const pending=g.criteria.filter(isPendingScore).length;
-      return <button type="button" key={g.groupId} aria-label={`Ver puntos de ${g.groupName}`} className="grid min-h-[3.75rem] w-full grid-cols-[minmax(0,1fr)_auto_1.25rem] items-center gap-x-1.5 gap-y-0.5 rounded-xl border border-border bg-card px-2.5 py-1.5 text-left hover:border-primary/35 hover:bg-muted/50 active:bg-primary/8 focus-visible:outline-2 focus-visible:outline-primary sm:px-3" onClick={()=>chooseGroup(g.groupId)}>
-          <span className="min-w-0 text-[13px] font-bold leading-4 [overflow-wrap:anywhere]">{g.groupName}</span>
-          <span className="flex items-center justify-end gap-1 text-[11px] leading-tight font-semibold tabular-nums">
+      return <button type="button" key={g.groupId} aria-label={`Ver puntos de ${g.groupName}`} className="grid min-h-[4.25rem] w-full grid-cols-[minmax(0,1fr)_auto_1.25rem] items-center gap-x-2 gap-y-1 rounded-xl border border-border bg-card px-3 py-2.5 text-left hover:border-primary/35 hover:bg-muted/50 active:bg-primary/8 focus-visible:outline-2 focus-visible:outline-primary sm:px-3" onClick={()=>chooseGroup(g.groupId)}>
+          <span className="min-w-0 text-sm font-bold leading-tight [overflow-wrap:anywhere]">{g.groupName}</span>
+          <span className="flex items-center justify-end gap-1 text-xs leading-tight font-semibold tabular-nums">
             <span className="whitespace-nowrap text-muted-foreground">{g.baseMax>0?`${pointsText(g.basePoints)} / ${pointsText(g.baseMax)} pt`:g.extraPoints>0?"Solo extras":"Sin puntos base"}</span>
             {g.extraPoints>0&&<span className="whitespace-nowrap text-emerald-700 dark:text-emerald-400">+{pointsText(g.extraPoints)}<span className="sr-only"> extra</span></span>}
           </span>
           <ChevronRight size={20} aria-hidden="true" className="col-start-3 row-start-1 row-span-2 text-primary"/>
-          <span className="col-span-2 grid min-h-3.5 grid-cols-[minmax(0,1fr)_5.5rem] items-center gap-2">
+          <span className="col-span-2 grid min-h-3.5 grid-cols-[minmax(0,1fr)_6rem] items-center gap-2">
             {g.baseMax>0?<Meter value={g.basePoints} max={g.baseMax} height="h-1"/>:<span/>}
-            {pending>0&&<span className="flex items-center justify-end gap-1 text-[10px] leading-none font-semibold tabular-nums text-amber-800 dark:text-amber-400">
+            {pending>0&&<span className="flex items-center justify-end gap-1 text-[11px] leading-none font-semibold tabular-nums text-amber-800 dark:text-amber-400">
               <Clock3 size={11} aria-hidden="true" className="shrink-0"/>
               <span aria-hidden="true">{pending} {pending===1?"pendiente":"pendientes"}</span>
               <span className="sr-only">{pendingScoreText(pending)}</span>

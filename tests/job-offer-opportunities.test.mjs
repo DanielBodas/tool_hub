@@ -206,3 +206,64 @@ test("Preview current salaries honor monthly fixed and bonus units",()=>{
  assert.equal(reference.values.c_salary_base,5000);
  assert.equal(reference.values.c_bonus_annual,200);
 });
+
+test("Decision range improves the whole weighted score and seeks five points, not maximum salary",()=>{
+ const candidate=previewOpportunity(demo);
+ const result=salaryImprovement(candidate,current,model);
+ assert.equal(result.decision.kind,"target");
+ const band=result.decision.bands[0];
+ assert.equal(band.min,66000);
+ assert.equal(band.targetSalary,71000);
+ assert.ok(band.targetDelta>=5);
+ assert.ok(band.targetSalary<band.peakSalary);
+ assert.ok(result.comparisonAt(band.min).delta>0);
+ assert.ok(result.comparisonAt(band.min-1000).delta<=0);
+ const comp=result.comparisonAt(band.targetSalary);
+ assert.equal(comp.delta,band.targetDelta);
+ assert.ok(Math.abs(comp.salaryDelta+comp.otherDelta-comp.delta)<0.11);
+ assert.ok(comp.deltaMin<=comp.deltaMax);
+ assert.equal(candidate.values.c_salary_base,undefined);
+});
+
+test("Existing personal minimums constrain the range, and incompatible requirements block it",()=>{
+ const estimate=salaryImprovement(previewOpportunity(demo),current,model,{minFixedAnnual:85000});
+ assert.equal(estimate.decision.kind,"target");
+ assert.equal(estimate.decision.bands[0].min,85000);
+ assert.equal(estimate.decision.bands[0].targetSalary,85000);
+ assert.equal(estimate.bands[0].min,66000,"Theoretical score calculation remains independent");
+ const blocked=salaryImprovement({...demo,values:{...demo.values,c_direct_reports_confirmed:false}},current,model,{requireDirectReports:true});
+ assert.equal(blocked.decision.kind,"blocked");
+ assert.equal(blocked.decision.bands.length,0);
+ assert.deepEqual(blocked.decision.blockers.map(c=>c.id),["requireDirectReports"]);
+ const pending=salaryImprovement({...demo,values:{...demo.values,c_direct_reports_confirmed:undefined}},current,model,{requireDirectReports:true});
+ assert.equal(pending.decision.kind,"target");
+ assert.ok(pending.decision.bands[0].pendingGates.some(c=>c.id==="requireDirectReports"));
+});
+
+test("No salary-only recommendation; unknown conditions and definite lack of improvement differ",()=>{
+ const missing=salaryImprovement(newOffer,current,model);
+ assert.equal(missing.decision.kind,"missing");
+ assert.equal(missing.decision.conditionCount,0);
+ const max={...current,values:{...current.values,c_salary_base:200000}};
+ const same={...max,id:"new",isCurrent:false};
+ const result=salaryImprovement(same,max,model);
+ assert.equal(result.decision.kind,"not_worth");
+ assert.equal(result.decision.bestDelta,0);
+ const incomplete={...same,personalScores:{...same.personalScores,c_role_stability:undefined}};
+ const uncertain=salaryImprovement(incomplete,max,model);
+ assert.equal(uncertain.decision.kind,"uncertain");
+ assert.ok(uncertain.decision.bestPossibleDelta>0);
+ assert.equal(uncertain.decision.bands.length,0);
+});
+
+test("Better telework lowers target salary; a worse balance increases it",()=>{
+ const onsite={...current,workModality:"presencial",officeDaysPerWeek:5,values:{...current.values,c_telework:0}};
+ const hybrid={...onsite,id:"hybrid",isCurrent:false,workModality:"hibrido",officeDaysPerWeek:2};
+ const better=salaryImprovement(hybrid,onsite,model);
+ assert.ok(better.decision.bands[0].min<60000);
+ const worse=salaryImprovement({...onsite,id:"onsite",isCurrent:false},{...hybrid,isCurrent:true},model);
+ assert.ok(worse.decision.bands[0].min>60000);
+ const min=better.decision.bands[0].min;
+ const comparison=better.comparisonAt(min);
+ assert.equal(comparison.delta,Math.round((comparison.offerGlobal-comparison.currentGlobal)*10)/10);
+});
