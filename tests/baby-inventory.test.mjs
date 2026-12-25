@@ -212,3 +212,32 @@ test("trend by store uses only that store's prices, including undated lows", () 
   assert.equal(priceHistory(values, "item").best, 10);
   assert.equal(priceHistory(values, "item", "No existe").best, null);
 });
+
+test("liquid formats compare on price per litre and keep exact whole millilitres", () => {
+  const small = quickUnitPrice("2,00", "0,2", "L");
+  const same = quickUnitPrice("2", "200", "ml");
+  assert.deepEqual(small, same);
+  assert.equal(small.totalUnits, 200);
+  assert.equal(small.centsPerUnit, 1000);
+  assert.equal(quickUnitPrice("4,50", "750", "ml").centsPerUnit, 600);
+  assert.equal(quickUnitPrice("1", "0.001", "L").totalUnits, 1);
+  assert.equal(quickUnitPrice("1", "0,0001", "L"), null);
+  assert.equal(quickUnitPrice("1", "0,2", "ml"), null);
+  assert.equal(quickUnitPrice("1", "0,2", "ud"), null);
+});
+
+test("volume products and offer history validate; purchases and undo retain ml precision", () => {
+  const product = namedProduct([], "Champú", "liquid", undefined, "volume").product;
+  const first = { ...a, ...quickUnitPrice("2", "200", "ml").amounts, productId: product.id, bought: true, boughtUnits: 200 };
+  const second = { ...normal, ...quickUnitPrice("4,50", "0,75", "L").amounts, productId: product.id, shop: "Otra tienda" };
+  const data = { products: [{ ...product, stock: 350, minimum: 100 }], offers: [first, second], revision: null };
+  assert.equal(validInventory(data), true);
+  assert.equal(validInventory({ ...data, offers: [{ ...first, measure: undefined }] }), false);
+  assert.equal(validInventory({ ...data, offers: [{ ...first, unitsPerPack: 0.2 }] }), false);
+  assert.equal(validInventory({ ...data, products: [{ ...product, measure: undefined }] }), false);
+  assert.equal(pricesByShop(data.offers, product.id)[0].best, 600);
+  assert.equal(calculatorHistory(data.offers, product.id).best.id, second.id);
+  assert.equal(priceHistory(data.offers, product.id).best, 600);
+  assert.equal(undoPurchase(data, first.id, 200).products[0].stock, 150);
+  assert.equal(purchaseHistory(data.offers, product.id, "2026-12-25").knownUnits, 200);
+});

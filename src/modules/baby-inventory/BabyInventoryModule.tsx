@@ -5,12 +5,13 @@ import { ToolOpening } from "@/components/ToolOpening";
 import "./workspace.css";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { BarChart3, Bell, BellPlus, Calculator, Check, ChevronRight, CircleAlert, House, Minus, Package, Pencil, Plus, RotateCcw, ShoppingBag, Store, Tag, Trash2 } from "lucide-react";
-import { dateLabel, emptyInventory, estimate, euros, namedProduct, productName, registerShop, removeOffer, removeProduct, shopOptions, stockStatus, today, total, undoPurchase, unitCost, units, type Inventory, type Offer, type OfferAmounts, type Product } from "./model";
+import { changeQuantityUnit, defaultQuantityUnit, maxOfferQuantity, measureOf, parseQuantity, priceBasis, priceUnit, quantityInputValue, quantityLabel, quantityMeasure, dateLabel, emptyInventory, estimate, euros, namedProduct, productName, registerShop, removeOffer, removeProduct, shopOptions, stockStatus, today, total, undoPurchase, unitCost, units, type Inventory, type Offer, type OfferAmounts, type Product, type QuantityUnit } from "./model";
 
 import { BabyDialog } from "./BabyDialog";
 import { BabyField as Field, BabyMetricPair, BabySectionHeading, BabySegments, BabySelector, BabyViewHeader, babyInput as field, babyPrimary as primary, babySecondary as secondary } from "./BabyControls";
 import { NameRegistry } from "./NameRegistry";
 import { rebaseStock, setStock } from "./stockBuffer";
+import { QuantityField, StockAmountInput } from "./QuantityControls";
 import { PriceCalculator } from "./PriceCalculator";
 import { OfferCharts, type ChartView } from "./OfferCharts";
 import { InventoryEmpty, ProductIcon } from "./InventoryVisuals";
@@ -27,12 +28,8 @@ const surface = "baby-panel";
 
 type Editor = { kind: "shops" } | { kind: "product"; item?: Product } | { kind: "alert"; item: Product } | { kind: "offer"; item?: Offer; productId?: string; amounts?: OfferAmounts } | { kind: "purchase"; item: Offer } | { kind: "remove"; item: Product } | { kind: "undo" | "removeOffer"; item: Offer };
 const asText = (data: FormData, key: string) => String(data.get(key) ?? "").trim();
-const asNumber = (data: FormData, key: string) => Number(asText(data, key).replace(",", "."));
-const cents = (data: FormData, key: string) => Math.round(asNumber(data, key) * 100);
-const number = (name: string, value: number | undefined, min: number, max: number, required = false) =>
-  <input className={field} name={name} type="number" inputMode="numeric" min={min} max={max} step="1" defaultValue={value} required={required} />;
-const money = (name: string, value?: number, required = false) =>
-  <input className={field} name={name} type="text" inputMode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" placeholder="0,00" defaultValue={value === undefined ? undefined : String(value / 100).replace(".", ",")} required={required} />;
+const stockAmount = (data: FormData, key: string, product: Product, min = 0, max = 1000000) => parseQuantity(asText(data, key), defaultQuantityUnit(product), min, max);
+
 
 export function BabyInventoryModule() {
   const { scopedFetch } = useWorkspace();
@@ -263,7 +260,7 @@ export function BabyInventoryModule() {
     ?? offeredProducts.find(product => product.id === activeOfferFilter) ?? offeredProducts[0];
   const title = tab === "stock" ? "Inventario" : tab === "offers" ? "Ofertas" : "Gráficas";
   const description = tab === "stock" ? "Controla lo que queda en casa." :
-    tab === "offers" ? "Guarda y compara tus ofertas." : "Sigue el precio por unidad.";
+    tab === "offers" ? "Guarda y compara tus ofertas." : "Sigue la evolución de los precios.";
   const isStock = tab === "stock";
   const addLabel = isStock ? "Añadir producto" : "Nueva oferta";
   const add = isStock ? () => open({ kind: "product" }) : newOffer;
@@ -331,11 +328,12 @@ export function BabyInventoryModule() {
     <div role="status" className="baby-toast pointer-events-none fixed inset-x-0 z-30 flex justify-center px-3">
       {notice && <p className="flex items-center gap-2 rounded-full border border-border bg-card px-3 py-2 text-sm font-medium shadow-md"><Check size={16} className="shrink-0 text-primary" aria-hidden="true" />{notice}</p>}
     </div>
-    {editor?.kind === "product" && <NameRegistry key={editor.item?.id ?? "new-product"} kind="product" initial={editor.item?.name}
+    {editor?.kind === "product" && <NameRegistry key={editor.item?.id ?? "new-product"} kind="product" initial={editor.item?.name} measure={measureOf(editor.item)}
+      canChangeMeasure={!editor.item || (!editor.item.stock && !editor.item.minimum && !inventory.offers.some(o => o.productId === editor.item?.id))}
       names={activeProducts.map(productName)} saving={saving} error={error} onClose={closeEditor}
       onRemove={editor.item ? () => open({ kind: "remove", item: editor.item! }) : undefined}
-      onSave={name => {
-        const result = namedProduct(inventory.products, name, editor.item?.id ?? crypto.randomUUID(), editor.item);
+      onSave={(name, measure) => {
+        const result = namedProduct(inventory.products, name, editor.item?.id ?? crypto.randomUUID(), editor.item, measure);
         if (!result.product) { setError(result.error); return; }
         const product = result.product;
         const products = editor.item ? inventory.products.map(p => p.id === product.id ? product : p) : [...inventory.products, product];
@@ -348,7 +346,7 @@ export function BabyInventoryModule() {
       void save({ ...inventory, shops: registered.shops }, "Tienda guardada.", tab);
     }} />}
     {editor?.kind === "alert" && <StockAlertDialog product={editor.item} saving={saving} error={error} onClose={closeEditor} onSave={minimum => {
-      if (!Number.isInteger(minimum) || minimum < 0 || minimum > 1000000) { setError("Revisa el mínimo de unidades."); return; }
+      if (!Number.isInteger(minimum) || minimum < 0 || minimum > 1000000) { setError("Revisa la cantidad mínima."); return; }
       const products = inventory.products.map(p => p.id === editor.item.id ? { ...p, minimum } : p);
       void save({ ...inventory, products }, minimum ? "Aviso guardado." : "Aviso de mínimo quitado.", "stock");
     }} />}
@@ -357,7 +355,7 @@ export function BabyInventoryModule() {
       onSave={(offer, newShop, newName) => {
         const registered = newShop ? registerShop(inventory.shops ?? [], offer.shop) : null;
         if (newShop && !registered) { setError("Usa un nombre válido. Puedes guardar hasta 250 tiendas."); return; }
-        const entry = newName !== undefined ? namedProduct(inventory.products, newName, crypto.randomUUID()) : null;
+        const entry = newName !== undefined ? namedProduct(inventory.products, newName, crypto.randomUUID(), undefined, measureOf(offer)) : null;
         if (entry && !entry.product) { setError(entry.error); return; }
         const product = entry?.product;
         const nextOffer = { ...offer, shop: registered?.name ?? offer.shop, productId: product?.id ?? offer.productId };
@@ -386,7 +384,7 @@ export function BabyInventoryModule() {
     </DeleteDialog>}
     {editor?.kind === "undo" && <UndoPurchaseForm error={error} onClose={closeEditor} product={productById.get(editor.item.productId)!} offer={editor.item} saving={saving} onConfirm={count => {
         const next = undoPurchase(inventory, editor.item.id, count);
-        if (!next) { setError("Revisa cuántas unidades debes quitar del inventario."); return; }
+        if (!next) { setError("Revisa la cantidad que debes quitar del inventario."); return; }
         void save(next, "Compra deshecha. La oferta sigue guardada.", "offers");
       }} />}
     {editor?.kind === "purchase" && <BabyDialog title="Registrar compra" icon={ShoppingBag} subtitle={`${productName(productById.get(editor.item.productId)!)} · ${editor.item.shop}`}
@@ -394,16 +392,16 @@ export function BabyInventoryModule() {
       footer={<button form={purchaseFormId} type="submit" className={`${primary} w-full`} disabled={saving}>{saving ? "Guardando…" : "Registrar y sumar"}</button>}>
       <form id={purchaseFormId} className="space-y-2" onSubmit={event => {
         event.preventDefault();
-        const count = asNumber(new FormData(event.currentTarget), "purchased");
         const item = editor.item;
         const product = productById.get(item.productId);
+        const count = product ? stockAmount(new FormData(event.currentTarget), "purchased", product, 1) : NaN;
         if (!product || product.archived || item.bought || !Number.isInteger(count) || count < 1 || count + product.stock > 1000000) {
-          setError("Comprueba las unidades recibidas."); return;
+          setError("Comprueba la cantidad recibida."); return;
         }
         void save({ ...inventory, products: inventory.products.map(p => p.id === product.id ? { ...p, stock: p.stock + count } : p),
           offers: inventory.offers.map(o => o.id === item.id ? { ...o, bought: true, boughtUnits: count } : o) }, "Compra sumada al inventario.", "offers");
       }}>
-        <Field title="Unidades recibidas">{number("purchased", units(editor.item), 1, 1000000, true)}</Field>
+        <Field title={measureOf(editor.item) === "volume" ? "Cantidad recibida (L)" : "Unidades recibidas"}><StockAmountInput name="purchased" value={units(editor.item)} min={1} max={1000000} measure={editor.item.measure} /></Field>
         <EditorError error={error} />
       </form>
     </BabyDialog>}
@@ -439,6 +437,8 @@ function StockRow({ product, keptInRestock, blocked, editBlocked, quantityRef, o
 }) {
   const name = productName(product);
   const status = stockStatus(product);
+  const volume = measureOf(product) === "volume";
+  const step = volume ? 100 : 1;
   const AlertIcon = product.minimum ? Bell : BellPlus;
   const alertLabel = product.minimum ? "Modificar aviso de stock" : "Añadir aviso de stock";
   return <article className="baby-panel baby-record baby-stock-row">
@@ -455,10 +455,10 @@ function StockRow({ product, keptInRestock, blocked, editBlocked, quantityRef, o
       </button>
     </div>
     <div className="baby-stock-meta">
-      <div className="baby-stepper" role="group" aria-label={`Unidades en casa: ${name}`}>
-        <button type="button" disabled={blocked || !product.stock} onClick={() => onAdjust(-1)} aria-label={`Restar una unidad: ${name}`}><Minus size={16} aria-hidden="true" /></button>
-        <button type="button" disabled={blocked} ref={quantityRef} onClick={onQuantity} aria-haspopup="dialog" aria-label={`Cambiar cantidad: ${name}`}><span className={product.stock >= 100000 ? "text-xs" : ""}>{product.stock}</span></button>
-        <button type="button" disabled={blocked || product.stock >= 1000000} onClick={() => onAdjust(1)} aria-label={`Sumar una unidad: ${name}`}><Plus size={16} aria-hidden="true" /></button>
+      <div className="baby-stepper" role="group" aria-label={`${volume ? "Volumen" : "Unidades"} en casa: ${name}`} data-volume={volume || undefined}>
+        <button type="button" disabled={blocked || !product.stock} onClick={() => onAdjust(-Math.min(product.stock, step))} aria-label={`Restar ${volume ? "hasta 100 ml" : "una unidad"}: ${name}`}><Minus size={16} aria-hidden="true" /></button>
+        <button type="button" disabled={blocked} ref={quantityRef} onClick={onQuantity} aria-haspopup="dialog" aria-label={`Cambiar cantidad: ${name}`}><span className={product.stock >= 100000 ? "text-xs" : ""}>{volume ? quantityLabel(product.stock, product) : product.stock}</span></button>
+        <button type="button" disabled={blocked || product.stock >= 1000000} onClick={() => onAdjust(Math.min(1000000 - product.stock, step))} aria-label={`Sumar ${volume ? "100 ml" : "una unidad"}: ${name}`}><Plus size={16} aria-hidden="true" /></button>
       </div>
       {status && <span className="baby-stock-badge" data-tone={product.stock ? "low" : "empty"}><CircleAlert size={13} className="shrink-0" aria-hidden="true" />{status}</span>}
       {!status && keptInRestock && <span className="baby-stock-badge bg-muted text-muted-foreground"><Check size={13} className="shrink-0" aria-hidden="true" />Repuesto</span>}
@@ -472,9 +472,9 @@ function QuantityDialog({ product, onClose, onSave }: { product: Product; onClos
     footer={<button form={id} type="submit" className={`${primary} w-full`}>Guardar cantidad</button>}>
     <form id={id} className="space-y-2" onSubmit={event => {
       event.preventDefault();
-      onSave(asNumber(new FormData(event.currentTarget), "stock"));
+      onSave(stockAmount(new FormData(event.currentTarget), "stock", product));
     }}>
-      <Field title="Cantidad actual">{number("stock", product.stock, 0, 1000000, true)}</Field>
+      <Field title={measureOf(product) === "volume" ? "Cantidad actual (L)" : "Cantidad actual"}><StockAmountInput name="stock" value={product.stock} min={0} max={1000000} measure={product.measure} /></Field>
     </form>
   </BabyDialog>;
 }
@@ -487,12 +487,11 @@ function UndoPurchaseForm({ product, offer, saving, error, onClose, onConfirm }:
     footer={<button form={id} type="submit" className={`${primary} w-full`} disabled={saving}>{saving ? "Guardando…" : "Confirmar"}</button>}>
     <form id={id} className="space-y-2" onSubmit={event => {
     event.preventDefault();
-    const raw = asText(new FormData(event.currentTarget), "withdraw");
-    onConfirm(fullUndo ? recorded : raw ? Number(raw) : NaN);
+    onConfirm(fullUndo ? recorded : stockAmount(new FormData(event.currentTarget), "withdraw", product, 0, Math.min(recorded ?? product.stock, product.stock)));
   }}>
-    {fullUndo ? <p className="text-sm text-muted-foreground">Se quitarán <strong>{recorded} unidades</strong> del inventario. La oferta seguirá guardada.</p> : <>
-      <p className="text-sm text-muted-foreground">{recorded === undefined ? "No se guardó la cantidad de esta compra." : `Se anotaron ${recorded} unidades, pero ahora quedan ${product.stock}.`} Indica cuántas quieres quitar. Usa 0 para solo desmarcar la compra.</p>
-      <Field title="Unidades a quitar">{number("withdraw", undefined, 0, Math.min(recorded ?? product.stock, product.stock), true)}</Field>
+    {fullUndo ? <p className="text-sm text-muted-foreground">Se quitarán <strong>{measureOf(product) === "volume" ? quantityLabel(recorded, product) : `${recorded} unidades`}</strong> del inventario. La oferta seguirá guardada.</p> : <>
+      <p className="text-sm text-muted-foreground">{recorded === undefined ? "No se guardó la cantidad de esta compra." : `Se anotaron ${measureOf(product) === "volume" ? quantityLabel(recorded, product) : `${recorded} unidades`}, pero ahora quedan ${measureOf(product) === "volume" ? quantityLabel(product.stock, product) : product.stock}.`} Indica cuántas quieres quitar. Usa 0 para solo desmarcar la compra.</p>
+      <Field title={measureOf(product) === "volume" ? "Cantidad a quitar (L)" : "Unidades a quitar"}><StockAmountInput name="withdraw" min={0} max={Math.min(recorded ?? product.stock, product.stock)} measure={product.measure} /></Field>
     </>}
     <EditorError error={error} />
     </form>
@@ -515,10 +514,10 @@ function StockAlertDialog({ product, saving, error, onClose, onSave }: {
     </div>}>
     <form id={id} className="space-y-2" onSubmit={event => {
       event.preventDefault();
-      onSave(asNumber(new FormData(event.currentTarget), "minimum"));
+      onSave(stockAmount(new FormData(event.currentTarget), "minimum", product, 1));
     }}>
       <div className="rounded-xl border border-amber-500/25 bg-amber-500/6 p-2.5">
-        <Field title="Avisar al quedar (ud.)">{number("minimum", product.minimum || undefined, 1, 1000000, true)}</Field>
+        <Field title={`Avisar al quedar (${priceUnit(product)})`}><StockAmountInput name="minimum" value={product.minimum || undefined} min={1} max={1000000} measure={product.measure} /></Field>
         <p className="mt-1.5 text-xs text-muted-foreground">En inventario verás «Reponer» al llegar a este mínimo.</p>
       </div>
       <EditorError error={error} />
@@ -550,57 +549,73 @@ function OfferForm({ item, amounts, productId, products, shops, saving, error, o
   onClose: () => void; onSave: (o: Offer, newShop: boolean, newName?: string) => void;
 }) {
   const id = useId();
-  const [selected, setSelected] = useState(item?.productId || productId || (products.length === 1 ? products[0].id : products.length ? "" : newProductValue));
-  const isNewProduct = selected === newProductValue;
-  const shopChoices = item && !shops.includes(item.shop) ? [item.shop, ...shops] : shops;
-  const [shopChoice, setShopChoice] = useState(item ? String(shopChoices.indexOf(item.shop)) : shopChoices.length ? "" : "new");
-  const isNewShop = shopChoice === "new";
-  const [draft, setDraft] = useState<Offer | null>(null);
   const initialAmounts = item ?? amounts;
   const initialUnits = initialAmounts ? units(initialAmounts) : undefined;
   const initialTotal = initialAmounts ? total(initialAmounts) : undefined;
-  const prefilled: Offer | undefined = initialAmounts && selected ? item ?? { ...initialAmounts, id:"draft", productId:selected, shop:"", date:today(), until:"", url:"", gift:"", terms:"", regular:false, bought:false } : undefined;
-  const shown = draft ?? prefilled;
-  const hasPrice = shown && Number.isFinite(shown.price) && Number.isFinite(shown.shipping) && total(shown) >= 0 && units(shown) > 0;
+  const [selected, setSelected] = useState(item?.productId || productId || (products.length === 1 && (!initialAmounts || measureOf(products[0]) === measureOf(initialAmounts)) ? products[0].id : products.length ? "" : newProductValue));
+  const isNewProduct = selected === newProductValue;
+  const selectedProduct = products.find(p => p.id === selected);
+  const [unit, setUnit] = useState<QuantityUnit>(() => defaultQuantityUnit(initialAmounts ?? selectedProduct));
+  const [quantity, setQuantity] = useState(initialUnits === undefined ? "" : quantityInputValue(initialUnits, unit));
+  const [price, setPrice] = useState(initialTotal === undefined ? "" : String(initialTotal / 100).replace(".", ","));
+  const measure = quantityMeasure(unit);
+  const maxQuantity = maxOfferQuantity({ measure });
+  const shopChoices = item && !shops.includes(item.shop) ? [item.shop, ...shops] : shops;
+  const [shopChoice, setShopChoice] = useState(item ? String(shopChoices.indexOf(item.shop)) : shopChoices.length ? "" : "new");
+  const isNewShop = shopChoice === "new";
+
+  function changeUnit(next: QuantityUnit) {
+    setQuantity(changeQuantityUnit(quantity, unit, next));
+    setUnit(next);
+  }
+  function changeProduct(next: string) {
+    const product = products.find(p => p.id === next);
+    if (product && measureOf(product) !== measure) changeUnit(defaultQuantityUnit(product));
+    setSelected(next);
+  }
+  const count = parseQuantity(quantity, unit, 1, Math.max(maxQuantity, initialUnits && measureOf(initialAmounts) === measure ? initialUnits : 0));
+  const amount = /^\d{1,6}([.,]\d{1,2})?$/.test(price.trim()) ? Math.round(Number(price.replace(",", ".")) * 100) : NaN;
+  const keepPacking = initialAmounts && measureOf(initialAmounts) === measure && count === initialUnits;
+  const keepPrice = initialAmounts && amount === initialTotal;
+  const shown: OfferAmounts = {
+    ...(measure === "volume" ? { measure } : {}),
+    packs: keepPacking ? initialAmounts.packs : 1,
+    unitsPerPack: keepPacking ? initialAmounts.unitsPerPack : count,
+    freeUnits: keepPacking ? initialAmounts.freeUnits : 0,
+    price: keepPrice ? initialAmounts.price : amount,
+    shipping: keepPrice ? initialAmounts.shipping : 0,
+  };
+  const invalidQuantity = !!quantity && (!Number.isFinite(count) || shown.unitsPerPack > maxQuantity);
+  const invalidPrice = !!price && (!Number.isFinite(amount) || amount > 10000000);
+  const hasPrice = !invalidQuantity && !invalidPrice && Number.isFinite(count) && count > 0 && Number.isFinite(amount);
 
   function read(data: FormData): Offer {
-    const count = asNumber(data, "units");
-    const amount = asText(data, "price") ? cents(data, "price") : NaN;
-    const keepPacking = initialAmounts && count === initialUnits;
-    const keepPrice = initialAmounts && amount === initialTotal;
     const date = asText(data, "date");
     const choice = asText(data, "shopChoice");
     const shop = isNewShop ? asText(data, "shop") : choice ? shopChoices[Number(choice)] ?? "" : "";
     return {
+      ...shown,
       id: item?.id || "draft", productId: asText(data, "productId"), shop,
       date, until: item?.until && item.until >= date ? item.until : "", url: item?.url ?? "",
-      packs: keepPacking ? initialAmounts.packs : 1,
-      unitsPerPack: keepPacking ? initialAmounts.unitsPerPack : count,
-      freeUnits: keepPacking ? initialAmounts.freeUnits : 0,
-      price: keepPrice ? initialAmounts.price : amount, shipping: keepPrice ? initialAmounts.shipping : 0,
       gift: item?.gift ?? "", terms: item?.terms ?? "", regular: item?.regular ?? false,
       bought: item?.bought ?? false, boughtUnits: item?.boughtUnits, historical: item?.historical,
     };
   }
-  const invalidQuantity = !!shown && shown.unitsPerPack > 10000;
-  const invalidPrice = !!shown && Number.isFinite(shown.price) && shown.price > 10000000;
 
   return <BabyDialog title={item ? "Editar oferta" : "Nueva oferta"} closeLabel="Volver sin guardar" onClose={onClose} closeDisabled={saving} fixed
     icon={Tag}
     footer={<div className="flex items-center justify-between gap-2">
       <output className="min-w-0 px-1 text-[11px] font-medium text-muted-foreground" aria-live="polite">
-        <span className="block">Precio por unidad</span>
-        <strong className="block truncate text-base font-black tabular-nums text-primary">{hasPrice ? `${euros(unitCost(shown), 4)} / ud.` : "—"}</strong>
+        <span className="block">Precio por {priceBasis({ measure })}</span>
+        <strong className="block truncate text-base font-black tabular-nums text-primary">{hasPrice ? `${euros(unitCost(shown), 4)} / ${priceUnit(shown)}` : "—"}</strong>
       </output>
-      <button form={id} type="submit" className={`${primary} shrink-0`} disabled={saving || invalidQuantity || invalidPrice}>{saving ? "Guardando…" : "Guardar oferta"}</button>
+      <button form={id} type="submit" className={`${primary} shrink-0`} disabled={saving || !hasPrice}>{saving ? "Guardando…" : "Guardar oferta"}</button>
     </div>}>
-    <form id={id} className="space-y-2.5" onChange={event => {
-      setDraft(read(new FormData(event.currentTarget)));
-    }} onSubmit={event => {
+    <form id={id} className="space-y-2.5" onSubmit={event => {
       event.preventDefault();
       const data = new FormData(event.currentTarget);
       const offer = read(data);
-      if (!offer.shop || offer.unitsPerPack > 10000 || offer.price > 10000000) return;
+      if (!offer.shop || !hasPrice || (selectedProduct && measureOf(selectedProduct) !== measure)) return;
       onSave({ ...offer, id: item?.id || crypto.randomUUID() }, isNewShop, isNewProduct ? asText(data, "productName") : undefined);
     }}>
       <EditorError error={error} />
@@ -618,7 +633,7 @@ function OfferForm({ item, amounts, productId, products, shops, saving, error, o
           </div>
           <input id={`${id}-product`} className={`${field} border-primary/30 bg-primary/5`} name="productName" aria-label={products.length ? "Nombre del nuevo producto" : "Nombre del producto"} required maxLength={90} placeholder="Ej. Pañales" />
         </div> : <Field title="Producto">
-          <select className={`${field} truncate px-2`} name="productId" value={selected} disabled={item?.bought} onChange={event => setSelected(event.target.value)} required>
+          <select className={`${field} truncate px-2`} name="productId" value={selected} disabled={item?.bought} onChange={event => changeProduct(event.target.value)} required>
             <option value="" disabled>Elige producto</option>
             {products.map(p => <option key={p.id} value={p.id}>{productName(p)}</option>)}
             {!item?.bought && <option value={newProductValue}>+ Nuevo producto</option>}
@@ -640,11 +655,11 @@ function OfferForm({ item, amounts, productId, products, shops, saving, error, o
         </select>
       </Field>}
       <div className="grid grid-cols-2 gap-2 rounded-xl border border-border bg-muted/35 p-2.5">
-        <Field title="Precio total (€)">{money("price", initialTotal, true)}</Field>
-        <Field title="Unidades totales">{number("units", initialUnits, 1, Math.max(10000, initialUnits ?? 0), true)}</Field>
+        <Field title="Precio total (€)"><input className={field} name="price" inputMode="decimal" pattern="[0-9]+([.,][0-9]{1,2})?" placeholder="0,00" required value={price} onChange={event => setPrice(event.target.value)} /></Field>
+        <QuantityField value={quantity} unit={unit} measure={selectedProduct ? measureOf(selectedProduct) : undefined} onChange={setQuantity} onUnitChange={changeUnit} />
       </div>
-      {invalidQuantity && <p role="alert" className="text-sm text-destructive">Usa hasta 10.000 unidades o conserva la cantidad anterior.</p>}
-      {invalidPrice && <p role="alert" className="text-sm text-destructive">El precio no puede superar 100.000 €.</p>}
+      {invalidQuantity && <p role="alert" className="text-sm text-destructive">Introduce una cantidad válida ({measure === "volume" ? "hasta 1.000 L" : "hasta 10.000 unidades"}).</p>}
+      {invalidPrice && <p role="alert" className="text-sm text-destructive">Introduce un precio válido de hasta 100.000 €.</p>}
     </form>
   </BabyDialog>;
 }
@@ -683,7 +698,7 @@ function OfferRow({ offer, product, onOpen }: { offer: Offer; product: Product; 
   return <article>
     <button type="button" id={`baby-offer-${offer.id}`} data-return-focus={`offer-${offer.id}`}
       className="baby-panel baby-record baby-offer-row"
-      aria-haspopup="dialog" aria-label={`Ver oferta: ${offer.shop}, ${name}, ${euros(unitCost(offer), 4)} por unidad, ${dateLabel(offer.date)}${offer.bought ? ", compra registrada" : ""}`} onClick={onOpen}>
+      aria-haspopup="dialog" aria-label={`Ver oferta: ${offer.shop}, ${name}, ${euros(unitCost(offer), 4)} por ${priceBasis(offer)}, ${dateLabel(offer.date)}${offer.bought ? ", compra registrada" : ""}`} onClick={onOpen}>
       <ProductIcon product={product} />
       <span className="baby-offer-info">
         <span className="baby-offer-title">
@@ -691,7 +706,7 @@ function OfferRow({ offer, product, onOpen }: { offer: Offer; product: Product; 
           {offer.bought && <Check size={14} className="shrink-0 baby-positive" aria-hidden="true" />}
         </span>
         <span className="baby-offer-meta">
-          <span className="baby-offer-price"><strong>{euros(unitCost(offer), 4)}</strong><span>/ud.</span></span>
+          <span className="baby-offer-price"><strong>{euros(unitCost(offer), 4)}</strong><span>/{priceUnit(offer)}</span></span>
           <span className="baby-offer-shop">{offer.shop}</span>
         </span>
       </span>
@@ -718,12 +733,12 @@ function OfferDetail({ offer, product, offers, disabled, onClose, onEdit, onRemo
         onClick={onRemove} aria-label={`Eliminar oferta: ${offer.shop}`}><Trash2 size={16} aria-hidden="true" /></button>
     </div>}>
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-primary/8 px-3 py-2">
-      <span className="text-xs font-semibold text-muted-foreground">Precio por unidad</span>
-      <strong className="text-2xl font-black tabular-nums text-primary">{euros(unitCost(offer), 4)}</strong>
+      <span className="text-xs font-semibold text-muted-foreground">Precio por {priceBasis(offer)}</span>
+      <strong className="text-2xl font-black tabular-nums text-primary">{euros(unitCost(offer), 4)}{measureOf(offer) === "volume" ? " / L" : ""}</strong>
     </div>
     <div className="mt-2"><BabyMetricPair>
       <div className="baby-metric"><dt className="text-xs text-muted-foreground">Precio total</dt><dd className="wrap-anywhere text-sm font-bold tabular-nums">{euros(total(offer))}</dd></div>
-      <div className="baby-metric"><dt className="text-xs text-muted-foreground">Unidades</dt><dd className="text-sm font-bold tabular-nums">{units(offer)}</dd></div>
+      <div className="baby-metric"><dt className="text-xs text-muted-foreground">{measureOf(offer) === "volume" ? "Cantidad" : "Unidades"}</dt><dd className="text-sm font-bold tabular-nums">{measureOf(offer) === "volume" ? quantityLabel(units(offer), offer) : units(offer)}</dd></div>
     </BabyMetricPair></div>
     {(offer.terms || offer.gift) && <div className="mt-2 rounded-xl border border-border bg-muted/25 px-2.5 py-1.5 text-xs">
       <p className="font-semibold">Comentario</p>
@@ -731,7 +746,7 @@ function OfferDetail({ offer, product, offers, disabled, onClose, onEdit, onRemo
     </div>}
     {(ref || offer.bought) && <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
       {ref && <p className={`text-xs font-semibold ${(ref.change ?? 0) <= -1 ? "baby-positive" : "text-muted-foreground"}`}>{comparisonText(ref).split(" · ")[0]}</p>}
-      {offer.bought && <p className="flex items-center gap-1 text-xs font-bold text-primary"><Check size={13} aria-hidden="true" />{offer.boughtUnits === undefined ? "Compra registrada" : `Compradas: ${offer.boughtUnits} ud.`}</p>}
+      {offer.bought && <p className="flex items-center gap-1 text-xs font-bold text-primary"><Check size={13} aria-hidden="true" />{offer.boughtUnits === undefined ? "Compra registrada" : `Compradas: ${quantityLabel(offer.boughtUnits, offer)}`}</p>}
     </div>}
   </BabyDialog>;
 }

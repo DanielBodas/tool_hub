@@ -1,5 +1,36 @@
-export type Product = { id: string; category: string; name: string; size: string; stock: number; minimum: number; archived?: boolean };
-export type Offer = {
+export type Measure = "unit" | "volume";
+export type QuantityUnit = "ud" | "ml" | "L";
+type Measured = { measure?: Measure };
+export const measureOf = (value?: Measured): Measure => value?.measure ?? "unit";
+export const quantityMeasure = (unit: QuantityUnit): Measure => unit === "ud" ? "unit" : "volume";
+export const defaultQuantityUnit = (value?: Measured): QuantityUnit => measureOf(value) === "volume" ? "L" : "ud";
+export const priceUnit = (value?: Measured) => measureOf(value) === "volume" ? "L" : "ud.";
+export const priceBasis = (value?: Measured) => measureOf(value) === "volume" ? "litro" : "unidad";
+export const maxOfferQuantity = (value?: Measured) => measureOf(value) === "volume" ? 1_000_000 : 10_000;
+
+// Volumes are stored in whole millilitres; display and prices use litres.
+export function parseQuantity(raw: string, unit: QuantityUnit, min = 1, max = 1_000_000) {
+  const clean = raw.trim();
+  if (!(unit === "L" ? /^\d{1,7}([.,]\d{1,3})?$/.test(clean) : /^\d{1,7}$/.test(clean))) return NaN;
+  const value = Math.round(Number(clean.replace(",", ".")) * (unit === "L" ? 1000 : 1));
+  return Number.isSafeInteger(value) && value >= min && value <= max ? value : NaN;
+}
+export const quantityInputValue = (quantity: number, unit: QuantityUnit) =>
+  String(unit === "L" ? quantity / 1000 : quantity).replace(".", ",");
+export function quantityLabel(quantity: number, value?: Measured) {
+  const volume = measureOf(value) === "volume";
+  const amount = new Intl.NumberFormat("es-ES", { maximumFractionDigits: 3 }).format(volume ? quantity / 1000 : quantity);
+  return `${amount} ${volume ? "L" : "ud."}`;
+}
+export function changeQuantityUnit(raw: string, previous: QuantityUnit, next: QuantityUnit) {
+  if (previous === next) return raw;
+  if (quantityMeasure(previous) !== quantityMeasure(next)) return "";
+  const quantity = parseQuantity(raw, previous, 0, Number.MAX_SAFE_INTEGER);
+  return Number.isFinite(quantity) ? quantityInputValue(quantity, next) : "";
+}
+
+export type Product = Measured & { id: string; category: string; name: string; size: string; stock: number; minimum: number; archived?: boolean };
+export type Offer = Measured & {
   id: string; productId: string; shop: string; url: string; date: string; until: string;
   packs: number; unitsPerPack: number; freeUnits: number; price: number; shipping: number;
   gift: string; terms: string; regular: boolean; bought: boolean; boughtUnits?: number; historical?: boolean;
@@ -59,10 +90,11 @@ export function calculatorHistory(offers: Offer[], productId: string) {
 
 const cleanProductName = (name: string) => name.trim().replace(/\s+/g, " ").normalize("NFC");
 
-export function namedProduct(products: Product[], name: string, id: string, existing?: Product) {
+export function namedProduct(products: Product[], name: string, id: string, existing?: Product, measure: Measure = measureOf(existing)) {
   const normalized = cleanProductName(name);
   if (!normalized || normalized.length > 90) return { error: "Introduce un nombre de hasta 90 caracteres." } as const;
-  const product = existing ? { ...existing, name: normalized } : { id, name: normalized, category: "Productos", size: "", stock: 0, minimum: 0 };
+  const product: Product = existing ? { ...existing, name: normalized } : { id, name: normalized, category: "Productos", size: "", stock: 0, minimum: 0 };
+  if (measure === "volume" || existing?.measure !== undefined) product.measure = measure;
   const display = cleanProductName(productName(product)).toLocaleLowerCase("es");
   if (products.some(p => !p.archived && p.id !== product.id && cleanProductName(productName(p)).toLocaleLowerCase("es") === display)) {
     return { error: "Ya tienes un producto con ese nombre." } as const;
@@ -156,7 +188,7 @@ export function undoPurchase(inventory: Inventory, offerId: string, withdraw: nu
 }
 
 export const total = (offer: Pick<Offer, "price" | "shipping">) => offer.price + offer.shipping;
-export const unitCost = (offer: OfferAmounts) => total(offer) / units(offer);
+export const unitCost = (offer: OfferAmounts) => total(offer) / (units(offer) / (measureOf(offer) === "volume" ? 1000 : 1));
 export const euros = (cents: number, precision = 2) =>
   new Intl.NumberFormat("es-ES", { style: "currency", currency: "EUR", maximumFractionDigits: precision }).format(cents / 100);
 export const today = () => new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Madrid" }).format(new Date());
@@ -174,7 +206,7 @@ export function estimate(offer: OfferAmounts & Pick<Offer, "date" | "productId">
   const cutoff = Date.parse(offer.date) - 180 * 86400000;
   const seen = new Set<string>();
   const entries = offers.filter(o => {
-    if (!o.date || !offer.date || o.id === offer.id || o.productId !== offer.productId || o.date > offer.date || Date.parse(o.date) < cutoff) return false;
+    if (measureOf(o) !== measureOf(offer) || !o.date || !offer.date || o.id === offer.id || o.productId !== offer.productId || o.date > offer.date || Date.parse(o.date) < cutoff) return false;
     const key = [o.shop.toLowerCase(), o.date, o.regular, o.packs, o.unitsPerPack, o.freeUnits, o.price, o.shipping].join("|");
     if (seen.has(key)) return false;
     seen.add(key);
@@ -216,20 +248,20 @@ export function validInventory(v: unknown): v is Inventory {
       keys.add(shopKey(name));
     }
   }
-  const products = new Set<string>();
+  const products = new Map<string, Measure>();
   for (const p of v.products) {
     if (!object(p) || !id(p.id) || products.has(p.id) || !str(p.category, 40, true) || !str(p.name, 90, true) ||
-        !str(p.size, 35, p.category === "Pañales") || !int(p.stock, 0, 1000000) || !int(p.minimum, 0, 1000000) ||
+        (p.measure !== undefined && p.measure !== "unit" && p.measure !== "volume") || !str(p.size, 35, p.category === "Pañales") || !int(p.stock, 0, 1000000) || !int(p.minimum, 0, 1000000) ||
         (p.archived !== undefined && typeof p.archived !== "boolean")) return false;
-    products.add(p.id);
+    products.set(p.id, p.measure === "volume" ? "volume" : "unit");
   }
   const offerIds = new Set<string>();
   for (const o of v.offers) {
     if (!object(o) || !id(o.id) || offerIds.has(o.id) || !id(o.productId) || !products.has(o.productId) ||
-        !str(o.shop, 90, true) || !url(o.url) || (!date(o.date) && !(o.date === "" && o.historical === true)) ||
+        (o.measure !== undefined && o.measure !== "unit" && o.measure !== "volume") || (o.measure ?? "unit") !== products.get(o.productId) || !str(o.shop, 90, true) || !url(o.url) || (!date(o.date) && !(o.date === "" && o.historical === true)) ||
         (o.historical !== undefined && typeof o.historical !== "boolean") ||
         (o.until !== "" && (!o.date || !date(o.until) || o.until < o.date)) ||
-        !int(o.packs, 1, 1000) || !int(o.unitsPerPack, 1, 10000) || !int(o.freeUnits, 0, 10000) ||
+        !int(o.packs, 1, 1000) || !int(o.unitsPerPack, 1, o.measure === "volume" ? 1000000 : 10000) || !int(o.freeUnits, 0, o.measure === "volume" ? 1000000 : 10000) ||
         !int(o.price, 0, 10000000) || !int(o.shipping, 0, 10000000) || !str(o.gift, 180) ||
         !str(o.terms, 260) || typeof o.regular !== "boolean" || typeof o.bought !== "boolean" ||
         (o.boughtUnits !== undefined && (!o.bought || !int(o.boughtUnits, 1, 1000000)))) return false;
@@ -238,14 +270,15 @@ export function validInventory(v: unknown): v is Inventory {
   return true;
 }
 
-export type OfferAmounts = Pick<Offer, "packs" | "unitsPerPack" | "freeUnits" | "price" | "shipping">;
+export type OfferAmounts = Pick<Offer, "measure" | "packs" | "unitsPerPack" | "freeUnits" | "price" | "shipping">;
 
-export function quickUnitPrice(price: string, quantity: string) {
+export function quickUnitPrice(price: string, quantity: string, quantityUnit: QuantityUnit = "ud") {
   const format = price.trim();
   const count = quantity.trim();
   const priceCents = /^\d{1,6}([.,]\d{1,2})?$/.test(format) ? Math.round(Number(format.replace(",", ".")) * 100) : NaN;
-  const quantityTotal = /^\d{1,5}$/.test(count) ? Number(count) : NaN;
-  if (!int(quantityTotal, 1, 10000) || !int(priceCents, 0, 10000000)) return null;
-  const amounts: OfferAmounts = { packs: 1, unitsPerPack: quantityTotal, freeUnits: 0, price: priceCents, shipping: 0 };
+  const measure = quantityMeasure(quantityUnit);
+  const quantityTotal = parseQuantity(count, quantityUnit, 1, maxOfferQuantity({ measure }));
+  if (!Number.isFinite(quantityTotal) || !int(priceCents, 0, 10000000)) return null;
+  const amounts: OfferAmounts = { ...(measure === "volume" ? { measure } : {}), packs: 1, unitsPerPack: quantityTotal, freeUnits: 0, price: priceCents, shipping: 0 };
   return { amounts, totalUnits: units(amounts), totalCents: total(amounts), centsPerUnit: unitCost(amounts) };
 }
