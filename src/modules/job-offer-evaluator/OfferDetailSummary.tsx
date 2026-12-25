@@ -16,7 +16,7 @@ export function OfferDetailSummary({offer,result,modality,gates}:{offer:JobOffer
     </div>
     <dl className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5 sm:gap-4">
       <div className="order-2 min-w-0 rounded-lg bg-primary/10 px-2.5 py-1.5 sm:px-5">
-        <dt className="text-[11px] font-bold leading-tight text-primary">Nota total</dt>
+        <dt className="text-[11px] font-bold leading-tight text-primary">{result.missingRequired||result.missingOptional?"Puntos conocidos":"Nota total"}</dt>
         <dd className="text-[clamp(1.35rem,6vw,1.9rem)] font-black leading-tight tracking-tight tabular-nums text-primary">{pointsText(total)}</dd>
         {totalMax>0&&<span className="block text-[10px] leading-tight text-muted-foreground">de {pointsText(totalMax)} pt</span>}
       </div>

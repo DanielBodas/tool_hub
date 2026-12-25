@@ -13,6 +13,7 @@ import {upgradeDevelopmentDefaults} from "@/modules/job-offer-evaluator/developm
 import {addTeamClimateDefault,renameClimateDefault} from "@/modules/job-offer-evaluator/teamClimate";
 import {isWorkHoursPerDay} from "@/modules/job-offer-evaluator/workCalendar";
 import {annualizeGrossSalary} from "@/modules/job-offer-evaluator/bonusAmount";
+import {validApplication,validApplicationStatus} from "@/modules/job-offer-evaluator/opportunity";
 import type { Concept, ConceptGroup, JobOffer } from "@/modules/job-offer-evaluator/types";
 
 loadAllToolEnvs();
@@ -57,7 +58,7 @@ function validWorkspace(data:Record<string,unknown>){
         : optional(c.scorePoints,validScorePoints))&&
       optional(c.scoreZero,number)&&optional(c.scoreTen,number)&&optional(c.bonusPoints,v=>number(v,0,20))&&
       optional(c.personalWeight,v=>number(v,0,100))&&optional(c.monetaryEquivalencePerUnit,number))&&
-    data.offers.every(o=>text(o.title)&&text(o.company)&&records(o.values,v=>typeof v==="boolean"||number(v))&&validateBenefitValues(o.values as JobOffer["values"])&&
+    data.offers.every(o=>text(o.title)&&text(o.company)&&optional(o.status,validApplicationStatus)&&optional(o.application,validApplication)&&records(o.values,v=>typeof v==="boolean"||number(v))&&validateBenefitValues(o.values as JobOffer["values"])&&
       optional(o.annualBonusPercent,v=>v===null||number(v,0))&&
       optional(o.personalScores,v=>records(v,n=>number(n,0,10)))&&optional(o.conceptNotes,v=>records(v,text))&&
       optional(o.commuteKmOneWay,v=>number(v,0))&&optional(o.commuteMinutesRoundTrip,v=>number(v,0,1440))&&

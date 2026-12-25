@@ -3,15 +3,16 @@
 import {BriefcaseBusiness, CalendarClock, ChartNoAxesCombined, Check, ChevronDown, Gauge, Layers, ShieldCheck, Wallet} from "lucide-react";
 import type {ReactNode} from "react";
 
-export type OfferFormSection = "position" | "evaluation";
+export type OfferFormSection = "position" | "evaluation" | "application";
 
 const steps = [
   {id:"position", title:"Puesto", Icon:BriefcaseBusiness},
   {id:"evaluation", title:"Evaluación", Icon:Gauge},
+  {id:"application", title:"Candidatura", Icon:CalendarClock},
 ] as const;
 
 export function OfferFormNavigation({active,onSelect}:{active:OfferFormSection;onSelect:(step:OfferFormSection)=>void}){
-  return <nav aria-label="Secciones de la oferta" className="grid grid-cols-2 gap-1 rounded-lg bg-muted/75 p-0.5">
+  return <nav aria-label="Secciones de la oferta" className="grid grid-cols-3 gap-1 rounded-lg bg-muted/75 p-0.5">
     {steps.map(({id,title,Icon})=><button type="button" key={id} id={`offer-tab-${id}`}
       aria-controls={`offer-step-${id}`} aria-pressed={active===id} onClick={()=>onSelect(id)}
       className="flex min-h-11 min-w-0 items-center justify-center gap-1.5 rounded-md px-1.5 text-xs font-bold text-muted-foreground hover:bg-card/70 aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-2xs">

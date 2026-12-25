@@ -56,7 +56,26 @@ export type OfferStatus =
   | "negotiating"   // En Negociación
   | "interviewing"  // En Proceso
   | "accepted"      // Oferta Aceptada
-  | "discarded";    // Descartada
+  | "discarded"     // Descartada (legacy)
+  | "saved"
+  | "applied"
+  | "hr_interview"
+  | "technical_interview"
+  | "final_interview"
+  | "hr_offer"
+  | "rejected"
+  | "cancelled"
+  | "withdrawn";
+
+export type SalaryRange = {min?:number;max?:number};
+export type ApplicationEvent = {status:OfferStatus;date:string;note?:string};
+export type JobApplication = {
+  sourceUrl?:string;
+  description?:string;
+  advertisedSalary?:SalaryRange;
+  targetSalary?:SalaryRange;
+  history?:ApplicationEvent[];
+};
 
 export type WorkModality = "presencial" | "hibrido" | "remoto";
 
@@ -69,6 +88,7 @@ export interface JobOffer {
   officeDaysPerWeek?: number;             // On-site days (0 for remote, 5 for office, 1-4 for hybrid)
   isCurrent: boolean;
   status: OfferStatus;
+  application?: JobApplication;
   notes?: string;
   values: Record<string, number | boolean>;
   annualBonusPercent?: number | null;      // Absent: amount in values; null: percentage selected, not yet supplied
