@@ -102,10 +102,23 @@ try{
  const kpi=await page.getByRole("region",{name:"Salario para mejorar mi puesto"}).boundingBox();
  assert.ok(scoreBox.y<kpi.y,"Puntuación primero");
  assert.ok(scoreBox.height>kpi.height,"La puntuación debe tener más protagonismo");
- assert.equal(await page.getByText("Máxima mejora con",{exact:false}).count(),0);
+ assert.equal(await page.getByText("Mejor nota",{exact:true}).count(),0);
  if(process.env.JOB_DETAIL_SCREENSHOT)await page.screenshot({path:process.env.JOB_DETAIL_SCREENSHOT});
  await openSalary();
- await estimate.getByText("Con tu sueldo actual",{exact:false}).waitFor();
+ await estimate.getByText("Mismo sueldo",{exact:true}).waitFor();
+ const scenarios=page.getByRole("region",{name:"Simulación de puntos"});
+ await scenarios.getByText("Puesto actual",{exact:true}).waitFor();
+ await scenarios.getByRole("button",{name:"Ver desglose: Mínimo de mejora",exact:true}).waitFor();
+ if(process.env.JOB_SALARY_SMALL_SCREENSHOT)await page.screenshot({path:process.env.JOB_SALARY_SMALL_SCREENSHOT});
+ await fits("Cálculo salarial 320");
+ await scenarios.getByRole("button",{name:"Ver desglose: Mismo sueldo",exact:true}).click();
+ await page.getByLabel("Grupo de criterios").selectOption("g_flexibility");
+ const breakdown=page.getByRole("table",{name:"Desglose de puntos comparables"});
+ await breakdown.getByRole("row",{name:/Teletrabajo/}).waitFor();
+ assert.equal(await breakdown.getByRole("row",{name:/Salario bruto/}).count(),0);
+ await fits("Desglose salarial 320");
+ if(process.env.JOB_SALARY_BREAKDOWN_SCREENSHOT)await page.screenshot({path:process.env.JOB_SALARY_BREAKDOWN_SCREENSHOT});
+ await page.getByRole("button",{name:"Ver escenarios"}).click();
  await page.getByRole("button",{name:"Volver al resumen"}).click();
  await section("Puntos");
  await page.getByRole("region",{name:"Puntos por grupo"}).waitFor();await fits("Grupos 320");
@@ -182,7 +195,7 @@ try{
  assert.equal(await page.locator("article").getByText("Fijo registrado",{exact:true}).count(),0);
  await demoCard.getByRole("button",{name:"Ver detalle"}).click();
  await openSalary();
- await page.getByRole("region",{name:"Salario para mejorar mi puesto"}).getByText("Máxima mejora con",{exact:false}).waitFor();
+ await page.getByRole("region",{name:"Salario para mejorar mi puesto"}).getByText("Mejor nota",{exact:true}).waitFor();
  await overflow();
  await page.getByRole("button",{name:"Cerrar editor"}).click();
  assert.equal(state.offers.filter(o=>o.id==="preview-job-opportunity-example").length,1);
@@ -241,9 +254,15 @@ try{
  assert.equal(await current.getByText("Fijo registrado",{exact:true}).count(),0);
  if(process.env.JOB_LIST_SCREENSHOT)await page.screenshot({path:process.env.JOB_LIST_SCREENSHOT});
  await current.getByRole("button",{name:"Ver detalle"}).click();
- await page.getByRole("region",{name:"Salario de referencia"}).getByText("60.000 € brutos/año",{exact:true}).waitFor();
+ await page.getByRole("region",{name:"Resumen de la oferta"}).waitFor();
+ assert.equal(await page.getByRole("region",{name:"Salario de referencia"}).count(),0);
+ assert.equal(await page.getByRole("region",{name:"Salario para mejorar mi puesto"}).count(),0);
  assert.equal(await page.getByRole("dialog").getByRole("button",{name:"Eliminar oferta"}).count(),0);
  await fits("Referencia resumen");
+ await section("Puntos");
+ await page.getByRole("button",{name:"Ver puntos de Retribución y beneficios"}).click();
+ await page.getByRole("button",{name:"Ver concepto Salario bruto fijo anual"}).click();
+ await page.getByRole("region",{name:"Retribución y beneficios"}).getByText(/60.000.*€/).last().waitFor();
  await page.getByRole("button",{name:"Cerrar editor"}).click();
  // Candidate was created before the missing reference: repair it from its detail without replacing it.
  const demo=previewOpportunity(createDecisionDemoOffers()[1]);
@@ -255,15 +274,19 @@ try{
  await openSalary();
  await salary.getByText("Falta un puesto actual",{exact:false}).waitFor();
  await salary.getByRole("button",{name:"Añadir puesto actual de ejemplo",exact:true}).click();
- await salary.getByText("Máxima mejora con",{exact:false}).waitFor();
+ await salary.getByText("Mejor nota",{exact:true}).waitFor();
  assert.equal(state.offers.length,2);
  assert.deepEqual(state.offers[0],demo);
  assert.equal(state.offers.find(o=>o.isCurrent).id,PREVIEW_REFERENCE_ID);
  assert.equal(state.offers.find(o=>o.isCurrent).values.c_salary_base,60000);
  assert.match(await salary.innerText(),/66\.000\s€.*96\.000\s€/);
- assert.match(await salary.innerText(),/66\.000\s€: \+\d/);
+ assert.match(await salary.getByRole("button",{name:"Ver desglose: Mínimo de mejora"}).innerText(),/66\.000\s€[\s\S]*\+\d/);
  if(process.env.JOB_SALARY_SCREENSHOT)await page.screenshot({path:process.env.JOB_SALARY_SCREENSHOT});
  await fits("Ejemplo salarial");
+ await salary.getByRole("button",{name:"Ver desglose: Mejor nota"}).click();
+ await page.getByLabel("Grupo de criterios").selectOption("");
+ assert.equal(await page.getByRole("table",{name:"Desglose de puntos comparables"}).locator("tbody tr").count(),4);
+ await fits("Desglose de ejemplo");
  await page.getByRole("button",{name:"Cerrar editor"}).click();
  // An explicit deep link opens the estimate and adds the missing sample pair only once.
  const existing={...createDecisionDemoOffers()[1],id:"existing-other-offer",title:"Candidatura existente"};
@@ -281,7 +304,7 @@ try{
  await page.goto(`http://127.0.0.1:${server.address().port}/?ejemplo=actual`);
  await page.getByRole("dialog",{name:"Senior Product Owner · ejemplo"}).waitFor();
  await openSalary();
- await salary.getByText("Máxima mejora con",{exact:false}).waitFor();
+ await salary.getByText("Mejor nota",{exact:true}).waitFor();
  assert.equal(state.offers.length,3);
  assert.deepEqual(state.offers[0],existing);
  assert.equal(state.offers.filter(o=>o.isCurrent).length,1);
@@ -296,7 +319,7 @@ try{
  await page.goto(`http://127.0.0.1:${server.address().port}/?ejemplo=actual`);
  await page.getByRole("dialog",{name:"Senior Product Owner · ejemplo"}).waitFor();
  await openSalary();
- await salary.getByText("Máxima mejora con",{exact:false}).waitFor();
+ await salary.getByText("Mejor nota",{exact:true}).waitFor();
  assert.equal(JSON.stringify(state),before);
  // A custom workspace with many requirements and groups still offers direct access by name.
  const originalState=state;
@@ -306,6 +329,9 @@ try{
  await page.goto(`http://127.0.0.1:${server.address().port}/`);
  await existingCard.getByRole("button",{name:"Ver detalle"}).click();
  await page.setViewportSize({width:320,height:680});
+ await openSalary();
+ await page.getByRole("button",{name:"Ver desglose: Fijo registrado"}).waitFor();
+ await fits("Salario registrado 320");
  await section("Mínimos");
  const gatePicker=page.getByLabel("Seleccionar requisito");
  await gatePicker.selectOption("check:requireDirectReports");
@@ -323,5 +349,5 @@ try{
  assert.equal(await page.getByRole("button",{name:"Añadir candidatura de ejemplo"}).count(),0);
  assert.equal(JSON.stringify(state),before);
  assert.deepEqual(errors,[]);
- console.log("Opportunity UI: automatic salary range, points, unordered activities, cancellation, global history, example, tabbed detail, direct concept selection, score-first salary KPI, quick closure, deletion, no scroll, example reference insertion, direct demo link, isolation, compact list (salary only in detail) and mobile widths passed.");
+ console.log("Opportunity UI: automatic salary range, points, unordered activities, cancellation, global history, example, tabbed detail, direct concept selection, score-first salary KPI with actual score explanation, quick closure, deletion, no scroll, example reference insertion, direct demo link, isolation, compact list (salary only in detail) and mobile widths passed.");
 } finally {await browser.close();await new Promise(r=>server.close(r))}

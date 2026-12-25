@@ -110,6 +110,39 @@ test("More preferred telework permits a lower salary, even without advertised pa
  assert.equal(improved.values.c_salary_base,undefined);
  assert.equal(result.coverage,100);
 });
+test("Salary explanations reconcile with the actual weighted simulation and isolate telework gains",()=>{
+ const ref={...current,officeDaysPerWeek:5,workModality:"presencial",values:{...current.values,c_telework:0}};
+ const offer={...current,id:"candidate",isCurrent:false,officeDaysPerWeek:2,workModality:"hibrido",values:{...current.values,c_telework:3}};
+ delete offer.values.c_salary_base;
+ const estimate=salaryImprovement(offer,ref,model);
+ const same=estimate.comparisonAt(estimate.currentSalary);
+ assert.equal(same.delta,estimate.currentDelta);
+ const salary=same.criteria.find(c=>c.conceptId==="c_salary_base");
+ assert.equal(salary.currentPoints,salary.offerPoints);
+ const telework=same.criteria.find(c=>c.conceptId==="c_telework");
+ assert.ok(telework.offerPoints>telework.currentPoints);
+ assert.ok(Math.abs(same.criteria.reduce((sum,c)=>sum+c.offerPoints,0)-same.offerPoints)<1e-8);
+ assert.ok(Math.abs(same.criteria.reduce((sum,c)=>sum+c.currentPoints,0)-same.currentPoints)<1e-8);
+ for(const band of estimate.bands){
+   assert.equal(estimate.comparisonAt(band.min).delta,band.minDelta);
+   assert.equal(estimate.comparisonAt(band.peakSalary).delta,band.peakDelta);
+ }
+ assert.equal(estimate.comparisonAt(-1),null);
+ assert.equal(offer.values.c_salary_base,undefined);
+ const onlySalary=salaryImprovement(newOffer,current,model).comparisonAt(60000);
+ assert.deepEqual(onlySalary.criteria.map(c=>c.conceptId),["c_salary_base"]);
+ assert.equal(onlySalary.delta,0);
+});
+test("Bonus percentage is recalculated in both the salary simulation and the visible explanation",()=>{
+ const offer={...current,id:"candidate",isCurrent:false,annualBonusPercent:10};
+ const estimate=salaryImprovement(offer,current,model);
+ const compared=estimate.comparisonAt(80000);
+ const simulated=evaluateJobOffers([withScenarioSalary(offer,model.concepts,80000)],model.concepts,model.groups,model.fuel,model.mealSaving)[0];
+ const all=simulated.groupResults.flatMap(g=>g.criteria);
+ for(const row of compared.criteria){
+   assert.ok(Math.abs(row.offerPoints-all.find(c=>c.conceptId===row.conceptId).points)<1e-8);
+ }
+});
 test("Missing data remain provisional, with only salary comparable if no conditions yet",()=>{
  const result=salaryImprovement(newOffer,current,model);
  assert.equal(result.comparableCount,1);

@@ -3,9 +3,10 @@ import {useMemo} from "react";
 import type { EvaluationResult, JobOffer } from "./types";
 import {markedGateIds,FIXED_GATE,type DecisionGates} from "./decisionGates";
 import {annualizeGrossSalary} from "./bonusAmount";
-import {applicationStageLabel,formatSalary,isClosedApplication,salaryImprovement,scoreBounds,currentApplicationStatus,type SalaryModel,type SalaryBand} from "./opportunity";
+import {applicationStageLabel,formatSalary,isClosedApplication,salaryImprovement,scoreBounds,currentApplicationStatus,type SalaryModel} from "./opportunity";
 import {pointsText} from "./PointsBreakdown";
 import {CalendarDays, Wallet, Info} from "lucide-react";
+import {SalaryCalculation,salaryBandLabel} from "./SalaryCalculation";
 
 export function StagePill({offer,onClick}:{offer:JobOffer;onClick?:()=>void}){
   const status=currentApplicationStatus(offer);
@@ -26,10 +27,6 @@ export function ProvisionalScore({result}:{result:EvaluationResult}){
 }
 const signedPoints=(value:number)=>`${value>0?"+":""}${pointsText(value)} pt`;
 const deltaColor=(value:number)=>value>0?"text-emerald-700 dark:text-emerald-400":value<0?"text-rose-700 dark:text-rose-400":"text-muted-foreground";
-function bandLabel(band:SalaryBand,limit:number){
-  const upper=band.max===limit?band.peakSalary:band.max;
-  return upper===band.min?(band.max===limit?`Desde ${formatSalary(band.min)}`:formatSalary(band.min)):`${formatSalary(band.min)} – ${formatSalary(upper)}`;
-}
 type SalaryProps={offer:JobOffer;reference?:JobOffer;model:SalaryModel;gates:DecisionGates};
 export function SalaryRecommendation({offer,reference,model,gates,compact=false,dense=false,onShowCalculation,onReferenceNeeded,onExampleReference}:{compact?:boolean;dense?:boolean;onShowCalculation?:()=>void;onReferenceNeeded?:()=>void;onExampleReference?:()=>void}&SalaryProps){
   const estimate=useMemo(()=>salaryImprovement(offer,reference,model),[offer,reference,model]);
@@ -45,17 +42,18 @@ export function SalaryRecommendation({offer,reference,model,gates,compact=false,
         <span className="flex shrink-0 items-center gap-1 text-[11px] font-semibold text-primary"><Info size={13} aria-hidden="true"/> Ver cálculo</span>
       </span>
       {primary&&estimate?<span className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-        <strong className="text-[clamp(0.95rem,4.2vw,1.15rem)] font-bold leading-tight tabular-nums">{bandLabel(primary,estimate.limit)}{estimate.bands.length>1&&<span className="ml-1 text-[10px] text-muted-foreground">+{estimate.bands.length-1} tramo(s)</span>}</strong>
+        <strong className="text-[clamp(0.95rem,4.2vw,1.15rem)] font-bold leading-tight tabular-nums">{salaryBandLabel(primary,estimate.limit)}{estimate.bands.length>1&&<span className="ml-1 text-[10px] text-muted-foreground">+{estimate.bands.length-1} tramo(s)</span>}</strong>
         <span className="rounded-md bg-emerald-500/10 px-1.5 py-0.5 text-xs font-bold text-emerald-700 dark:text-emerald-400">{signedPoints(primary.minDelta)} mín.</span>
       </span>:<span className="block text-xs font-semibold">{message}</span>}
       <span className="block text-[11px] leading-tight text-muted-foreground">{primary&&estimate?<>Bruto fijo anual · mejora de puntos{estimate.coverage<100?" · provisional":""}{gate!==undefined&&primary.min<gate?" · revisar mínimo":""}</>:"Consultar condiciones del cálculo"}</span>
     </button>
   </section>;
+  if(dense&&estimate?.comparisonAt)return <SalaryCalculation estimate={estimate} model={model} fixed={fixed} gate={gate}/>;
   return <section aria-label="Salario para mejorar mi puesto" className={`rounded-xl border border-primary/25 bg-primary/5 ${dense?"space-y-1.5 p-2.5":"space-y-2 p-3"}`}>
     <div className="flex items-center justify-between gap-2"><h3 className="flex items-center gap-1.5 text-xs font-black"><Wallet size={15} className="shrink-0 text-primary" aria-hidden="true"/> Salario para superar tu puesto actual</h3><span className="shrink-0 text-[10px] text-muted-foreground">Bruto fijo/año</span></div>
     {primary&&estimate?<div className="space-y-1">
       {estimate.bands.map(band=><div key={band.min}>
-        <strong className="block text-[clamp(1.05rem,4.7vw,1.3rem)] font-black leading-tight text-primary">{bandLabel(band,estimate.limit)}</strong>
+        <strong className="block text-[clamp(1.05rem,4.7vw,1.3rem)] font-black leading-tight text-primary">{salaryBandLabel(band,estimate.limit)}</strong>
         <p className="text-[11px] leading-snug text-muted-foreground"><strong className="text-emerald-700 dark:text-emerald-400">Mínimo {formatSalary(band.min)}: {signedPoints(band.minDelta)}</strong> · {band.max===estimate.limit?band.peakSalary===band.min?"Máxima mejora desde el mínimo probado.":dense?`Máxima mejora con ${formatSalary(band.peakSalary)}:`:`Máxima mejora con ${formatSalary(band.peakSalary)}; más salario no aumenta la nota máxima calculada.`:`Mejora en este tramo; máxima nota con ${formatSalary(band.peakSalary)}.`} <span className={`font-bold ${deltaColor(band.peakDelta)}`}>{signedPoints(band.peakDelta)}</span></p>
       </div>)}
       {primary.min===1000&&<p className="text-[11px] text-muted-foreground">Las condiciones ya compensan en el mínimo simulado; no es una recomendación de salario real.</p>}
