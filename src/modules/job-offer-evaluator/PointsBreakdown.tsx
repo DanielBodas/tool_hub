@@ -9,6 +9,7 @@ import {isMealBenefit,mealBenefit,mealTypes} from "./offerBenefits";
 import {careerLevelForOffer} from "./careerRubric";
 import {Meter} from "./VisualControls";
 import {isPendingScore,pendingScoreText} from "./PendingScore";
+import {DetailPages,useDetailPage} from "./DetailPages";
 import {DetailPath} from "./DetailPath";
 import {ChevronRight,Clock3} from "lucide-react";
 
@@ -59,11 +60,13 @@ export function PointsBreakdown({result,offer,concepts,fuel,mealSaving,formatVal
   const chooseGroup=(id:string|null)=>onNavigate({groupId:id,criterionId:null});
   const setCriterionId=(id:string)=>onNavigate({groupId,criterionId:id});
   const selected=allGroups.find(g=>g.groupId===groupId);
+  const sorted=[...(selected?.criteria??[])].sort((a,b)=>Number(isPendingScore(b))-Number(isPendingScore(a)));
+  const groupPages=useDetailPage(allGroups,4);
+  const conceptPages=useDetailPage(sorted,sorted.length<=6?6:5,groupId??"");
   if(selected){
-    const sorted=[...selected.criteria].sort((a,b)=>Number(isPendingScore(b))-Number(isPendingScore(a)));
     const activeId=criterionId&&sorted.some(item=>item.conceptId===criterionId)?criterionId:"";
-    // Every configured criterion remains directly visible in its group.
-    const shown=activeId?sorted.filter(item=>item.conceptId===activeId):sorted;
+    // Every configured criterion remains accessible on a bounded page.
+    const shown=activeId?sorted.filter(item=>item.conceptId===activeId):conceptPages.items;
     const pointsLabel=(item:typeof sorted[number])=>isPendingScore(item)?"Pendiente":item.maxPoints===0?"Sin peso":item.score10===null?"Sin dato":item.isExtra?`+${pointsText(item.points)} extra`:`${pointsText(item.points)} / ${pointsText(item.maxPoints)} pt`;
     return <section aria-label={selected.groupName} className="space-y-2.5">
       <header className="sticky top-0 z-10 bg-card">
@@ -118,11 +121,12 @@ export function PointsBreakdown({result,offer,concepts,fuel,mealSaving,formatVal
           </li>;
         })}
       </ul>
+      {!activeId&&<DetailPages {...conceptPages} label="Páginas de conceptos"/>}
     </section>;
   }
 
   return <section aria-label="Puntos por grupo" className="space-y-2.5">
-    {allGroups.map(g=>{
+    {groupPages.items.map(g=>{
       const pending=g.criteria.filter(isPendingScore).length;
       return <button type="button" key={g.groupId} aria-label={`Ver puntos de ${g.groupName}`} className="grid min-h-[4.25rem] w-full grid-cols-[minmax(0,1fr)_auto_1.25rem] items-center gap-x-2 gap-y-1 rounded-xl border border-border bg-card px-3 py-2.5 text-left hover:border-primary/35 hover:bg-muted/50 active:bg-primary/8 focus-visible:outline-2 focus-visible:outline-primary sm:px-3" onClick={()=>chooseGroup(g.groupId)}>
           <span className="min-w-0 text-sm font-bold leading-tight [overflow-wrap:anywhere]">{g.groupName}</span>
@@ -141,6 +145,7 @@ export function PointsBreakdown({result,offer,concepts,fuel,mealSaving,formatVal
           </span>
       </button>
     })}
+    <DetailPages {...groupPages} label="Páginas de grupos"/>
     {allGroups.length===0&&<p className="rounded-lg bg-muted/40 p-3 text-xs text-muted-foreground">No hay criterios de evaluación configurados.</p>}
   </section>;
 }

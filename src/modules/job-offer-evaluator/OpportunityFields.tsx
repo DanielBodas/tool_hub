@@ -2,7 +2,7 @@
 import {useState} from "react";
 import type {ApplicationEvent,JobOffer,OfferStatus} from "./types";
 import {activityDraft,applicationStages,applicationStageLabel,currentApplicationStatus,draftStatus,orderedApplicationEvents,saveActivityDraft,isClosedApplication,isClosedStatus,closingActivityDraft,closureReasons,type ActivityDraft,type OpportunityDraft} from "./opportunity";
-import {DetailSelect} from "./DetailSelect";
+import {DetailPages,useDetailPage} from "./DetailPages";
 import {inputStyle} from "./ScoringFields";
 import {CalendarDays,Check,Plus,Pencil,Trash2,X,SquareCheck} from "lucide-react";
 
@@ -100,14 +100,11 @@ export function OpportunityFields({draft,onChange,isCurrent}:{
 }
 export function ApplicationHistory({offer,onEdit,onCloseProcess}:{offer:JobOffer;onEdit?:()=>void;onCloseProcess?:(entry:ActivityDraft)=>string|undefined}){
   const events=offer.application?.history??[];
-  const [selection,setSelection]=useState("");
   const [closing,setClosing]=useState<ActivityDraft|null>(null);
   const [closureError,setClosureError]=useState("");
   const ordered=orderedApplicationEvents(events);
-  const selected=ordered.find(({index})=>String(index)===selection);
-  const choice=selected?String(selected.index):selection==="all"?"all":"";
-  // Timeline retains chronological ordering and every event, including out-of-order entries.
-  const shown=(selected?[selected]:choice==="all"?ordered:ordered.slice(0,3)).slice().reverse().map(({event})=>event);
+  const pages=useDetailPage(ordered,3);
+  const shown=pages.items.slice().reverse().map(({event})=>event);
   if(closing&&onCloseProcess)return <ClosureForm entry={closing} stage={currentApplicationStatus(offer)} lastDate={ordered[0]?.event.date} error={closureError} onChange={patch=>{setClosureError("");setClosing(entry=>entry?{...entry,...patch}:null);}} onCancel={()=>{setClosureError("");setClosing(null);}} onConfirm={()=>{const error=onCloseProcess(closing);if(error)setClosureError(error);else setClosing(null);}}/>;
   return <section aria-label="Historial de candidatura" className="space-y-2 rounded-xl border border-border bg-card p-3">
     <div className="space-y-1.5"><div><h3 className="text-sm font-black">Historial de candidatura</h3><p className="text-[11px] text-muted-foreground">{events.length} {events.length===1?"registro":"registros"} · {applicationStageLabel(currentApplicationStatus(offer))}</p></div>
@@ -115,10 +112,7 @@ export function ApplicationHistory({offer,onEdit,onCloseProcess}:{offer:JobOffer
         {onEdit&&<button type="button" className="flex min-h-10 flex-1 items-center justify-center gap-1 rounded-lg bg-primary/10 px-2 text-xs font-bold text-primary" onClick={onEdit}><Plus size={15} aria-hidden="true"/> Añadir actividad</button>}
         {onCloseProcess&&!isClosedApplication(offer)&&<button type="button" className="flex min-h-10 flex-1 items-center justify-center gap-1 rounded-lg border border-border px-2 text-xs font-bold text-muted-foreground hover:bg-muted" onClick={()=>{setClosureError("");setClosing(closingActivityDraft());}}><SquareCheck size={15} aria-hidden="true"/> Cerrar proceso</button>}
       </div>}</div>
-    {events.length>3&&<DetailSelect label="Seleccionar actividad del historial" value={choice} onChange={setSelection} options={[
-      {value:"",label:"Últimas 3 actividades"},{value:"all",label:"Todo el historial"},
-      ...ordered.map(({event,index})=>({value:String(index),label:formatDate(event.date)+" · "+applicationStageLabel(event.status)}))
-    ]}/>}
     <ActivityTimeline history={shown} compact/>
+    <DetailPages {...pages} label="Páginas del historial"/>
   </section>;
 }

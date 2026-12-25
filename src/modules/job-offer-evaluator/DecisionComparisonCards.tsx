@@ -1,7 +1,6 @@
 "use client";
 import {CircleCheck, CircleHelp, CircleX, Gift, ShieldCheck} from "lucide-react";
-import {useState} from "react";
-import {DetailSelect} from "./DetailSelect";
+import {DetailPages,useDetailPage} from "./DetailPages";
 import {Fold} from "./OfferLayout";
 import type {evaluateDecisionGates} from "./decisionGates";
 import {equityBenefit,mealBenefit,MEAL_ID,mealTypes} from "./offerBenefits";
@@ -46,19 +45,13 @@ function GateCheckList({checks}:{checks:GateResult["checks"]}){
 }
 
 export function OfferDecisionGates({result}:{result:GateResult}){
-  const [selectedId,setSelectedId]=useState("");
   const checks=orderedChecks(result.checks);
-  const selected=checks.find(check=>"check:"+check.id===selectedId);
-  const choice=selected?"check:"+selected.id:selectedId==="__all"?"__all":"";
-  const shown=selected?[selected]:choice==="__all"?checks:checks.slice(0,3);
+  const pages=useDetailPage(checks,3);
   return <section aria-label="Imprescindibles" className="space-y-2">
     <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-black">Imprescindibles</h3><GatePill state={result.state}/></div>
     {checks.length?<>
-      {checks.length>3&&<DetailSelect label="Seleccionar requisito" value={choice} onChange={setSelectedId} options={[
-        {value:"",label:"3 requisitos prioritarios"},{value:"__all",label:"Todos los requisitos"},
-        ...checks.map(check=>({value:"check:"+check.id,label:check.label+" · "+(check.state==="passes"?"Cumple":check.state==="fails"?"No cumple":"Pendiente")}))
-      ]}/>}
-      <GateCheckList checks={shown}/>
+      <GateCheckList checks={pages.items}/>
+      <DetailPages {...pages} label="Páginas de requisitos"/>
     </>:<p className="rounded-lg bg-muted/35 px-3 py-2 text-xs text-muted-foreground">{result.state==="reference"?"Es tu puesto de referencia. No se le aplican los mínimos.":"No hay mínimos configurados para este puesto."}</p>}
   </section>;
 }

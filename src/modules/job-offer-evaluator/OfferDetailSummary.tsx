@@ -11,7 +11,7 @@ export function OfferDetailSummary({offer,result,modality,gates}:{offer:JobOffer
   const provisional=bounds.coverage<100;
   const total=provisional?bounds.low:result.finalScore;
   const {baseMax,extraMax,totalMax}=scoreScale(result);
-  return <section aria-label="Resumen de la oferta" className="space-y-2.5 rounded-2xl border border-border bg-card p-3 sm:space-y-3 sm:p-5">
+  return <section aria-label="Resumen de la oferta" className="space-y-2 rounded-2xl border border-border bg-card p-2.5 sm:space-y-3 sm:p-5">
     <div className="space-y-1">
       <h3 className="break-words text-base font-bold leading-tight">{offer.company}</h3>
       <p className="text-sm leading-snug text-muted-foreground [overflow-wrap:anywhere]">{modality}</p>

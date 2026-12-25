@@ -267,3 +267,37 @@ test("Better telework lowers target salary; a worse balance increases it",()=>{
  const comparison=better.comparisonAt(min);
  assert.equal(comparison.delta,Math.round((comparison.offerGlobal-comparison.currentGlobal)*10)/10);
 });
+
+test("Interview guidance includes parity and remains visible without an offer salary or passing hard gates",()=>{
+ const equivalent={...current,id:"candidate",isCurrent:false,values:{...current.values}};
+ delete equivalent.values.c_salary_base;
+ const same=salaryImprovement(equivalent,current,model);
+ assert.equal(same.interview.bands[0].min,60000);
+ assert.equal(same.interview.bands[0].minDelta,0);
+ assert.ok(same.interview.bands[0].targetDelta>=5);
+ const blocked=salaryImprovement(previewOpportunity(demo),current,model,{maxCommuteHoursPerWeek:4,minFixedAnnual:85000});
+ assert.equal(blocked.decision.kind,"blocked");
+ assert.equal(blocked.interview.bands[0].min,66000);
+ assert.equal(blocked.interview.bands[0].targetSalary,71000);
+ assert.ok(blocked.interview.bands[0].failedGates.some(c=>c.id==="maxCommuteHoursPerWeek"));
+ assert.ok(blocked.interview.bands[0].failedGates.some(c=>c.id==="minFixedAnnual"));
+ assert.equal(blocked.comparisonAt(blocked.interview.bands[0].min).delta,blocked.interview.bands[0].minDelta);
+ assert.ok(blocked.coverage<100);
+ const onlySalary=salaryImprovement(newOffer,current,model);
+ assert.equal(onlySalary.interview.bands[0].min,60000);
+ assert.equal(onlySalary.comparableCount,1);
+});
+test("A score plateau qualifies at parity; genuinely worse known conditions do not",()=>{
+ const max={...current,values:{...current.values,c_salary_base:200000}};
+ const same={...max,id:"new",isCurrent:false};
+ const result=salaryImprovement(same,max,model);
+ assert.equal(result.interview.bestDelta,0);
+ assert.equal(result.interview.bands[0].minDelta,0);
+ assert.equal(result.interview.bands[0].min,result.interview.bands[0].targetSalary);
+ const betterReference={...max,workModality:"remoto",officeDaysPerWeek:0,values:{...max.values,c_telework:5}};
+ const worse={...same,workModality:"presencial",officeDaysPerWeek:5,values:{...same.values,c_telework:0}};
+ const impossible=salaryImprovement(worse,betterReference,model);
+ assert.equal(impossible.coverage,100);
+ assert.equal(impossible.interview.bands.length,0);
+ assert.ok(impossible.interview.bestDelta<0);
+});
