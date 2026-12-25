@@ -4,15 +4,17 @@ import { useId } from "react";
 import { Package, Plus, Store, Trash2 } from "lucide-react";
 import { BabyDialog } from "./BabyDialog";
 import { BabyField, babyInput, babyPrimary } from "./BabyControls";
+import { MeasureField } from "./QuantityControls";
+import type { Measure } from "./model";
 
 const settings = {
   product: { icon: Package, group: "Productos", label: "Nombre del producto", example: "Ej. Pañales Dodot", save: "Guardar producto", help: "Guárdalo una vez y selecciónalo al registrar una oferta." },
   shop: { icon: Store, group: "Tiendas", label: "Nombre de la tienda o web", example: "Ej. Carrefour", save: "Guardar tienda", help: "Guárdala una vez y selecciónala al registrar una oferta." },
 } as const;
 
-export function NameRegistry({ kind, initial, names = [], saving, error, onSave, onClose, onRemove }: {
+export function NameRegistry({ kind, initial, names = [], saving, error, onSave, onClose, onRemove, measure = "unit", canChangeMeasure = false }: {
   kind: "product" | "shop"; initial?: string; names?: string[]; saving: boolean; error: string;
-  onSave: (name: string) => void; onClose: () => void; onRemove?: () => void;
+  onSave: (name: string, measure: Measure) => void; measure?: Measure; canChangeMeasure?: boolean; onClose: () => void; onRemove?: () => void;
 }) {
   const id = useId();
   const { icon: Icon, group, label, example, save, help } = settings[kind];
@@ -29,12 +31,14 @@ export function NameRegistry({ kind, initial, names = [], saving, error, onSave,
     </div>}>
     <form id={id} className="space-y-2" onSubmit={event => {
       event.preventDefault();
-      onSave(String(new FormData(event.currentTarget).get("name") ?? ""));
+      const data = new FormData(event.currentTarget);
+      onSave(String(data.get("name") ?? ""), data.get("measure") === "volume" ? "volume" : data.has("measure") ? "unit" : measure);
     }}>
       <BabyField title={label}>
         <input name="name" className={babyInput} required maxLength={90} defaultValue={initial} placeholder={example} />
       </BabyField>
-      {initial === undefined && <p className="text-xs text-muted-foreground">{help}</p>}
+      {kind === "product" && (canChangeMeasure ? <MeasureField initial={measure} /> : <p className="text-xs text-muted-foreground">Medida: {measure === "volume" ? "volumen (ml / L)" : "unidades"} · Conservada para el stock y el historial.</p>)}
+      {initial === undefined && kind === "shop" && <p className="text-xs text-muted-foreground">{help}</p>}
       {error && <p role="alert" className="text-sm font-medium text-destructive">{error}</p>}
     </form>
     {initial === undefined && names.length > 0 && <div className="mt-3 space-y-1">

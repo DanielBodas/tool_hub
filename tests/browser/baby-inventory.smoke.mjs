@@ -79,7 +79,7 @@ try {
   assert.equal((await (await page.request.get(api)).json()).products.length, 0);
   await page.getByRole("button", {name:"Añadir producto"}).click();
   const productRegister = page.getByRole("dialog",{name:"Añadir producto"});
-  await expect(productRegister.locator("form").locator("input, select")).toHaveCount(1);
+  await expect(productRegister.locator("form").locator("input, select")).toHaveCount(2);
   await productRegister.getByLabel("Nombre del producto").fill("Pañales");
   if (process.env.BABY_SCREENSHOTS) await page.screenshot({path:process.env.BABY_SCREENSHOTS + "-register.png",fullPage:true});
   await productRegister.getByRole("button", {name:"Guardar producto"}).click();
@@ -668,6 +668,26 @@ try {
   await page.getByRole("button",{name:"Nueva oferta",exact:true}).click();
   await expect(firstOfferForm.getByRole("combobox",{name:"Producto",exact:true}).locator("option").filter({hasText:"Champú demo"})).toHaveCount(1);
   await firstOfferForm.getByRole("button",{name:"Volver sin guardar"}).click();
+  await launch.click();
+  await calculator.getByLabel("Unidad de medida").selectOption("L");
+  await calculator.getByLabel("Precio total (€)").fill("2,00");
+  await calculator.getByLabel("Cantidad total").fill("0,2");
+  await expect(calculator.getByRole("status")).toContainText("10,00");
+  await expect(calculator.getByRole("status")).toContainText("/ L");
+  await calculator.getByLabel("Unidad de medida").selectOption("ml");
+  await expect(calculator.getByLabel("Cantidad total")).toHaveValue("200");
+  await expect(calculator.getByRole("status")).toContainText("10,00");
+  await calculator.getByRole("button", {name:"Anotar oferta"}).click();
+  await firstOfferForm.getByRole("combobox",{name:"Producto",exact:true}).selectOption({label:"+ Nuevo producto"});
+  await firstOfferForm.getByLabel("Nombre del nuevo producto").fill("Gel de ducha demo");
+  await firstOfferForm.getByLabel("Tienda o web").selectOption({label:"Tienda A"});
+  await expect(firstOfferForm.getByLabel("Cantidad total")).toHaveValue("0,2");
+  await firstOfferForm.getByRole("button",{name:"Guardar oferta"}).click();
+  await expect(page.getByRole("button",{name:/^Ver oferta: Tienda A, Gel de ducha demo/})).toBeVisible();
+  const volumeData = await (await page.request.get(api)).json();
+  const volumeProduct = volumeData.products.find(p => p.name === "Gel de ducha demo");
+  assert.equal(volumeProduct.measure, "volume");
+  assert.equal(volumeData.offers.find(o => o.productId === volumeProduct.id).unitsPerPack, 200);
   assert.deepEqual(errors, []);
   console.log("Mobile smoke: private access, dashboard, stock, price comparison, purchase and reload.");
 } finally {
