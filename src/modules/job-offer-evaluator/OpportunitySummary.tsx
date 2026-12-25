@@ -5,8 +5,9 @@ import type {DecisionGates} from "./decisionGates";
 import {annualizeGrossSalary} from "./bonusAmount";
 import {applicationStageLabel,isClosedApplication,salaryImprovement,scoreBounds,currentApplicationStatus,type SalaryModel} from "./opportunity";
 import {pointsText} from "./PointsBreakdown";
-import {CalendarDays, Wallet, ChevronRight, ArrowLeft} from "lucide-react";
+import {CalendarDays, Wallet, ChevronRight} from "lucide-react";
 import {SalaryCalculation,salaryVerdict} from "./SalaryCalculation";
+import {DetailPath} from "./DetailPath";
 
 export function StagePill({offer,onClick}:{offer:JobOffer;onClick?:()=>void}){
   const status=currentApplicationStatus(offer);
@@ -46,7 +47,7 @@ export function SalaryRecommendation({offer,reference,model,gates,compact=false,
   </section>;
   if(dense&&estimate?.comparisonAt)return <SalaryCalculation estimate={estimate} model={model} onBack={onBack}/>;
   return <section aria-label="Salario para mejorar mi puesto" className="space-y-2 rounded-xl border border-border bg-card p-3">
-    <div className="flex flex-wrap items-center justify-between gap-2">{onBack&&<button type="button" aria-label="Atrás al resumen" className="flex min-h-10 items-center gap-1 rounded-lg border border-primary/25 bg-primary/5 px-2 text-xs font-bold text-primary" onClick={onBack}><ArrowLeft size={16}/> Atrás</button>}<h3 className="flex items-center gap-1.5 text-xs font-bold text-muted-foreground"><Wallet size={15} className="shrink-0" aria-hidden="true"/> Salario objetivo</h3>{provisional&&<span className="text-xs font-semibold text-amber-800 dark:text-amber-400">Provisional</span>}</div>
+    <div className="flex items-center justify-between gap-2">{onBack?<DetailPath compact items={[{label:"Resumen",onSelect:onBack},{label:"Salario objetivo"}]}/>:<h3 className="flex items-center gap-1.5 text-xs font-bold text-muted-foreground"><Wallet size={15} className="shrink-0" aria-hidden="true"/> Salario objetivo</h3>}{provisional&&<span className="shrink-0 whitespace-nowrap text-xs font-semibold text-amber-800 dark:text-amber-400">Provisional</span>}</div>
     <strong className={`block text-lg font-black leading-tight tabular-nums ${tone}`}>{verdict.title}</strong>
     <p className="text-xs leading-snug text-muted-foreground">{verdict.detail}</p>
     {band&&!compact&&<p className="text-xs leading-snug text-muted-foreground">Se calcula con todos los criterios comparables, no solo el sueldo. {estimate!.coverage}% del peso evaluado.</p>}

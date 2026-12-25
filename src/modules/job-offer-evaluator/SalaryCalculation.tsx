@@ -1,9 +1,9 @@
 "use client";
-import {useState} from "react";
-import {ArrowLeft,ChevronRight,Wallet} from "lucide-react";
+import {useState,useEffect,useRef} from "react";
+import {ChevronRight,Wallet} from "lucide-react";
 import {formatSalary,SALARY_STEP,SALARY_TARGET_GAIN,type SalaryModel,type SalaryPointComparison,type SalaryDecisionBand,type salaryImprovement} from "./opportunity";
 import {pointsText} from "./PointsBreakdown";
-import {DetailSelect} from "./DetailSelect";
+import {DetailPath} from "./DetailPath";
 
 export type SalaryEstimate=NonNullable<ReturnType<typeof salaryImprovement>>;
 const signed=(n:number)=>`${n>0?"+":""}${pointsText(n)} pt`;
@@ -46,7 +46,7 @@ function ScoreComparison({comparison,coverage,heading,pendingGates}:{comparison:
   </section>;
 }
 
-function ComparisonTable({comparison,model,groupId}:{comparison:SalaryPointComparison;model:SalaryModel;groupId:string}){
+function ComparisonTable({comparison,model,groupId,onSelectGroup}:{comparison:SalaryPointComparison;model:SalaryModel;groupId:string;onSelectGroup:(id:string)=>void}){
   const rows=comparison.criteria;
   const grouped=model.groups.flatMap(group=>{
     const concepts=rows.filter(row=>model.concepts.find(c=>c.id===row.conceptId)?.groupId===group.id);
@@ -56,7 +56,7 @@ function ComparisonTable({comparison,model,groupId}:{comparison:SalaryPointCompa
   return <table aria-label="Desglose de puntos comparables" className="w-full table-fixed text-xs leading-snug">
     <thead className="bg-muted/50 text-muted-foreground"><tr><th className="w-[45%] px-2 py-2.5 text-left font-semibold">{groupId?"Concepto":"Grupo"}</th><th className="px-1 text-right font-semibold">Actual</th><th className="px-1 text-right font-semibold">Oferta</th><th className="px-2 text-right font-semibold">Dif.</th></tr></thead>
     <tbody className="divide-y divide-border/70">
-      {shown.map(row=><tr key={row.id}><th scope="row" className="break-words px-2 py-2.5 text-left font-medium">{row.label}</th><td className="px-1 text-right tabular-nums">{pointsText(row.current)}</td><td className="px-1 text-right tabular-nums">{pointsText(row.offer)}</td><td className={`px-2 text-right font-bold tabular-nums ${deltaTone(row.offer-row.current)}`}>{pointsText(Math.round((row.offer-row.current)*100)/100)}</td></tr>)}
+      {shown.map(row=><tr key={row.id}><th scope="row" className="break-words px-2 py-2.5 text-left font-medium">{groupId?row.label:<button type="button" aria-label={`Ver desglose de ${row.label}`} onClick={()=>onSelectGroup(row.id)} className="flex min-h-7 w-full items-center gap-1 text-left font-semibold text-primary hover:underline focus-visible:outline-2 focus-visible:outline-primary"><span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{row.label}</span><ChevronRight size={13} className="shrink-0" aria-hidden="true"/></button>}</th><td className="px-1 text-right tabular-nums">{pointsText(row.current)}</td><td className="px-1 text-right tabular-nums">{pointsText(row.offer)}</td><td className={`px-2 text-right font-bold tabular-nums ${deltaTone(row.offer-row.current)}`}>{pointsText(Math.round((row.offer-row.current)*100)/100)}</td></tr>)}
     </tbody>
     {!groupId&&<tfoot className="border-t border-border bg-muted/30 font-bold"><tr><th scope="row" className="p-2 text-left">Total</th><td className="px-1 text-right tabular-nums">{pointsText(comparison.currentPoints)}</td><td className="px-1 text-right tabular-nums">{pointsText(comparison.offerPoints)}</td><td className={`px-2 text-right tabular-nums ${deltaTone(comparison.delta)}`}>{pointsText(comparison.delta)}</td></tr></tfoot>}
   </table>;
@@ -64,6 +64,7 @@ function ComparisonTable({comparison,model,groupId}:{comparison:SalaryPointCompa
 
 /** Show the decision first. All conditions and points use the evaluator's existing weights. */
 export function SalaryCalculation({estimate,model,onBack}:{estimate:SalaryEstimate;model:SalaryModel;onBack?:()=>void}){
+  const contentRef=useRef<HTMLElement>(null);
   const [detail,setDetail]=useState(false);
   const [atMinimum,setAtMinimum]=useState(false);
   const [groupId,setGroupId]=useState("");
@@ -75,19 +76,27 @@ export function SalaryCalculation({estimate,model,onBack}:{estimate:SalaryEstima
   const salary=band?(atMinimum&&detail?band.min:band.targetSalary):decision.kind==="missing"||decision.kind==="blocked"?null:decision.bestSalary;
   const comparison=salary===null?null:estimate.comparisonAt?.(salary);
   const verdict=salaryVerdict(estimate,null,band);
-  const knownGroups=model.groups.filter(group=>comparison?.criteria.some(row=>model.concepts.find(c=>c.id===row.conceptId)?.groupId===group.id));
+  const selectedGroup=model.groups.find(group=>group.id===groupId);
+  const closeBreakdown=()=>{setDetail(false);setAtMinimum(false);setGroupId("");};
+  useEffect(()=>{
+    contentRef.current?.closest("[data-editor-body]")?.scrollTo({top:0});
+  },[detail,groupId]);
   const pending=estimate.coverage<100||!!band?.pendingGates.length;
   const heading=estimate.coverage===100?"Puntuación global":"Puntos comparables";
-  return <section aria-label="Salario para mejorar mi puesto" className="min-w-0 space-y-2.5">
+  return <section ref={contentRef} aria-label="Salario para mejorar mi puesto" className="min-w-0 space-y-2.5">
     {detail&&comparison?<div className="space-y-2.5">
-      <button type="button" className="flex min-h-11 items-center gap-1.5 rounded-lg border border-primary/25 bg-primary/5 px-3 text-xs font-bold text-primary" onClick={()=>{setDetail(false);setAtMinimum(false);setGroupId("");}}><ArrowLeft size={17} aria-hidden="true"/> Atrás al cálculo</button>
-      {band&&band.min!==band.targetSalary&&<DetailSelect label="Escenario de salario" value={atMinimum?"min":"target"} options={[{value:"target",label:`Objetivo · ${formatSalary(band.targetSalary)}`},{value:"min",label:`Mínimo · ${formatSalary(band.min)}`}]} onChange={id=>setAtMinimum(id==="min")}/>}
+      <div className="sticky top-0 z-10 bg-card">
+        <DetailPath label="Ruta del cálculo" items={[{label:"Salario objetivo",onSelect:closeBreakdown},{label:"Desglose",onSelect:groupId?()=>setGroupId(""):undefined}]}/>
+        {selectedGroup&&<h3 className="pb-1 text-sm font-bold leading-tight">{selectedGroup.name}</h3>}
+      </div>
+      {band&&band.min!==band.targetSalary&&<div role="group" aria-label="Escenario de salario" className="grid grid-cols-2 gap-1 rounded-lg bg-muted/75 p-1">
+        {[{min:true,label:"Mínimo",amount:band.min},{min:false,label:"Objetivo",amount:band.targetSalary}].map(scenario=><button type="button" key={scenario.label} aria-pressed={atMinimum===scenario.min} onClick={()=>setAtMinimum(scenario.min)} className="min-h-10 rounded-md px-1 py-1 text-xs leading-tight text-muted-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-2xs focus-visible:outline-2 focus-visible:outline-primary"><span className="block font-semibold">{scenario.label}</span><strong className="block tabular-nums">{formatSalary(scenario.amount)}</strong></button>)}
+      </div>}
       <div className="flex flex-wrap items-baseline justify-between gap-1 rounded-lg bg-primary/8 px-3 py-2.5 text-sm">
         <strong>{pointsText(shownPoints(comparison,estimate.coverage,"current"))} → {pointsText(shownPoints(comparison,estimate.coverage,"offer"))} pt</strong>
         <span className={`font-bold ${deltaTone(comparison.delta)}`}>{signed(comparison.delta)}</span>
       </div>
-      <DetailSelect label="Grupo de criterios" value={groupId} onChange={setGroupId} options={[{value:"",label:"Todos los grupos"},...knownGroups.map(g=>({value:g.id,label:g.name}))]}/>
-      <div className="overflow-hidden rounded-xl border border-border bg-card"><ComparisonTable comparison={comparison} model={model} groupId={groupId}/></div>
+      <div className="overflow-hidden rounded-xl border border-border bg-card"><ComparisonTable comparison={comparison} model={model} groupId={groupId} onSelectGroup={setGroupId}/></div>
       {constrained&&scoreMinimum!==undefined&&scoreMinimum>SALARY_STEP&&<p className="text-xs leading-snug text-muted-foreground">Por puntos: desde {formatSalary(scoreMinimum)}. Con tus mínimos: {formatSalary(band!.min)}.</p>}
       {estimate.coverage<100&&<p className="text-xs leading-snug text-muted-foreground">Margen global posible: {signed(comparison.deltaMin)} a {signed(comparison.deltaMax)}. Puede cambiar con los datos pendientes.</p>}
       <p className="text-xs leading-snug text-muted-foreground">Simulamos el fijo y su bonus porcentual en pasos de 1.000 €. Los puntos usan tus pesos.</p>
@@ -95,14 +104,15 @@ export function SalaryCalculation({estimate,model,onBack}:{estimate:SalaryEstima
     </div>:<>
       <section aria-label="Tramo salarial" className={`space-y-1.5 rounded-xl border p-3 ${verdict.tone==="negative"?"border-rose-500/20 bg-rose-500/5":verdict.tone==="positive"?"border-primary/20 bg-primary/5":"border-border bg-muted/35"}`}>
         <div className="flex items-center justify-between gap-1">
-          {onBack&&<button type="button" aria-label="Atrás al resumen" className="flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-primary/25 bg-card px-1.5 text-xs font-bold text-primary" onClick={onBack}><ArrowLeft size={15} aria-hidden="true"/> Atrás</button>}
-          <h3 className="flex items-center gap-1 text-xs font-bold leading-tight text-muted-foreground">{!onBack&&<Wallet size={15} aria-hidden="true"/>} Salario objetivo</h3>
-          {pending&&<span className="rounded-md bg-amber-500/10 px-2 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-400">Provisional</span>}
+          {onBack?<DetailPath compact items={[{label:"Resumen",onSelect:onBack},{label:"Salario objetivo"}]}/>:<h3 className="flex items-center gap-1 text-xs font-bold leading-tight text-muted-foreground"><Wallet size={15} aria-hidden="true"/> Salario objetivo</h3>}
+          {pending&&<span className="shrink-0 whitespace-nowrap rounded-md bg-amber-500/10 px-2 py-1 text-[11px] font-semibold text-amber-800 dark:text-amber-400">Provisional</span>}
         </div>
         <strong className={`block break-words text-xl font-black leading-tight tabular-nums ${verdict.tone==="negative"?"text-rose-700 dark:text-rose-400":verdict.tone==="positive"?"text-primary":""}`}>{verdict.title}</strong>
         <p className="text-xs leading-snug text-muted-foreground">{band&&band.min!==SALARY_STEP?<>Bruto fijo/año · {band.min===band.targetSalary?(constrained?"mínimo personal aplicado":"mínimo que mejora"):band.targetDelta>=SALARY_TARGET_GAIN?`mínimo → objetivo +${SALARY_TARGET_GAIN} pt`:"mínimo → mejor nota"}.{band.min!==band.targetSalary?" No es un tope.":""}</>:verdict.detail}</p>
         {band&&estimate.fixedDelta!==null&&estimate.fixedDelta<=0&&<p className="text-xs font-semibold text-rose-700 dark:text-rose-400">Oferta registrada: {signed(estimate.fixedDelta)} · no mejora.</p>}
-        {band&&decision.bands.length>1&&<DetailSelect label="Tramo salarial" value={String(bandIndex)} onChange={s=>setBandIndex(Number(s))} options={decision.bands.map((b,i)=>({value:String(i),label:salaryBandLabel(b)}))}/>}
+        {band&&decision.bands.length>1&&<div role="group" aria-label="Tramo salarial" className="space-y-1">
+          {decision.bands.map((b,i)=><button type="button" key={b.min} aria-pressed={bandIndex===i} onClick={()=>setBandIndex(i)} className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border border-border bg-card px-2.5 text-left text-xs font-semibold aria-pressed:border-primary aria-pressed:text-primary">{salaryBandLabel(b)}<ChevronRight size={14} aria-hidden="true"/></button>)}
+        </div>}
       </section>
       {comparison&&<>
         <ScoreComparison comparison={comparison} coverage={estimate.coverage} heading={heading} pendingGates={!!band?.pendingGates.length}/>
