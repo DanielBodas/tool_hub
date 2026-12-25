@@ -7,7 +7,7 @@ import { NumberStepper, SegmentStrip, YesNo, groupTone } from "./VisualControls"
 import {OfferFormGroup,OfferFormNavigation,OfferFormProgress,type OfferFormSection} from "./OfferFormSections";
 import { OfferDetail } from "./OfferDetail";
 import { ActivityMarker, OpportunityFields } from "./OpportunityFields";
-import { OpportunityCardMeta, ProvisionalScore, SalaryRecommendation, StagePill } from "./OpportunitySummary";
+import { ProvisionalScore, SalaryRecommendation, StagePill } from "./OpportunitySummary";
 import { isClosedApplication, scoreBounds, opportunityDraft, applicationFromDraft, allApplicationEvents, applicationStageLabel, latestApplicationEvent, draftStatus, activityDraft, withPreviewExamples, PREVIEW_CANDIDATE_ID, PREVIEW_REFERENCE_ID } from "./opportunity";
 import {isWorkHoursPerDay,workCalendar} from "./workCalendar";
 import {ALIGNMENT_ID,TRAINING_ID,isTrainingAccess} from "./developmentRubric";
@@ -988,7 +988,6 @@ function JobOffersWorkspace({sandbox,onExample,onFreshExample,onExit,previewExam
                 </div>
               </div>
               <div className="px-3.5 pb-3"><TotalScoreBar result={result}/></div>
-              <OpportunityCardMeta offer={offer} reference={currentOffer} model={draftModel}/>
               <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-stretch border-t border-border/70">
                 <button type="button" aria-haspopup="dialog" onClick={()=>setOfferDetailId(offer.id)} className="flex min-h-11 items-center gap-2 px-3.5 text-left text-xs font-bold text-primary hover:bg-muted/50">
                   Ver detalle <ChevronRight size={14} aria-hidden="true"/>

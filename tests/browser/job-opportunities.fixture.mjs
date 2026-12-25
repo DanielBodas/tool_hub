@@ -157,7 +157,8 @@ try{
  await page.getByRole("button",{name:"Añadir candidatura de ejemplo"}).click();
  await page.getByText("Empresa ficticia · Digital",{exact:true}).waitFor();
  const demoCard=page.locator("article").filter({hasText:"Empresa ficticia · Digital"});
- await demoCard.getByText("Salario para superar el actual").waitFor();
+ assert.equal(await demoCard.getByText("Salario para superar el actual").count(),0);
+ assert.equal(await page.locator("article").getByText("Fijo registrado",{exact:true}).count(),0);
  await demoCard.getByRole("button",{name:"Ver detalle"}).click();
  await page.getByRole("region",{name:"Salario para mejorar mi puesto"}).getByText("Máxima mejora con",{exact:false}).waitFor();
  await overflow();
@@ -190,7 +191,10 @@ try{
  await page.reload();
  await page.getByRole("button",{name:"Añadir candidatura de ejemplo"}).waitFor();
  const current=page.locator("article").filter({hasText:"Puesto actual (ejemplo)"});
+ assert.equal(await current.getByText("Fijo registrado",{exact:true}).count(),0);
+ if(process.env.JOB_LIST_SCREENSHOT)await page.screenshot({path:process.env.JOB_LIST_SCREENSHOT});
  await current.getByRole("button",{name:"Ver detalle"}).click();
+ await page.getByRole("region",{name:"Salario de referencia"}).getByText("60.000 € brutos/año",{exact:true}).waitFor();
  assert.equal(await page.getByRole("dialog").getByRole("button",{name:"Eliminar oferta"}).count(),0);
  await fits("Referencia resumen");
  await page.getByRole("button",{name:"Cerrar editor"}).click();
@@ -198,7 +202,7 @@ try{
  const demo=previewOpportunity(createDecisionDemoOffers()[1]);
  state={...state,offers:[demo],revision:String(Number(state.revision)+1)};
  await page.reload();
- await page.getByText("Falta puesto actual",{exact:true}).waitFor();
+ await page.getByRole("region",{name:"Puesto de referencia pendiente"}).waitFor();
  await demoCard.getByRole("button",{name:"Ver detalle"}).click();
  const salary=page.getByRole("region",{name:"Salario para mejorar mi puesto"});
  await salary.getByText("Falta un puesto actual",{exact:false}).waitFor();
@@ -216,6 +220,15 @@ try{
  // An explicit deep link opens the estimate and adds the missing sample pair only once.
  const existing={...createDecisionDemoOffers()[1],id:"existing-other-offer",title:"Candidatura existente"};
  state={...state,offers:[existing],revision:String(Number(state.revision)+1)};
+ await page.reload();
+ const existingCard=page.locator("article").filter({hasText:"Candidatura existente"});
+ await existingCard.waitFor();
+ assert.equal(await existingCard.getByText("Fijo registrado",{exact:true}).count(),0);
+ assert.equal(await existingCard.getByText(/78.000/).count(),0);
+ await existingCard.getByRole("button",{name:"Ver detalle"}).click();
+ await salary.getByText("Fijo registrado",{exact:false}).waitFor();
+ assert.match(await salary.innerText(),/Fijo registrado · 78\.000\s€/);
+ await page.getByRole("button",{name:"Cerrar editor"}).click();
  await page.goto(`http://127.0.0.1:${server.address().port}/?ejemplo=actual`);
  await page.getByRole("dialog",{name:"Senior Product Owner · ejemplo"}).waitFor();
  await salary.getByText("Máxima mejora con",{exact:false}).waitFor();
@@ -240,5 +253,5 @@ try{
  assert.equal(await page.getByRole("button",{name:"Añadir candidatura de ejemplo"}).count(),0);
  assert.equal(JSON.stringify(state),before);
  assert.deepEqual(errors,[]);
- console.log("Opportunity UI: automatic salary range, points, unordered activities, cancellation, global history, example, tabbed detail, pagination, deletion, no scroll, example reference insertion, direct demo link, isolation and mobile widths passed.");
+ console.log("Opportunity UI: automatic salary range, points, unordered activities, cancellation, global history, example, tabbed detail, pagination, deletion, no scroll, example reference insertion, direct demo link, isolation, compact list (salary only in detail) and mobile widths passed.");
 } finally {await browser.close();await new Promise(r=>server.close(r))}

@@ -53,25 +53,18 @@ export function SalaryRecommendation({offer,reference,model,gates,compact=false,
         {!reference&&onExampleReference&&<button type="button" className="min-h-10 rounded-lg border border-primary/25 bg-card px-2.5 text-xs font-bold text-primary" onClick={onExampleReference}>Añadir puesto actual de ejemplo</button>}
       </div>}
     </div>}
+    {!compact&&fixed!==null&&<div className="flex flex-wrap items-baseline justify-between gap-1 rounded-lg bg-muted/50 px-2 py-1.5 text-xs">
+      <span>Fijo registrado · <strong>{formatSalary(fixed)}</strong></span>
+      {estimate?.fixedDelta!=null&&<strong className={deltaColor(estimate.fixedDelta)}>{signedPoints(estimate.fixedDelta)}</strong>}
+    </div>}
     {estimate&&!estimate.insufficient&&<>
       <div className="flex flex-wrap items-baseline justify-between gap-1 rounded-lg bg-muted/50 px-2 py-1.5 text-xs">
         <span>Con tu sueldo actual · <strong>{formatSalary(estimate.currentSalary)}</strong></span>
         {estimate.currentDelta!==null&&<strong className={deltaColor(estimate.currentDelta)}>{signedPoints(estimate.currentDelta)}</strong>}
       </div>
-      {!compact&&fixed!==null&&estimate.fixedDelta!==null&&<div className="flex flex-wrap items-baseline justify-between gap-1 rounded-lg bg-muted/50 px-2 py-1.5 text-xs"><span>Fijo registrado · <strong>{formatSalary(fixed)}</strong></span><strong className={deltaColor(estimate.fixedDelta)}>{signedPoints(estimate.fixedDelta)}</strong></div>}
       <p className="text-[11px] leading-snug text-muted-foreground">{estimate.coverage}% del peso comparable · {estimate.comparableCount===1?"Solo salario comparable. ":""}{estimate.coverage<100?"Estimación provisional. ":""}Pasos de 1.000 €{dense&&primary?".":`; probados hasta ${formatSalary(estimate.limit)}.`}{!compact&&!dense&&" Se excluyen criterios desconocidos en cualquiera de los puestos."}</p>
     </>}
     {gate!==undefined&&estimate&&primary&&primary.min<gate&&<p className="rounded-md bg-amber-500/10 px-2 py-1.5 text-[11px] font-semibold text-amber-800 dark:text-amber-400">{dense?<>Mínimo configurado: {formatSalary(gate)}. No condiciona este cálculo.</>:<>Tu requisito de fijo mínimo es {formatSalary(gate)}. El rango refleja puntos, no ese requisito; puedes cambiarlo en Configuración.</>}</p>}
     {!compact&&!dense&&estimate&&markedGateIds(gates).some(id=>id!==FIXED_GATE)&&<p className="text-[11px] text-muted-foreground">Comprueba también los demás requisitos imprescindibles.</p>}
   </section>;
-}
-export function OpportunityCardMeta({offer,reference,model}:{offer:JobOffer;reference?:JobOffer;model:SalaryModel}){
-  const fixed=annualizeGrossSalary(offer.values,model.concepts);
-  const estimate=useMemo(()=>salaryImprovement(offer,reference,model),[offer,reference,model]);
-  const band=estimate?.bands[0];
-  if(offer.isCurrent&&fixed===null)return null;
-  return <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-3.5 py-2 text-xs">
-    {fixed!==null&&<div className="min-w-0"><span className="block text-[10px] text-muted-foreground">Fijo registrado</span><strong className="break-words">{formatSalary(fixed)}</strong></div>}
-    {!offer.isCurrent&&<div className="min-w-0"><span className="block text-[10px] text-muted-foreground">Salario para superar el actual</span><strong className="break-words text-primary">{band&&estimate?bandLabel(band,estimate.limit):estimate&&!estimate.insufficient?"Sin tramo de mejora":!reference?"Falta puesto actual":"Pendiente de datos"}{estimate&&estimate.bands.length>1&&` (+${estimate.bands.length-1})`}</strong>{estimate&&estimate.coverage<100&&<span className="block text-[10px] text-muted-foreground">{estimate.coverage}% comparable</span>}</div>}
-  </div>;
 }
