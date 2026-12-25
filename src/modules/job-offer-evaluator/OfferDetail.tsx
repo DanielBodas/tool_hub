@@ -6,7 +6,7 @@ import {OfferDetailSummary} from "./OfferDetailSummary";
 import {SalaryRecommendation} from "./OpportunitySummary";
 import {ApplicationHistory} from "./OpportunityFields";
 import {OfferDecisionGates} from "./DecisionComparisonCards";
-import {PointsBreakdown} from "./PointsBreakdown";
+import {PointsBreakdown,pointsRoot,type PointsLocation} from "./PointsBreakdown";
 import type {DecisionGateResult,DecisionGates} from "./decisionGates";
 import type {SalaryModel,ActivityDraft} from "./opportunity";
 import type {Concept,EvaluationResult,JobOffer} from "./types";
@@ -21,13 +21,15 @@ export function OfferDetail({offer,reference,result,modality,gateResult,gates,mo
 }){
   const [view,setView]=useState<DetailView>("summary");
   const [confirmDelete,setConfirmDelete]=useState(false);
+  const [pointsLocation,setPointsLocation]=useState<PointsLocation>(pointsRoot);
+  const openTab=(id:DetailView)=>{if(id==="points")setPointsLocation(pointsRoot);setView(id);};
   const tabs: {id:DetailView;name:string}[]=[{id:"summary",name:"Resumen"},{id:"points",name:"Puntos"},...(!offer.isCurrent?[{id:"gates" as const,name:"Mínimos"},{id:"activity" as const,name:"Actividad"}]:[])];
   const buttonStyle="min-w-0 flex-1 gap-1 whitespace-nowrap px-1.5 sm:flex-none sm:px-3";
   const footerIcon="hidden shrink-0 min-[360px]:block";
   const close=()=>confirmDelete?setConfirmDelete(false):onClose();
-  return <Editor title={confirmDelete?"Eliminar oferta":offer.title} onClose={close} scrollKey={confirmDelete?"delete":view}
+  return <Editor title={confirmDelete?"Eliminar oferta":offer.title} onClose={close} scrollKey={confirmDelete?"delete":view==="points"?JSON.stringify([view,pointsLocation.groupId,pointsLocation.criterionId]):view}
     navigation={!confirmDelete&&<nav aria-label="Secciones del detalle" className={`grid gap-1 rounded-lg bg-muted/75 p-0.5 ${offer.isCurrent?"grid-cols-2":"grid-cols-4"}`}>
-      {tabs.map(tab=><button type="button" key={tab.id} aria-label={view==="salary"&&tab.id==="summary"?"Volver al resumen":undefined} aria-pressed={view===tab.id} onClick={()=>setView(tab.id)} className="flex min-h-10 min-w-0 items-center justify-center rounded-md px-0.5 text-xs font-bold leading-tight text-muted-foreground hover:bg-card/70 aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-2xs">{tab.name}</button>)}
+      {tabs.map(tab=><button type="button" key={tab.id} aria-label={view==="salary"&&tab.id==="summary"?"Volver al resumen":undefined} aria-pressed={view===tab.id} onClick={()=>openTab(tab.id)} className="flex min-h-10 min-w-0 items-center justify-center rounded-md px-0.5 text-xs font-bold leading-tight text-muted-foreground hover:bg-card/70 aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-2xs">{tab.name}</button>)}
     </nav>}
     footer={confirmDelete?<><button autoFocus type="button" className={compactButton+" flex-1"} onClick={()=>setConfirmDelete(false)}>Cancelar</button>
       <button type="button" className="inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-rose-700 px-3 text-xs font-black text-white hover:bg-rose-800 disabled:opacity-50" disabled={blocked||offer.isCurrent} onClick={onDelete}><Trash2 size={15}/> Eliminar oferta</button></>:<>
@@ -45,7 +47,7 @@ export function OfferDetail({offer,reference,result,modality,gateResult,gates,mo
       {offer.notes&&<Fold quiet label="Notas"><p className="whitespace-pre-wrap break-words text-xs text-muted-foreground">{offer.notes}</p></Fold>}
     </div>:view==="salary"?<div className="space-y-2">
       <SalaryRecommendation offer={offer} reference={reference} model={model} gates={gates} dense onReferenceNeeded={blocked?undefined:onReferenceNeeded} onExampleReference={blocked?undefined:onExampleReference}/>
-    </div>:view==="points"?<PointsBreakdown result={result} offer={offer} concepts={model.concepts} fuel={model.fuel} mealSaving={model.mealSaving} formatValue={formatValue} formatCurrency={formatCurrency}/>
+    </div>:view==="points"?<PointsBreakdown location={pointsLocation} onNavigate={setPointsLocation} result={result} offer={offer} concepts={model.concepts} fuel={model.fuel} mealSaving={model.mealSaving} formatValue={formatValue} formatCurrency={formatCurrency}/>
       :view==="gates"?<OfferDecisionGates result={gateResult}/>
       :<ApplicationHistory offer={offer} onEdit={blocked?undefined:onActivity} onCloseProcess={blocked?undefined:onCloseProcess}/>}
   </Editor>;

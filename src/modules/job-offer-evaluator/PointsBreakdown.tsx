@@ -9,9 +9,8 @@ import {isMealBenefit,mealBenefit,mealTypes} from "./offerBenefits";
 import {careerLevelForOffer} from "./careerRubric";
 import {Meter} from "./VisualControls";
 import {isPendingScore,pendingScoreText} from "./PendingScore";
-import {useState} from "react";
 import {DetailSelect} from "./DetailSelect";
-import {List,Clock3} from "lucide-react";
+import {ArrowLeft,ChevronRight,Clock3} from "lucide-react";
 
 export const pointsText=(n:number|null)=>n===null?"—":new Intl.NumberFormat("es-ES",{maximumFractionDigits:2}).format(n);
 export function scoreScale(result?:EvaluationResult) {
@@ -48,29 +47,36 @@ export function TotalScoreBar({result,prominent=false}:{result?:EvaluationResult
   </div>;
 }
 
-export function PointsBreakdown({result,offer,concepts,fuel,mealSaving,formatValue,formatCurrency}:{
+export type PointsLocation={groupId:string|null;criterionId:string|null};
+export const pointsRoot:PointsLocation={groupId:null,criterionId:null};
+
+export function PointsBreakdown({result,offer,concepts,fuel,mealSaving,formatValue,formatCurrency,location,onNavigate}:{
   result:EvaluationResult;offer:JobOffer;concepts:Concept[];fuel:FuelSettings;mealSaving:number;formatValue:(c:Concept,v:number|boolean|undefined)=>string;formatCurrency:(v:number)=>string;
+  location:PointsLocation;onNavigate:(location:PointsLocation)=>void;
 }){
   const allGroups=result.groupResults.filter(g=>g.criteria.length>0);
-  const [selectedGroup,setSelectedGroup]=useState<string|null>(null);
-  const [criterionId,setCriterionId]=useState<string|null>(null);
-  const chooseGroup=(id:string|null)=>{setSelectedGroup(id);setCriterionId(null);};
-  const selected=allGroups.find(g=>g.groupId===selectedGroup);
+  const {groupId,criterionId}=location;
+  const chooseGroup=(id:string|null)=>onNavigate({groupId:id,criterionId:null});
+  const setCriterionId=(id:string)=>onNavigate({groupId,criterionId:id});
+  const selected=allGroups.find(g=>g.groupId===groupId);
   if(selected){
     const sorted=[...selected.criteria].sort((a,b)=>Number(isPendingScore(b))-Number(isPendingScore(a)));
-    const activeId=criterionId!==null&&sorted.some(item=>item.conceptId===criterionId)?criterionId:
-      criterionId===""||sorted.length<=6?"":sorted[0]?.conceptId??"";
-    const shown=activeId?sorted.filter(item=>item.conceptId===activeId):sorted;
+    const activeId=criterionId&&sorted.some(item=>item.conceptId===criterionId)?criterionId:"";
+    // Large user-defined groups retain a compact preview and direct access to every criterion.
+    const shown=activeId?sorted.filter(item=>item.conceptId===activeId):criterionId===""?sorted:sorted.length>6?sorted.slice(0,5):sorted;
     const pointsLabel=(item:typeof sorted[number])=>isPendingScore(item)?"Pendiente":item.maxPoints===0?"Sin peso":item.score10===null?"Sin dato":item.isExtra?`+${pointsText(item.points)} extra`:`${pointsText(item.points)} / ${pointsText(item.maxPoints)} pt`;
     return <section aria-label={selected.groupName} className="space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <button type="button" className="flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 text-xs font-bold text-primary" onClick={()=>chooseGroup(null)}><List size={15} aria-hidden="true"/> Todos los grupos</button>
-        <span className="text-right text-xs font-bold text-primary">{pointsText(selected.basePoints)} / {pointsText(selected.baseMax)} pt{selected.extraPoints>0&&` +${pointsText(selected.extraPoints)} extra`}</span>
-      </div>
-      <h3 className="text-sm font-black">{selected.groupName}</h3>
-      {(activeId||sorted.length>6)&&<DetailSelect label="Seleccionar concepto" value={activeId} onChange={setCriterionId} options={[
+      <header className="sticky top-0 z-10 flex min-h-11 items-center gap-2 bg-card">
+        <button type="button" aria-label={activeId?"Atrás a los conceptos":"Atrás a Puntos"} className="flex min-h-11 shrink-0 items-center gap-1 rounded-lg border border-primary/25 bg-primary/5 px-2 text-xs font-bold text-primary hover:bg-primary/10 focus-visible:outline-2 focus-visible:outline-primary" onClick={()=>activeId?onNavigate({groupId,criterionId:null}):chooseGroup(null)}><ArrowLeft size={17} aria-hidden="true"/> Atrás</button>
+        <div className="min-w-0 flex-1">
+          <h3 className="text-xs font-black leading-tight [overflow-wrap:anywhere]">{selected.groupName}</h3>
+          <p className="mt-0.5 text-[11px] font-semibold leading-tight text-primary tabular-nums">{pointsText(selected.basePoints)} / {pointsText(selected.baseMax)} pt{selected.extraPoints>0&&` +${pointsText(selected.extraPoints)} extra`}</p>
+        </div>
+      </header>
+      {(activeId||sorted.length>6)&&<DetailSelect label="Seleccionar concepto" value={activeId? "concept:"+activeId : criterionId===""?"":"overview"} onChange={id=>id==="overview"?onNavigate({groupId,criterionId:null}):setCriterionId(id? id.slice("concept:".length):"")} options={[
+        ...(sorted.length>6?[{value:"overview",label:`Consultar ${sorted.length} conceptos`}]:[]),
         {value:"",label:"Todos los conceptos"},
-        ...sorted.map(item=>({value:item.conceptId,label:`${concepts.find(c=>c.id===item.conceptId)?.name??item.conceptId} · ${pointsLabel(item)}`}))
+        ...sorted.map(item=>({value:"concept:"+item.conceptId,label:`${concepts.find(c=>c.id===item.conceptId)?.name??item.conceptId} · ${pointsLabel(item)}`}))
       ]}/>}
       <ul className="divide-y divide-border/70 rounded-xl border border-border bg-card">
         {shown.map(item=>{
@@ -89,9 +95,10 @@ export function PointsBreakdown({result,offer,concepts,fuel,mealSaving,formatVal
               {c.scoreMode && c.scoreMode!=="objective"?careerLevel?.label??(c.id===TEAM_CLIMATE?(personal==null?"Valoración pendiente":`${climateObservation(offer.isCurrent)}: ${pointsText(personal)}/10`):`Opinión: ${pointsText(personal??null)}/10`):""}</>;
           const scoreClass=missing?"text-amber-800 dark:text-amber-400":item.score10===null?"text-muted-foreground":"text-primary";
           if(!activeId)return <li key={c.id}>
-            <button type="button" aria-label={`Ver concepto ${c.name}`} onClick={()=>setCriterionId(c.id)} className="grid min-h-11 w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 px-2.5 py-1.5 text-left hover:bg-muted/50">
+            <button type="button" aria-label={`Ver concepto ${c.name}`} onClick={()=>setCriterionId(c.id)} className="grid min-h-11 w-full grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-x-1.5 gap-y-0.5 px-2.5 py-1.5 text-left hover:bg-muted/50 active:bg-primary/8 focus-visible:outline-2 focus-visible:outline-primary">
               <strong className="min-w-0 text-xs leading-tight [overflow-wrap:anywhere]">{c.name}</strong>
               <span className={`whitespace-nowrap text-[11px] font-bold tabular-nums ${scoreClass}`}>{pointsLabel(item)}</span>
+              <ChevronRight size={16} aria-hidden="true" className="col-start-3 row-start-1 row-span-2 text-primary"/>
               <span className="col-span-2 min-w-0 truncate text-[11px] leading-tight text-muted-foreground">{valueText}</span>
             </button>
           </li>;
@@ -120,12 +127,13 @@ export function PointsBreakdown({result,offer,concepts,fuel,mealSaving,formatVal
     {allGroups.length>4&&<DetailSelect label="Seleccionar grupo" value="" onChange={id=>{if(id)chooseGroup(id);}} options={[{value:"",label:"Consultar cualquier grupo"},...allGroups.map(g=>({value:g.groupId,label:g.groupName+" · "+pointsText(g.basePoints)+" / "+pointsText(g.baseMax)+" pt"}))]}/>}
     {allGroups.slice(0,allGroups.length>4?3:4).map(g=>{
       const pending=g.criteria.filter(isPendingScore).length;
-      return <button type="button" key={g.groupId} aria-label={`Ver puntos de ${g.groupName}`} className="grid min-h-[3.75rem] w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 rounded-xl border border-border bg-card px-2.5 py-1.5 text-left hover:bg-muted/50 sm:px-3" onClick={()=>chooseGroup(g.groupId)}>
+      return <button type="button" key={g.groupId} aria-label={`Ver puntos de ${g.groupName}`} className="grid min-h-[3.75rem] w-full grid-cols-[minmax(0,1fr)_auto_1.25rem] items-center gap-x-1.5 gap-y-0.5 rounded-xl border border-border bg-card px-2.5 py-1.5 text-left hover:border-primary/35 hover:bg-muted/50 active:bg-primary/8 focus-visible:outline-2 focus-visible:outline-primary sm:px-3" onClick={()=>chooseGroup(g.groupId)}>
           <span className="min-w-0 text-[13px] font-bold leading-4 [overflow-wrap:anywhere]">{g.groupName}</span>
           <span className="flex items-center justify-end gap-1 text-[11px] leading-tight font-semibold tabular-nums">
             <span className="whitespace-nowrap text-muted-foreground">{g.baseMax>0?`${pointsText(g.basePoints)} / ${pointsText(g.baseMax)} pt`:g.extraPoints>0?"Solo extras":"Sin puntos base"}</span>
             {g.extraPoints>0&&<span className="whitespace-nowrap text-emerald-700 dark:text-emerald-400">+{pointsText(g.extraPoints)}<span className="sr-only"> extra</span></span>}
           </span>
+          <ChevronRight size={20} aria-hidden="true" className="col-start-3 row-start-1 row-span-2 text-primary"/>
           <span className="col-span-2 grid min-h-3.5 grid-cols-[minmax(0,1fr)_5.5rem] items-center gap-2">
             {g.baseMax>0?<Meter value={g.basePoints} max={g.baseMax} height="h-1"/>:<span/>}
             {pending>0&&<span className="flex items-center justify-end gap-1 text-[10px] leading-none font-semibold tabular-nums text-amber-800 dark:text-amber-400">
