@@ -10,7 +10,7 @@ import {DEFAULT_FUEL_SETTINGS} from "../../src/modules/job-offer-evaluator/initi
 const {outputFiles}=await build({
   stdin:{contents:`import {createRoot} from "react-dom/client";
     import {JobOfferEvaluatorModule} from "./src/modules/job-offer-evaluator/JobOfferEvaluatorModule";
-    createRoot(document.getElementById("root")).render(<main className="p-3"><JobOfferEvaluatorModule/></main>);`,resolveDir:process.cwd(),loader:"tsx"},
+    createRoot(document.getElementById("root")).render(<main className="p-3"><JobOfferEvaluatorModule previewExample/></main>);`,resolveDir:process.cwd(),loader:"tsx"},
   jsx:"automatic",bundle:true,write:false,plugins:[{name:"isolated-workspace",setup(b){
     b.onResolve({filter:/^@\/components\/WorkspaceProvider$/},()=>({path:"workspace",namespace:"fixture"}));
     b.onLoad({filter:/.*/,namespace:"fixture"},()=>({contents:'export function useWorkspace(){return {scopedFetch:fetch,readOnly:false,storageKey:k=>"fixture-"+k}}',loader:"js"}));
@@ -45,8 +45,11 @@ try{
  await page.getByLabel("Título del puesto").fill("Product Owner");
  await page.getByLabel("Empresa",{exact:true}).fill("Empresa ficticia");
  await page.getByRole("button",{name:"Candidatura",exact:true}).click();
- await page.getByLabel("Estado de candidatura").selectOption("applied");
- await page.getByLabel("Fecha del hito").fill("2026-12-01");
+ await page.getByRole("button",{name:"Añadir actividad",exact:true}).click();
+ await page.getByLabel("Tipo de actividad").selectOption("applied");
+ assert.ok(await page.getByLabel("Fecha de actividad").inputValue());
+ await page.getByLabel("Fecha de actividad").fill("2026-12-01");
+ await page.getByRole("button",{name:"Añadir al historial"}).click();
  await page.getByLabel("Rango anunciado: mínimo").fill("70000");
  await page.getByLabel("Rango anunciado: máximo").fill("80000");
  await page.getByLabel("Mi rango objetivo: mínimo").fill("95000");
@@ -55,45 +58,60 @@ try{
  await page.getByRole("alert").filter({hasText:/Revisa tu rango objetivo/}).waitFor();
  await page.getByLabel("Mi rango objetivo: mínimo").fill("85000");
  await page.getByLabel("Mi rango objetivo: máximo").fill("95000");
- await page.getByText("Anuncio y condiciones",{exact:true}).click();
- await page.getByLabel("Enlace al anuncio").fill("https://example.com/job");
- await page.getByLabel("Descripción y condiciones de la oferta").fill("Responsable de producto. 2 días de teletrabajo.");
+ assert.equal(await page.getByLabel("Enlace al anuncio").count(),0);
+ assert.equal(await page.getByLabel("Descripción y condiciones de la oferta").count(),0);
  await overflow();
  await page.setViewportSize({width:320,height:680});await overflow();
  await page.setViewportSize({width:390,height:844});
  if(process.env.JOB_OPPORTUNITY_SCREENSHOT)await page.screenshot({path:process.env.JOB_OPPORTUNITY_SCREENSHOT});
  await page.getByRole("button",{name:"Guardar oferta"}).click();
  let card=page.locator("article").filter({hasText:"Empresa ficticia"});
- await card.getByRole("button",{name:"Cambiar estado: Aplicado · esperando"}).waitFor();
+ await card.getByRole("button",{name:"Actividad: Aplicado · esperando"}).waitFor();
  assert.equal(state.offers[1].application.targetSalary.min,85000);
  assert.equal(state.offers[1].values.c_salary_base,undefined);
  await card.getByRole("button",{name:"Ver detalle"}).click();
  await page.getByRole("region",{name:"Estimación de puntos"}).waitFor();
- await page.getByText("Historial de candidatura",{exact:true}).click();
+ await page.getByRole("region",{name:"Historial de candidatura"}).waitFor();
  await page.getByText("01/12/2026",{exact:true}).last().waitFor();
  await overflow();
  await page.getByRole("button",{name:"Cerrar editor"}).click();
- await card.getByRole("button",{name:"Cambiar estado: Aplicado · esperando"}).click();
- await page.getByLabel("Estado de candidatura").selectOption("hr_interview");
- await page.getByLabel("Fecha del hito").fill("2026-12-10");
- await page.getByLabel("Nota del hito").fill("Entrevista inicial");
+ await card.getByRole("button",{name:"Actividad: Aplicado · esperando"}).click();
+ const add=page.getByRole("button",{name:"Añadir actividad",exact:true});
+ const addActivity=async (status,date,note)=>{
+   await add.click();
+   await page.getByLabel("Tipo de actividad").selectOption(status);
+   await page.getByLabel("Fecha de actividad").fill(date);
+   await page.getByLabel("Comentario de actividad").fill(note);
+   await page.getByRole("button",{name:"Añadir al historial"}).click();
+ };
+ // Log a cancellation first and then an older interview. Neither replaces another.
+ await addActivity("cancelled","2026-12-15","Vacante cancelada");
+ await addActivity("hr_interview","2026-12-10","Entrevista inicial");
+ await addActivity("technical_interview","2026-12-08","Entrevista técnica anterior");
  await page.getByRole("button",{name:"Guardar oferta"}).click();
- await card.getByRole("button",{name:"Cambiar estado: Entrevista RRHH"}).waitFor();
- await card.getByRole("button",{name:"Cambiar estado: Entrevista RRHH"}).click();
- await page.getByLabel("Estado de candidatura").selectOption("cancelled");
- await page.getByLabel("Fecha del hito").fill("2026-12-15");
- await page.getByLabel("Nota del hito").fill("Vacante cancelada");
- await page.getByRole("button",{name:"Guardar oferta"}).click();
- await card.getByRole("button",{name:"Cambiar estado: Proceso cancelado"}).waitFor();
- assert.equal(state.offers[1].application.history.length,3);
+ await card.getByRole("button",{name:"Actividad: Proceso cancelado"}).waitFor();
+ assert.equal(state.offers[1].application.history.length,4);
+ assert.equal(state.offers[1].status,"cancelled");
  await page.reload();
  await page.getByRole("button",{name:/^Cerradas/}).click();
- await card.getByRole("button",{name:"Cambiar estado: Proceso cancelado"}).waitFor();
+ await card.getByRole("button",{name:"Actividad: Proceso cancelado"}).waitFor();
  await card.getByRole("button",{name:"Ver detalle"}).click();
- await page.getByText("Historial de candidatura",{exact:true}).click();
+ await page.getByRole("region",{name:"Historial de candidatura"}).waitFor();
  await page.getByText("Vacante cancelada",{exact:true}).waitFor();
  await page.getByText("Entrevista inicial",{exact:true}).waitFor();
  await overflow();
+ await page.getByRole("button",{name:"Cerrar editor"}).click();
+ await page.getByRole("button",{name:/^Actividad 4$/}).click();
+ const global=page.getByRole("region",{name:"Actividad de todas las candidaturas"});
+ await global.waitFor();
+ assert.deepEqual(await global.locator("time").allTextContents(),["15/12/2026","10/12/2026","08/12/2026","01/12/2026"]);
+ await overflow();
+ await page.getByRole("button",{name:"Añadir candidatura de ejemplo"}).click();
+ await page.getByText("Empresa ficticia · Digital",{exact:true}).waitFor();
+ assert.equal(state.offers.filter(o=>o.id==="preview-job-opportunity-example").length,1);
+ await page.reload();
+ await page.getByText("Empresa ficticia · Digital",{exact:true}).waitFor();
+ assert.equal(await page.getByRole("button",{name:"Añadir candidatura de ejemplo"}).count(),0);
  assert.deepEqual(errors,[]);
- console.log("Opportunity UI: ranges, validation, points, source, application stages, cancellation, history, reload and mobile widths passed.");
+ console.log("Opportunity UI: ranges, validation, points, unordered activities, cancellation, global history, example, reload and mobile widths passed.");
 } finally {await browser.close();await new Promise(r=>server.close(r))}

@@ -6,6 +6,7 @@ import type {ApplicationEvent, Concept, ConceptGroup, EvaluationResult, JobAppli
 export const applicationStages: ReadonlyArray<{id:OfferStatus;label:string}> = [
   {id:"saved",label:"Por aplicar"},
   {id:"applied",label:"Aplicado · esperando"},
+  {id:"contacted",label:"Contacto de selección"},
   {id:"hr_interview",label:"Entrevista RRHH"},
   {id:"technical_interview",label:"Entrevista técnica / responsable"},
   {id:"final_interview",label:"Entrevista final / dirección"},
@@ -20,7 +21,16 @@ export const applicationStages: ReadonlyArray<{id:OfferStatus;label:string}> = [
   {id:"discarded",label:"Descartada"},
 ];
 const closed=new Set<OfferStatus>(["accepted","rejected","cancelled","withdrawn","discarded"]);
-export const isClosedApplication=(offer:JobOffer)=>!offer.isCurrent&&closed.has(offer.status);
+export function orderedApplicationEvents(history:ApplicationEvent[]|undefined) {
+  return (history??[]).map((event,index)=>({event,index})).sort((a,b)=>b.event.date.localeCompare(a.event.date)||b.index-a.index);
+}
+export const latestApplicationEvent=(offer:JobOffer)=>orderedApplicationEvents(offer.application?.history)[0]?.event;
+export const currentApplicationStatus=(offer:JobOffer):OfferStatus=>offer.isCurrent?"current":latestApplicationEvent(offer)?.status??(validApplicationStatus(offer.status)&&offer.status!=="current"?offer.status:"saved");
+export const isClosedApplication=(offer:JobOffer)=>!offer.isCurrent&&closed.has(currentApplicationStatus(offer));
+export function allApplicationEvents(offers:JobOffer[]){
+  return offers.filter(offer=>!offer.isCurrent).flatMap(offer=>orderedApplicationEvents(offer.application?.history).map(row=>({...row,offer})))
+    .sort((a,b)=>b.event.date.localeCompare(a.event.date)||b.index-a.index||a.offer.id.localeCompare(b.offer.id));
+}
 export const applicationStageLabel=(status:OfferStatus)=>status==="current"?"Puesto actual":applicationStages.find(s=>s.id===status)?.label??"Sin estado";
 export function validApplicationStatus(value:unknown):value is OfferStatus{
   return value==="current"||applicationStages.some(s=>s.id===value);
@@ -50,9 +60,6 @@ export function validApplication(value:unknown):value is JobApplication{
     optional(value.advertisedSalary,validSalaryRange)&&optional(value.targetSalary,validSalaryRange)&&
     optional(value.history,v=>Array.isArray(v)&&v.length<=250&&v.every(event=>object(event)&&validApplicationStatus(event.status)&&
       event.status!=="current"&&validDate(event.date)&&optional(event.note,n=>shortText(n,2000))));
-}
-export function appendApplicationEvent(history:ApplicationEvent[]|undefined,event:ApplicationEvent):ApplicationEvent[]{
-  return [...(history??[]),event];
 }
 const money=new Intl.NumberFormat("es-ES",{style:"currency",currency:"EUR",maximumFractionDigits:0});
 export const formatSalary=(n:number)=>money.format(n);
@@ -123,37 +130,64 @@ export function salaryParity(offer:JobOffer,reference:JobOffer|undefined,model:M
   return {salary:null,coverage,limit,floor,insufficient:false};
 }
 
+export type ActivityDraft={index?:number;status:OfferStatus|"";date:string;note:string};
 export type OpportunityDraft={
-  status:OfferStatus; date:string; eventNote:string; sourceUrl:string; description:string;
+  fallbackStatus:OfferStatus;history:ApplicationEvent[];entry?:ActivityDraft;
   advertisedMin:string; advertisedMax:string; targetMin:string; targetMax:string;
 };
 export function opportunityDraft(offer?:JobOffer):OpportunityDraft{
   const a=offer?.application;
-  return {status:validApplicationStatus(offer?.status)&&offer.status!=="current"?offer.status:"saved",
-    date:a?.history?.at(-1)?.date??(offer?"":localDate()),eventNote:"",
-    sourceUrl:a?.sourceUrl??"",description:a?.description??"",
+  return {fallbackStatus:a?.history?.length?"saved":offer?currentApplicationStatus(offer)==="current"?"saved":currentApplicationStatus(offer):"saved",
+    history:[...(a?.history??[])],
     advertisedMin:a?.advertisedSalary?.min?.toString()??"",advertisedMax:a?.advertisedSalary?.max?.toString()??"",
     targetMin:a?.targetSalary?.min?.toString()??"",targetMax:a?.targetSalary?.max?.toString()??""};
 }
+export function activityDraft(event?:ApplicationEvent,index?:number):ActivityDraft{
+  return event?{index,status:event.status,date:event.date,note:event.note??""}:{status:"",date:localDate(),note:""};
+}
+export function saveActivityDraft(draft:OpportunityDraft):{draft:OpportunityDraft;error?:never}|{error:string;draft?:never}{
+  const entry=draft.entry;
+  if(!entry)return {draft};
+  if(!entry.status||entry.status==="current"||!validApplicationStatus(entry.status))return {error:"Selecciona el tipo de actividad o cancela la edición."};
+  if(!validDate(entry.date))return {error:"Revisa la fecha de la actividad."};
+  const note=entry.note.trim();
+  if(note.length>2000)return {error:"La nota no puede superar los 2.000 caracteres."};
+  const event:ApplicationEvent={status:entry.status,date:entry.date,...(note?{note}:{})};
+  const history=[...draft.history];
+  if(entry.index!==undefined){
+    if(!history[entry.index])return {error:"La actividad que estabas editando ya no existe."};
+    history[entry.index]=event;
+  }else{
+    if(history.length>=250)return {error:"Has alcanzado el límite de 250 actividades."};
+    history.push(event);
+  }
+  return {draft:{...draft,history,entry:undefined}};
+}
+export const draftStatus=(draft:OpportunityDraft):OfferStatus=>orderedApplicationEvents(draft.history)[0]?.event.status??draft.fallbackStatus;
 function parseRange(min:string,max:string):SalaryRange|undefined{
   return min.trim()||max.trim()?{...(min.trim()?{min:Number(min)}:{}),...(max.trim()?{max:Number(max)}:{})}:undefined;
 }
 export function applicationFromDraft(draft:OpportunityDraft,existing?:JobOffer):
-  {application:JobApplication;error?:never}|{error:string;application?:never}{
+  {application:JobApplication;status:OfferStatus;error?:never}|{error:string;application?:never;status?:never}{
   const advertisedSalary=parseRange(draft.advertisedMin,draft.advertisedMax);
   const targetSalary=parseRange(draft.targetMin,draft.targetMax);
   if(advertisedSalary&&!validSalaryRange(advertisedSalary))return {error:"Revisa el rango anunciado: mínimo ≤ máximo, de 0 a 1.000.000 €."};
   if(targetSalary&&!validSalaryRange(targetSalary))return {error:"Revisa tu rango objetivo: mínimo ≤ máximo, de 0 a 1.000.000 €."};
-  const sourceUrl=draft.sourceUrl.trim();
-  if(sourceUrl&&!validSourceUrl(sourceUrl))return {error:"Introduce un enlace válido que empiece por https:// o http://."};
-  const previous=existing?.application?.history??[];
-  const stageChanged=!existing||existing.status!==draft.status;
-  const eventNote=draft.eventNote.trim();
-  const record=stageChanged||!!eventNote||(!!draft.date&&draft.date!==previous.at(-1)?.date);
-  if(record&&!validDate(draft.date))return {error:"Indica la fecha del nuevo estado o de la entrevista."};
-  const history=record?appendApplicationEvent(previous,{status:draft.status,date:draft.date,...(eventNote?{note:eventNote}:{})}):previous;
-  const application:JobApplication={...(sourceUrl?{sourceUrl}:{}),...(draft.description.trim()?{description:draft.description.trim()}:{}),
+  const saved=saveActivityDraft(draft);
+  if(saved.error!==undefined)return {error:saved.error};
+  const history=saved.draft.history;
+  const previous=existing?.application;
+  // Existing hidden text is preserved, rather than silently deleting previously saved data.
+  const application:JobApplication={...(previous?.sourceUrl?{sourceUrl:previous.sourceUrl}:{}),...(previous?.description?{description:previous.description}:{}),
     ...(advertisedSalary?{advertisedSalary}:{}),...(targetSalary?{targetSalary}:{}),...(history.length?{history}:{})};
-  return validApplication(application)?{application}:{error:"Revisa los datos de candidatura (máximo 250 hitos y 2.000 caracteres por hito)."};
+  return validApplication(application)?{application,status:draftStatus(saved.draft)}:{error:"Revisa los datos de candidatura (máximo 250 actividades y 2.000 caracteres por actividad)."};
 }
 
+export function previewOpportunity(offer:JobOffer):JobOffer{
+  return {...offer,id:"preview-job-opportunity-example",title:"Senior Product Owner · ejemplo",company:"Empresa ficticia · Digital",status:"hr_interview",
+    application:{advertisedSalary:{min:75000,max:85000},targetSalary:{min:85000,max:95000},history:[
+      {status:"applied",date:"2026-12-02",note:"Candidatura enviada."},
+      {status:"technical_interview",date:"2026-12-09",note:"Entrevista con el responsable del producto."},
+      {status:"hr_interview",date:"2026-12-12",note:"Contacto RRHH: pendiente de confirmar condiciones y siguiente reunión."}
+    ]},values:Object.fromEntries(Object.entries(offer.values).filter(([id])=>id!=="c_salary_base")),personalScores:Object.fromEntries(Object.entries(offer.personalScores??{}).filter(([id])=>id!=="c_role_stability"))};
+}

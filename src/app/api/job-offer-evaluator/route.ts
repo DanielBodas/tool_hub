@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { loadAllToolEnvs } from "@/lib/env";
 import { DEFAULT_CONCEPTS, isFuelSettings, normalizeOfferConcept, readFuelSettings, type FuelSettings } from "@/modules/job-offer-evaluator/initialData";
 import { isScoreFunction, validScorePoints } from "@/modules/job-offer-evaluator/scoreCurves";
-import { createDecisionPreset, copyOffersForDecisionPreset } from "@/modules/job-offer-evaluator/decisionPreset";
+import { createDecisionPreset, copyOffersForDecisionPreset, createDecisionDemoOffers } from "@/modules/job-offer-evaluator/decisionPreset";
 import { applyMarketCurve, MARKET_ANCHORS, refreshMarketDefault } from "@/modules/job-offer-evaluator/marketBenchmark";
 import { initializeConceptGates, isDecisionGates, readDecisionGates, type DecisionGates } from "@/modules/job-offer-evaluator/decisionGates";
 import {compensationLabel,isMealSaving,mealLabel,readMealSaving,validateBenefitValues} from "@/modules/job-offer-evaluator/offerBenefits";
@@ -13,7 +13,7 @@ import {upgradeDevelopmentDefaults} from "@/modules/job-offer-evaluator/developm
 import {addTeamClimateDefault,renameClimateDefault} from "@/modules/job-offer-evaluator/teamClimate";
 import {isWorkHoursPerDay} from "@/modules/job-offer-evaluator/workCalendar";
 import {annualizeGrossSalary} from "@/modules/job-offer-evaluator/bonusAmount";
-import {validApplication,validApplicationStatus} from "@/modules/job-offer-evaluator/opportunity";
+import {validApplication,validApplicationStatus,previewOpportunity} from "@/modules/job-offer-evaluator/opportunity";
 import type { Concept, ConceptGroup, JobOffer } from "@/modules/job-offer-evaluator/types";
 
 loadAllToolEnvs();
@@ -95,7 +95,12 @@ export async function GET(request: Request){
     }
     const template=createDecisionPreset();
     const concepts=applyMarketCurve(template.concepts,[...MARKET_ANCHORS])??template.concepts;
-    const offers=copyOffersForDecisionPreset(sourceOffers,sourceConcepts);
+    const migrated=copyOffersForDecisionPreset(sourceOffers,sourceConcepts);
+    // Only the requested branch's isolated preview receives a starter example.
+    // GET remains read-only; any existing user records take precedence.
+    const preview=process.env.VERCEL_ENV==="preview"&&process.env.VERCEL_GIT_COMMIT_REF==="feature/job-opportunity-tracker";
+    const [reference,demo]=createDecisionDemoOffers();
+    const offers=preview&&!migrated.length?[reference,previewOpportunity(demo)]:migrated;
     return reply({...template,concepts,offers,
       fuel:readFuelSettings(previous?.fuel),mealSaving:readMealSaving(previous?.mealSaving),gates:workspaceGates(undefined,offers,concepts),revision:null});
   }catch(error){

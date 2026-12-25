@@ -4,19 +4,19 @@ import type { Concept, ConceptGroup, EvaluationResult, JobOffer } from "./types"
 import type {FuelSettings} from "./initialData";
 import type {DecisionGates} from "./decisionGates";
 import {annualizeGrossSalary} from "./bonusAmount";
-import {applicationStageLabel,formatSalary,formatSalaryRange,isClosedApplication,salaryParity,salaryScenario,scoreBounds,validSourceUrl} from "./opportunity";
+import {applicationStageLabel,formatSalary,formatSalaryRange,isClosedApplication,salaryParity,salaryScenario,scoreBounds,currentApplicationStatus} from "./opportunity";
 import {pointsText} from "./PointsBreakdown";
 import {ApplicationHistory} from "./OpportunityFields";
-import {Fold} from "./OfferLayout";
-import {ArrowUpRight, CalendarDays, Wallet} from "lucide-react";
+import {CalendarDays, Wallet} from "lucide-react";
 
 export function StagePill({offer,onClick}:{offer:JobOffer;onClick?:()=>void}){
-  const color=offer.isCurrent||offer.status==="accepted"?"bg-emerald-500/10 text-emerald-800 dark:text-emerald-400":
-    isClosedApplication(offer)?"bg-muted text-muted-foreground":offer.status==="hr_offer"||offer.status==="received"||offer.status==="negotiating"?"bg-emerald-500/10 text-emerald-800 dark:text-emerald-400":
-    offer.status==="applied"?"bg-amber-500/10 text-amber-800 dark:text-amber-400":"bg-primary/10 text-primary";
-  const label=applicationStageLabel(offer.isCurrent?"current":offer.status);
+  const status=currentApplicationStatus(offer);
+  const color=offer.isCurrent||status==="accepted"?"bg-emerald-500/10 text-emerald-800 dark:text-emerald-400":
+    isClosedApplication(offer)?"bg-muted text-muted-foreground":status==="hr_offer"||status==="received"||status==="negotiating"?"bg-emerald-500/10 text-emerald-800 dark:text-emerald-400":
+    status==="applied"?"bg-amber-500/10 text-amber-800 dark:text-amber-400":"bg-primary/10 text-primary";
+  const label=applicationStageLabel(status);
   const style=`inline-flex max-w-full items-center gap-1 rounded-md px-2 py-1 text-[11px] font-bold leading-tight ${color}`;
-  return onClick?<button type="button" onClick={onClick} aria-label={`Cambiar estado: ${label}`} className={style+" min-h-8 text-left hover:opacity-80"}><CalendarDays size={12} className="shrink-0" aria-hidden="true"/>{label}</button>:<span className={style}>{label}</span>;
+  return onClick?<button type="button" onClick={onClick} aria-label={`Actividad: ${label}`} className={style+" min-h-8 text-left hover:opacity-80"}><CalendarDays size={12} className="shrink-0" aria-hidden="true"/>{label}</button>:<span className={style}>{label}</span>;
 }
 export function ProvisionalScore({result}:{result:EvaluationResult}){
   const b=scoreBounds(result);
@@ -49,8 +49,9 @@ export function OpportunitySummary({offer,reference,result,concepts,groups,fuel,
   const scenarioRows=salaries.map(salary=>({salary,bounds:salaryScenario(offer,salary,model)}));
   const cannotMeetTarget=targetMin!==undefined&&(advertised?.max!==undefined&&advertised.max<targetMin||fixed!==null&&fixed<targetMin);
   return <div className="space-y-2">
+    <ApplicationHistory offer={offer} onEdit={onEdit}/>
     <section aria-label="Candidatura y negociación" className="space-y-2.5 rounded-xl border border-border bg-card p-3">
-      <div className="flex flex-wrap items-center justify-between gap-2"><StagePill offer={offer} onClick={onEdit}/>{a?.history?.at(-1)&&<span className="text-xs text-muted-foreground">{a.history.at(-1)!.date.split("-").reverse().join("/")}</span>}</div>
+      <div className="flex items-center justify-between gap-2"><h3 className="text-sm font-black">Salario y negociación</h3><span className="text-[11px] text-muted-foreground">Bruto anual</span></div>
       <div className="grid grid-cols-2 gap-2">
         <div className="rounded-lg bg-muted/50 p-2"><span className="text-[11px] text-muted-foreground">Anunciado</span><strong className="block break-words text-sm">{formatSalaryRange(advertised)}</strong></div>
         <div className="rounded-lg bg-primary/8 p-2"><span className="text-[11px] text-primary">Mi rango objetivo</span><strong className="block break-words text-sm text-primary">{formatSalaryRange(target)}</strong></div>
@@ -77,10 +78,5 @@ export function OpportunitySummary({offer,reference,result,concepts,groups,fuel,
       </div>}
       {scenarioRows.length>0&&<p className="text-[11px] text-muted-foreground">Escenarios con el fijo indicado; el resto de datos no cambia.</p>}
     </section>
-    <ApplicationHistory offer={offer}/>
-    {(a?.sourceUrl||a?.description)&&<Fold label="Anuncio y condiciones">
-      {validSourceUrl(a.sourceUrl)&&<a href={a.sourceUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-1 text-xs font-bold text-primary">Abrir anuncio <ArrowUpRight size={14}/></a>}
-      {a.description&&<p className="whitespace-pre-wrap break-words text-xs text-muted-foreground">{a.description}</p>}
-    </Fold>}
   </div>;
 }

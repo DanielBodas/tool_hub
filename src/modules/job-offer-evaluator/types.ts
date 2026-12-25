@@ -59,6 +59,7 @@ export type OfferStatus =
   | "discarded"     // Descartada (legacy)
   | "saved"
   | "applied"
+  | "contacted"
   | "hr_interview"
   | "technical_interview"
   | "final_interview"

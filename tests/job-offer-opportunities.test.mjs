@@ -2,12 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {createDecisionPreset,createDecisionDemoOffers} from "../src/modules/job-offer-evaluator/decisionPreset.ts";
 import {DEFAULT_FUEL_SETTINGS,evaluateJobOffers} from "../src/modules/job-offer-evaluator/initialData.ts";
-import {applicationFromDraft,opportunityDraft,validApplication,validSalaryRange,isClosedApplication,scoreBounds,salaryScenario,salaryParity,validSourceUrl,withScenarioSalary} from "../src/modules/job-offer-evaluator/opportunity.ts";
+import {applicationFromDraft,opportunityDraft,validApplication,validSalaryRange,isClosedApplication,scoreBounds,salaryScenario,salaryParity,validSourceUrl,withScenarioSalary,activityDraft,saveActivityDraft,currentApplicationStatus,allApplicationEvents,previewOpportunity} from "../src/modules/job-offer-evaluator/opportunity.ts";
 const model={...createDecisionPreset(),fuel:DEFAULT_FUEL_SETTINGS,mealSaving:3};
 const [current,demo]=createDecisionDemoOffers();
 const newOffer={...demo,id:"new",values:{},personalScores:{},annualBonusPercent:undefined,workModality:undefined,officeDaysPerWeek:undefined,commuteMinutesRoundTrip:undefined,commuteKmOneWay:undefined};
 test("Registration keeps advertised and desired salaries separate, without confirming a salary",()=>{
- const draft={...opportunityDraft(),status:"applied",date:"2026-12-25",advertisedMin:"70000",advertisedMax:"80000",targetMin:"85000",targetMax:"95000",description:"Job posting",sourceUrl:"https://example.com/job"};
+ const draft={...opportunityDraft(),history:[{status:"applied",date:"2026-12-25"}],advertisedMin:"70000",advertisedMax:"80000",targetMin:"85000",targetMax:"95000"};
  const {application,error}=applicationFromDraft(draft);
  assert.equal(error,undefined);
  assert.deepEqual(application.advertisedSalary,{min:70000,max:80000});
@@ -16,19 +16,39 @@ test("Registration keeps advertised and desired salaries separate, without confi
  assert.equal(validApplication(application),true);
  assert.equal(newOffer.values.c_salary_base,undefined);
 });
-test("Status changes are durable, and closing or reopening keeps earlier history",()=>{
- const first=applicationFromDraft({...opportunityDraft(),status:"applied",date:"2026-12-01"}).application;
- const applied={...newOffer,status:"applied",application:first};
- const changed=applicationFromDraft({...opportunityDraft(applied),status:"hr_interview",date:"2026-12-05",eventNote:"Recruiter"},applied).application;
- const interviewing={...applied,status:"hr_interview",application:changed};
- const ordinaryEdit=applicationFromDraft({...opportunityDraft(interviewing),description:"More conditions"},interviewing).application;
- assert.equal(ordinaryEdit.history.length,2);
- const cancellation=applicationFromDraft({...opportunityDraft(interviewing),status:"cancelled",date:"2026-12-10",eventNote:"Vacancy cancelled"},interviewing).application;
- const cancelled={...interviewing,status:"cancelled",application:cancellation};
- assert.equal(isClosedApplication(cancelled),true);
- assert.deepEqual(cancellation.history.map(e=>e.status),["applied","hr_interview","cancelled"]);
- assert.equal(isClosedApplication({...cancelled,status:"applied"}),false);
- assert.equal(isClosedApplication({...cancelled,isCurrent:true}),false);
+test("Activities can be entered in any order, repeated, changed, and sorted chronologically",()=>{
+ const initial=opportunityDraft(newOffer);
+ const cancelled=saveActivityDraft({...initial,entry:{status:"cancelled",date:"2026-12-15",note:"Vacancy cancelled"}}).draft;
+ const historical=saveActivityDraft({...cancelled,entry:{status:"technical_interview",date:"2026-12-05",note:"Hiring manager"}}).draft;
+ const third=saveActivityDraft({...historical,entry:{status:"hr_interview",date:"2026-12-10",note:"Recruiter"}}).draft;
+ const {application,status}=applicationFromDraft(third,newOffer);
+ const closed={...newOffer,status,application};
+ assert.equal(status,"cancelled");
+ assert.equal(isClosedApplication(closed),true);
+ assert.deepEqual(allApplicationEvents([closed]).map(x=>x.event.status),["cancelled","hr_interview","technical_interview"]);
+ const fourth=saveActivityDraft({...third,entry:{status:"hr_interview",date:"2026-12-10",note:"Another interview"}}).draft;
+ assert.equal(fourth.history.length,4);
+ const updated=saveActivityDraft({...fourth,entry:{index:1,status:"technical_interview",date:"2026-12-06",note:"Revised"}}).draft;
+ assert.equal(updated.history[1].date,"2026-12-06");
+ assert.equal(updated.history.length,4);
+ const reopened=applicationFromDraft({...updated,entry:{status:"contacted",date:"2026-12-16",note:"Reopened"}},closed);
+ assert.equal(reopened.status,"contacted");
+ assert.equal(isClosedApplication({...closed,...reopened}),false);
+ assert.equal(isClosedApplication({...closed,isCurrent:true}),false);
+});
+test("Editing salary alone preserves old data and never invents activities",()=>{
+ const legacy={...newOffer,status:"received",application:{sourceUrl:"https://example.com/old",description:"Old description"}};
+ const changed=applicationFromDraft({...opportunityDraft(legacy),targetMin:"85000"},legacy);
+ assert.equal(changed.status,"received");
+ assert.equal(changed.application.history,undefined);
+ assert.equal(changed.application.sourceUrl,legacy.application.sourceUrl);
+ assert.equal(changed.application.description,legacy.application.description);
+ const sample=previewOpportunity(demo);
+ assert.equal(currentApplicationStatus(sample),"hr_interview");
+ assert.equal(sample.values.c_salary_base,undefined);
+ assert.equal(sample.application.history.length,3);
+ assert.equal(validApplication(sample.application),true);
+ assert.ok(activityDraft().date);
 });
 test("Validation catches inverted ranges, nonfinite amounts, impossible dates and unsafe links",()=>{
  assert.equal(validSalaryRange({min:85000,max:80000}),false);
