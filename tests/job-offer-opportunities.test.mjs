@@ -89,6 +89,22 @@ test("Unknown conditions produce score bounds, not guessed points; salary scenar
  assert.equal(newOffer.values.c_salary_base,undefined);
  assert.ok(salaryScenario(newOffer,85000,model).low>=scenario.low);
 });
+test("Base and extra bounds use only the unknown weight in each component",()=>{
+ const baseKnown={conceptId:"base-known",isExtra:false,score10:46.54/70*10,maxPoints:70,points:46.54};
+ const baseUnknown={conceptId:"base-unknown",isExtra:false,score10:null,maxPoints:30,points:null};
+ const extraKnown={conceptId:"extra-known",isExtra:true,score10:0.7/3*10,maxPoints:3,points:0.7};
+ const extraUnknown={conceptId:"extra-unknown",isExtra:true,score10:null,maxPoints:2,points:0};
+ const ignored={conceptId:"unweighted",isExtra:true,score10:null,maxPoints:0,points:0};
+ const result={groupResults:[{criteria:[baseKnown,baseUnknown,extraKnown,extraUnknown,ignored]}]};
+ assert.deepEqual(scoreBounds(result),{low:47.24,high:79.24,total:105,coverage:70});
+ assert.deepEqual(scoreBounds(result,"base"),{low:46.54,high:76.54,total:100,coverage:70});
+ assert.deepEqual(scoreBounds(result,"extras"),{low:0.7,high:2.7,total:5,coverage:60});
+ const evaluatedExtras={groupResults:[{criteria:[baseKnown,baseUnknown,extraKnown,{...extraUnknown,score10:0}]}]};
+ assert.deepEqual(scoreBounds(evaluatedExtras,"extras"),{low:0.7,high:0.7,total:5,coverage:100});
+ assert.equal(scoreBounds(evaluatedExtras,"base").high,76.54);
+ const noExtras={groupResults:[{criteria:[baseKnown,baseUnknown]}]};
+ assert.deepEqual(scoreBounds(noExtras,"extras"),{low:0,high:0,total:0,coverage:0});
+});
 test("Improvement is strict, not an arbitrary minimum salary",()=>{
  const equivalent={...current,id:"candidate",isCurrent:false,status:"saved"};
  const estimate=salaryImprovement(equivalent,current,model);

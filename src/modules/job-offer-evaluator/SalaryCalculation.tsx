@@ -24,6 +24,27 @@ export function salaryVerdict(estimate:SalaryEstimate|null,missingMessage:string
   return {title:salaryBandLabel(primary),detail:`Bruto fijo anual · ${pointRange(primary)}`,tone:"positive"};
 }
 
+/** Show each end of the salary band together with its own improvement in points. */
+export function SalaryBandVisual({band,coverage,compact=false}:{band:InterviewBand;coverage:number;compact?:boolean}){
+  const paired=band.min!==band.targetSalary;
+  const amountClass=`font-black leading-tight tabular-nums text-primary [overflow-wrap:anywhere] ${compact?"text-base min-[360px]:text-lg":"text-lg sm:text-xl"}`;
+  const deltaClass=(delta:number)=>`font-bold text-sm tabular-nums ${deltaTone(delta)}`;
+  return <div className="space-y-1">
+    <p className="text-[11px] leading-tight text-muted-foreground">{band.anchored?"Bruto fijo anual · referencia actual":"Bruto fijo anual"}</p>
+    {paired?<div role={compact?undefined:"region"} aria-label={compact?undefined:"Simulación de puntos"} className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-1.5 gap-y-1">
+      <strong className={amountClass}>{formatSalary(band.min)}</strong>
+      <span className="flex min-w-8 items-center gap-0.5 self-center" aria-hidden="true"><span className="size-1.5 shrink-0 rounded-full bg-primary/60"/><span className="h-px flex-1 bg-primary/35"/><span className="size-1.5 shrink-0 rounded-full bg-primary/60"/></span>
+      <strong className={amountClass+" text-right"}>{formatSalary(band.targetSalary)}</strong>
+      <strong className={deltaClass(band.minDelta)}>{signed(band.minDelta)}</strong>
+      <span className="whitespace-nowrap text-center text-[10px] leading-tight text-muted-foreground" aria-label={coverage===100?"Puntuación global respecto al puesto actual":"Puntos comparables respecto al puesto actual"}>vs. actual</span>
+      <strong className={deltaClass(band.targetDelta)+" text-right"}>{signed(band.targetDelta)}</strong>
+    </div>:<div role={compact?undefined:"region"} aria-label={compact?undefined:"Simulación de puntos"} className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+      <strong className={amountClass}>{salaryBandLabel(band)}</strong>
+      <span className={deltaClass(band.minDelta)}>{signed(band.minDelta)} <span className="text-[10px] font-medium text-muted-foreground">vs. actual</span></span>
+    </div>}
+  </div>;
+}
+
 export function SalaryCautions({estimate,band}:{estimate:SalaryEstimate;band?:InterviewBand}){
   if(estimate.coverage===100&&!band?.failedGates.length&&!band?.pendingGates.length)return null;
   return <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[11px] leading-snug">
@@ -86,15 +107,10 @@ export function SalaryCalculation({estimate,model,onBack}:{estimate:SalaryEstima
     </div>:<>
       {onBack?<DetailPath items={[{label:"Resumen",onSelect:onBack},{label:"Salario objetivo"}]}/>:<h3 className="flex items-center gap-1 text-xs font-bold leading-tight text-muted-foreground"><Wallet size={15} aria-hidden="true"/> Salario objetivo</h3>}
       <section aria-label="Tramo salarial" className={`space-y-3 rounded-xl border p-4 ${verdict.tone==="negative"?"border-rose-500/20 bg-rose-500/5":verdict.tone==="positive"?"border-primary/20 bg-primary/5":"border-border bg-muted/35"}`}>
-        <div className="space-y-1">
-          <strong className={`block break-words text-xl font-black leading-tight tabular-nums sm:text-2xl ${verdict.tone==="negative"?"text-rose-700 dark:text-rose-400":verdict.tone==="positive"?"text-primary":""}`}>{verdict.title}</strong>
-          <p className="text-xs leading-snug text-muted-foreground">{band?(band.anchored?"Bruto fijo anual · referencia actual":"Bruto fijo anual"):verdict.detail}</p>
-          {band&&band.max<estimate.limit&&<p className="text-xs text-muted-foreground">Válido hasta {formatSalary(band.max)}</p>}
-        </div>
-        {comparison&&<div role="region" aria-label="Simulación de puntos" className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-border/70 pt-2.5">
-          <span className="text-xs font-medium text-muted-foreground">{heading}</span>
-          <strong className={`text-base font-black tabular-nums ${deltaTone(band?band.targetDelta:comparison.delta)}`}>{band?pointRange(band):signed(comparison.delta)} <span className="text-[11px] font-medium text-muted-foreground">vs. actual</span></strong>
-        </div>}
+        {band?<><SalaryBandVisual band={band} coverage={estimate.coverage}/>{band.max<estimate.limit&&<p className="text-xs text-muted-foreground">Válido hasta {formatSalary(band.max)}</p>}</>:<>
+          <div className="space-y-1"><strong className={`block break-words text-xl font-black leading-tight tabular-nums ${verdict.tone==="negative"?"text-rose-700 dark:text-rose-400":""}`}>{verdict.title}</strong><p className="text-xs leading-snug text-muted-foreground">{verdict.detail}</p></div>
+          {comparison&&<div role="region" aria-label="Simulación de puntos" className="flex flex-wrap items-baseline justify-between gap-1"><span className="text-xs text-muted-foreground">{heading}</span><strong className={`text-base tabular-nums ${deltaTone(comparison.delta)}`}>{signed(comparison.delta)} <span className="text-[11px] font-medium text-muted-foreground">vs. actual</span></strong></div>}
+        </>}
         <SalaryCautions estimate={estimate} band={band}/>
         {band&&<DetailPages page={Math.min(bandIndex,decision.bands.length-1)} count={decision.bands.length} setPage={setBandIndex} label="Tramos salariales alternativos"/>}
       </section>

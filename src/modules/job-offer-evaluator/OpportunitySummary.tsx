@@ -6,7 +6,7 @@ import {annualizeGrossSalary} from "./bonusAmount";
 import {applicationStageLabel,isClosedApplication,salaryImprovement,scoreBounds,currentApplicationStatus,type SalaryModel} from "./opportunity";
 import {pointsText} from "./PointsBreakdown";
 import {CalendarDays, Wallet, ChevronRight} from "lucide-react";
-import {SalaryCalculation,SalaryCautions,salaryVerdict} from "./SalaryCalculation";
+import {SalaryCalculation,SalaryCautions,SalaryBandVisual,salaryVerdict} from "./SalaryCalculation";
 import {DetailPath} from "./DetailPath";
 
 export function StagePill({offer,onClick}:{offer:JobOffer;onClick?:()=>void}){
@@ -33,7 +33,6 @@ export function SalaryRecommendation({offer,reference,model,gates,compact=false,
   const message=!reference?"Falta un puesto actual para calcular cuánto necesitas ganar.":referenceSalary===null?"Falta el salario fijo de tu puesto actual.":!estimate?"Configura un criterio salarial ponderado para calcularlo.":estimate.insufficient?"El salario no tiene una puntuación comparable. Revisa su configuración.":null;
   const verdict=salaryVerdict(estimate,message);
   const band=estimate?.interview.bands[0];
-  const provisional=!!estimate&&(estimate.coverage<100||!!band?.pendingGates.length);
   const tone=verdict.tone==="negative"?"text-rose-700 dark:text-rose-400":verdict.tone==="positive"?"text-primary":"text-foreground";
   if(onShowCalculation)return <section aria-label="Salario para mejorar mi puesto" className="rounded-xl border border-border bg-card">
     <button type="button" aria-label="Ver cálculo del salario objetivo" onClick={onShowCalculation} className="block w-full space-y-1.5 rounded-xl p-2.5 text-left hover:bg-muted/40">
@@ -41,18 +40,21 @@ export function SalaryRecommendation({offer,reference,model,gates,compact=false,
         <span className="flex items-center gap-1.5 text-xs font-bold text-muted-foreground"><Wallet size={15} className="shrink-0" aria-hidden="true"/> Rango para entrevista</span>
         <ChevronRight size={18} className="shrink-0 text-primary" aria-hidden="true"/>
       </span>
-      <strong className={`block break-words text-lg font-black leading-tight tabular-nums ${tone}`}>{verdict.title}</strong>
-      <span className="block text-xs leading-snug text-muted-foreground">{band?<>{verdict.detail} vs. actual</>:verdict.detail}</span>
+      {band&&estimate?<SalaryBandVisual band={band} coverage={estimate.coverage} compact/>:<>
+        <strong className={`block break-words text-lg font-black leading-tight tabular-nums ${tone}`}>{verdict.title}</strong>
+        <span className="block text-xs leading-snug text-muted-foreground">{verdict.detail}</span>
+      </>}
       {estimate&&<SalaryCautions estimate={estimate} band={band}/>}
     </button>
   </section>;
   if(dense&&estimate?.comparisonAt)return <SalaryCalculation estimate={estimate} model={model} onBack={onBack}/>;
   return <section aria-label="Salario para mejorar mi puesto" className="space-y-2 rounded-xl border border-border bg-card p-3">
-    <div className="flex items-center justify-between gap-2">{onBack?<DetailPath compact items={[{label:"Resumen",onSelect:onBack},{label:"Salario objetivo"}]}/>:<h3 className="flex items-center gap-1.5 text-xs font-bold text-muted-foreground"><Wallet size={15} className="shrink-0" aria-hidden="true"/> Salario objetivo</h3>}{provisional&&<span className="shrink-0 whitespace-nowrap text-xs font-semibold text-amber-800 dark:text-amber-400">Provisional</span>}</div>
-    <strong className={`block text-lg font-black leading-tight tabular-nums ${tone}`}>{verdict.title}</strong>
-    <p className="text-xs leading-snug text-muted-foreground">{verdict.detail}</p>
+    <div className="flex items-center justify-between gap-2">{onBack?<DetailPath compact items={[{label:"Resumen",onSelect:onBack},{label:"Salario objetivo"}]}/>:<h3 className="flex items-center gap-1.5 text-xs font-bold text-muted-foreground"><Wallet size={15} className="shrink-0" aria-hidden="true"/> Salario objetivo</h3>}</div>
+    {band&&estimate?<SalaryBandVisual band={band} coverage={estimate.coverage} compact={compact}/>:<>
+      <strong className={`block text-lg font-black leading-tight tabular-nums ${tone}`}>{verdict.title}</strong>
+      <p className="text-xs leading-snug text-muted-foreground">{verdict.detail}</p>
+    </>}
     {estimate&&<SalaryCautions estimate={estimate} band={band}/>}
-    {band&&!compact&&<p className="text-xs leading-snug text-muted-foreground">Se calcula con todos los criterios comparables, no solo el sueldo. {estimate!.coverage}% del peso evaluado.</p>}
     {(!reference||referenceSalary===null)&&<div className="flex flex-wrap gap-2">
       {onReferenceNeeded&&<button type="button" className="min-h-11 rounded-lg bg-primary px-3 text-xs font-bold text-primary-foreground" onClick={onReferenceNeeded}>{reference?"Completar salario actual":"Registrar puesto actual"}</button>}
       {!reference&&onExampleReference&&<button type="button" className="min-h-11 rounded-lg border border-primary/25 bg-card px-3 text-xs font-bold text-primary" onClick={onExampleReference}>Añadir puesto actual de ejemplo</button>}

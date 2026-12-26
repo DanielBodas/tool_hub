@@ -74,9 +74,10 @@ const round=(n:number)=>Math.round(n*100)/100;
 const criteria=(result:EvaluationResult)=>result.groupResults.flatMap(g=>g.criteria).filter(c=>c.maxPoints>0);
 
 /** Unknown criteria stay unknown: the range is the mathematical floor and ceiling, not a prediction. */
-export function scoreBounds(result:EvaluationResult){
+export function scoreBounds(result:EvaluationResult,scope:"all"|"base"|"extras"="all"){
   let low=0,pendingWeight=0,total=0;
   for(const item of criteria(result)){
+    if(scope==="base"&&item.isExtra||scope==="extras"&&!item.isExtra)continue;
     total+=item.maxPoints;
     if(item.score10===null)pendingWeight+=item.maxPoints;
     else low+=item.points??0;
