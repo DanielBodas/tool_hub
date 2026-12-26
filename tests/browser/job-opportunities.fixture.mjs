@@ -111,11 +111,16 @@ try{
  await estimate.getByText("Puntos comparables",{exact:true}).waitFor();
  assert.equal(await estimate.getByText("Mismo sueldo",{exact:true}).count(),0);
  const scenarios=page.getByRole("region",{name:"Simulación de puntos"});
- await scenarios.getByText("Puesto actual",{exact:true}).waitFor();
+ assert.match(await scenarios.innerText(),/0 a \+5 pt vs\. actual/);
+ assert.equal(await estimate.getByText("Puesto actual",{exact:true}).count(),0);
+ assert.equal(await estimate.getByText("Nueva oferta",{exact:true}).count(),0);
+ assert.equal(await estimate.getByRole("region",{name:"Qué cambia la puntuación"}).count(),0);
+ assert.equal(await estimate.getByText("Fijo personal:",{exact:false}).count(),0);
  await estimate.getByRole("button",{name:"Ver desglose de puntos",exact:true}).waitFor();
  if(process.env.JOB_SALARY_SMALL_SCREENSHOT)await page.screenshot({path:process.env.JOB_SALARY_SMALL_SCREENSHOT});
  await fits("Cálculo salarial 320");
  await estimate.getByRole("button",{name:"Ver desglose de puntos",exact:true}).click();
+ await estimate.getByRole("table",{name:"Desglose de puntos comparables"}).waitFor();
  await estimate.getByRole("button",{name:"Ver desglose de Tiempo y conciliación"}).click();
  const breakdown=page.getByRole("table",{name:"Desglose de puntos comparables"});
  await breakdown.getByRole("row",{name:/Teletrabajo/}).waitFor();

@@ -1,7 +1,7 @@
 "use client";
 import {useState,useEffect,useRef} from "react";
 import {ChevronRight,Wallet} from "lucide-react";
-import {formatSalary,SALARY_TARGET_GAIN,type SalaryModel,type SalaryPointComparison,type InterviewBand,type salaryImprovement} from "./opportunity";
+import {formatSalary,type SalaryModel,type SalaryPointComparison,type InterviewBand,type salaryImprovement} from "./opportunity";
 import {pointsText} from "./PointsBreakdown";
 import {DetailPages,useDetailPage} from "./DetailPages";
 import {DetailPath} from "./DetailPath";
@@ -15,11 +15,13 @@ export function salaryBandLabel(band:InterviewBand){
   return band.min===band.targetSalary?`Desde ${formatSalary(band.min)}`:`${formatSalary(band.min)} – ${formatSalary(band.targetSalary)}`;
 }
 
+const pointRange=(band:InterviewBand)=>band.minDelta===band.targetDelta?signed(band.minDelta):`${band.minDelta>0?"+":""}${pointsText(band.minDelta)} a ${signed(band.targetDelta)}`;
+
 export function salaryVerdict(estimate:SalaryEstimate|null,missingMessage:string|null,band?:InterviewBand){
   if(!estimate||estimate.insufficient)return {title:"Cálculo pendiente",detail:missingMessage??"Revisa el criterio de salario fijo.",tone:"neutral"};
   const primary=band??estimate.interview.bands[0];
   if(!primary)return {title:estimate.coverage===100?"No compensa":"Sin rango por ahora",detail:estimate.coverage===100?"Ni con el mejor sueldo simulado iguala la puntuación global.":"Con los datos comparables no alcanza tu puntuación; faltan condiciones por confirmar.",tone:"negative"};
-  return {title:salaryBandLabel(primary),detail:`Bruto fijo anual · ${signed(primary.minDelta)}${primary.minDelta===primary.targetDelta?"":" a "+signed(primary.targetDelta)}`,tone:"positive"};
+  return {title:salaryBandLabel(primary),detail:`Bruto fijo anual · ${pointRange(primary)}`,tone:"positive"};
 }
 
 export function SalaryCautions({estimate,band}:{estimate:SalaryEstimate;band?:InterviewBand}){
@@ -29,25 +31,6 @@ export function SalaryCautions({estimate,band}:{estimate:SalaryEstimate;band?:In
     {!!band?.failedGates.length&&<span className="font-semibold text-rose-700 dark:text-rose-400">Revisar mínimos: {band.failedGates.length} {band.failedGates.length===1?"incumplido":"incumplidos"}</span>}
     {!!band?.pendingGates.length&&<span className="text-muted-foreground">Mínimos por confirmar</span>}
   </div>;
-}
-
-function ScoreComparison({comparison,coverage,heading}:{comparison:SalaryPointComparison;coverage:number;heading:string}){
-  return <section aria-label="Simulación de puntos" className="space-y-1.5 rounded-xl border border-border bg-card p-2.5 sm:p-3">
-    <div className="flex items-center justify-between gap-2">
-      <h3 className="text-sm font-bold leading-tight">{heading}</h3>
-      <span className={`shrink-0 rounded-lg bg-muted px-2 py-1 text-sm font-bold tabular-nums ${deltaTone(comparison.delta)}`}>{signed(comparison.delta)}</span>
-    </div>
-    <div className="grid grid-cols-2 gap-2">
-      <div className="rounded-lg bg-muted/50 px-3 py-2">
-        <p className="text-xs font-medium text-muted-foreground">Puesto actual</p>
-        <strong className="block text-xl font-black tracking-tight tabular-nums">{pointsText(shownPoints(comparison,coverage,"current"))} <span className="text-xs font-medium text-muted-foreground">pt</span></strong>
-      </div>
-      <div className="rounded-lg bg-primary/8 px-3 py-2">
-        <p className="text-xs font-bold text-primary">Nueva oferta</p>
-        <strong className="block text-xl font-black tracking-tight text-primary tabular-nums">{pointsText(shownPoints(comparison,coverage,"offer"))} <span className="text-xs font-medium">pt</span></strong>
-      </div>
-    </div>
-  </section>;
 }
 
 function ComparisonTable({comparison,model,groupId,onSelectGroup}:{comparison:SalaryPointComparison;model:SalaryModel;groupId:string;onSelectGroup:(id:string)=>void}){
@@ -101,28 +84,21 @@ export function SalaryCalculation({estimate,model,onBack}:{estimate:SalaryEstima
       <div className="overflow-hidden rounded-xl border border-border bg-card"><ComparisonTable comparison={comparison} model={model} groupId={groupId} onSelectGroup={setGroupId}/></div>
       {estimate.coverage<100&&<p className="text-xs leading-snug text-muted-foreground">Margen global posible: {signed(comparison.deltaMin)} a {signed(comparison.deltaMax)}.</p>}
     </div>:<>
-      <section aria-label="Tramo salarial" className={`space-y-1.5 rounded-xl border p-2.5 ${verdict.tone==="negative"?"border-rose-500/20 bg-rose-500/5":verdict.tone==="positive"?"border-primary/20 bg-primary/5":"border-border bg-muted/35"}`}>
-        <div className="flex items-center justify-between gap-1">
-          {onBack?<DetailPath compact items={[{label:"Resumen",onSelect:onBack},{label:"Salario objetivo"}]}/>:<h3 className="flex items-center gap-1 text-xs font-bold leading-tight text-muted-foreground"><Wallet size={15} aria-hidden="true"/> Salario objetivo</h3>}
+      {onBack?<DetailPath items={[{label:"Resumen",onSelect:onBack},{label:"Salario objetivo"}]}/>:<h3 className="flex items-center gap-1 text-xs font-bold leading-tight text-muted-foreground"><Wallet size={15} aria-hidden="true"/> Salario objetivo</h3>}
+      <section aria-label="Tramo salarial" className={`space-y-3 rounded-xl border p-4 ${verdict.tone==="negative"?"border-rose-500/20 bg-rose-500/5":verdict.tone==="positive"?"border-primary/20 bg-primary/5":"border-border bg-muted/35"}`}>
+        <div className="space-y-1">
+          <strong className={`block break-words text-xl font-black leading-tight tabular-nums sm:text-2xl ${verdict.tone==="negative"?"text-rose-700 dark:text-rose-400":verdict.tone==="positive"?"text-primary":""}`}>{verdict.title}</strong>
+          <p className="text-xs leading-snug text-muted-foreground">{band?(band.anchored?"Bruto fijo anual · referencia actual":"Bruto fijo anual"):verdict.detail}</p>
+          {band&&band.max<estimate.limit&&<p className="text-xs text-muted-foreground">Válido hasta {formatSalary(band.max)}</p>}
         </div>
-        <strong className={`block break-words text-xl font-black leading-tight tabular-nums ${verdict.tone==="negative"?"text-rose-700 dark:text-rose-400":verdict.tone==="positive"?"text-primary":""}`}>{verdict.title}</strong>
-        <p className="text-xs leading-snug text-muted-foreground">{band?<>Bruto fijo/año · {band.anchored?"referencia: tu fijo actual":band.min===band.targetSalary?"mínimo para igualar o mejorar":`mínimo para igualar → ${band.targetDelta>=SALARY_TARGET_GAIN?`objetivo +${SALARY_TARGET_GAIN} pt`:"mejor nota"}`}. {band.max<estimate.limit?` Válido hasta ${formatSalary(band.max)}.`:band.min!==band.targetSalary?" No es un tope.":""}</>:verdict.detail}</p>
-        {band&&<div className="grid grid-cols-2 gap-2 text-xs">
-          <div><span className="block text-muted-foreground">{band.anchored?"Referencia":"Desde"}</span><strong className={deltaTone(band.minDelta)}>{signed(band.minDelta)} vs. actual</strong></div>
-          <div><span className="block text-muted-foreground">Objetivo</span><strong className={deltaTone(band.targetDelta)}>{signed(band.targetDelta)} vs. actual</strong></div>
+        {comparison&&<div role="region" aria-label="Simulación de puntos" className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-border/70 pt-2.5">
+          <span className="text-xs font-medium text-muted-foreground">{heading}</span>
+          <strong className={`text-base font-black tabular-nums ${deltaTone(band?band.targetDelta:comparison.delta)}`}>{band?pointRange(band):signed(comparison.delta)} <span className="text-[11px] font-medium text-muted-foreground">vs. actual</span></strong>
         </div>}
         <SalaryCautions estimate={estimate} band={band}/>
-        {band?.failedGates.length? <p className="text-[11px] leading-snug text-muted-foreground">{band.failedGates.map(c=>c.id==="minFixedAnnual"?c.detail.split(" · ").at(-1)?.replace("Mínimo:","Fijo personal:"):c.label).join(" · ")}.</p>:null}
         {band&&<DetailPages page={Math.min(bandIndex,decision.bands.length-1)} count={decision.bands.length} setPage={setBandIndex} label="Tramos salariales alternativos"/>}
       </section>
-      {comparison&&<>
-        <ScoreComparison comparison={comparison} coverage={estimate.coverage} heading={heading}/>
-        <section aria-label="Qué cambia la puntuación" className="grid grid-cols-2 gap-2 rounded-lg border border-border px-2.5 py-1.5 text-xs">
-          <div className="flex flex-wrap items-baseline gap-1"><span className="text-muted-foreground">Fijo</span><strong className={`tabular-nums ${deltaTone(comparison.salaryDelta)}`}>{signed(comparison.salaryDelta)}</strong></div>
-          <div className="flex flex-wrap items-baseline gap-1"><span className="text-muted-foreground">Condiciones</span><strong className={`tabular-nums ${deltaTone(comparison.otherDelta)}`}>{signed(comparison.otherDelta)}</strong></div>
-        </section>
-        <button type="button" aria-label="Ver desglose de puntos" className="flex min-h-11 w-full items-center justify-between rounded-xl border border-primary/25 bg-primary/5 px-3 text-sm font-bold text-primary hover:bg-primary/10" onClick={()=>{setDetail(true);setGroupId("");}}>Ver desglose de puntos <ChevronRight size={18} aria-hidden="true"/></button>
-      </>}
+      {comparison&&<button type="button" aria-label="Ver desglose de puntos" className="flex min-h-11 w-full items-center justify-between rounded-xl border border-primary/25 bg-primary/5 px-3 text-sm font-bold text-primary hover:bg-primary/10" onClick={()=>{setDetail(true);setGroupId("");}}>Ver desglose de puntos <ChevronRight size={18} aria-hidden="true"/></button>}
     </>}
   </section>;
 }
