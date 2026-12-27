@@ -103,8 +103,9 @@ export const SALARY_STEP=1000;
 export const SALARY_TARGET_GAIN=5;
 export type SalaryBand={min:number;max:number;minDelta:number;peakSalary:number;peakDelta:number};
 export type SalaryDecisionBand=SalaryBand&{targetSalary:number;targetDelta:number;pendingGates:DecisionGateCheck[]};
-export type InterviewBand=SalaryDecisionBand&{failedGates:DecisionGateCheck[];anchored?:boolean};
-export type InterviewEstimate={bands:InterviewBand[];bestSalary:number|null;bestDelta:number|null};
+export type InterviewBasis="complete"|"conservative"|"estimated";
+export type InterviewBand=SalaryDecisionBand&{failedGates:DecisionGateCheck[];anchored?:boolean;minScore:number;targetScore:number};
+export type InterviewEstimate={basis:InterviewBasis;referenceScore:number|null;referenceComplete:boolean;bands:InterviewBand[];bestSalary:number|null;bestDelta:number|null;bestPossibleDelta:number|null};
 export type SalaryDecision={
   kind:"missing"|"target"|"not_worth"|"uncertain"|"blocked";
   bands:SalaryDecisionBand[];
@@ -112,7 +113,7 @@ export type SalaryDecision={
   conditionCount:number;
   blockers:DecisionGateCheck[];
 };
-export type SalaryCriterionComparison={conceptId:string;maxPoints:number;currentPoints:number;offerPoints:number};
+export type SalaryCriterionComparison={conceptId:string;maxPoints:number;currentPoints:number;offerPoints:number;currentPending?:boolean;offerPending?:boolean};
 export type SalaryPointComparison={
   salary:number;currentPoints:number;offerPoints:number;delta:number;maxPoints:number;criteria:SalaryCriterionComparison[];
   currentTotal:ReturnType<typeof scoreBounds>;offerTotal:ReturnType<typeof scoreBounds>;
@@ -144,8 +145,8 @@ export function salaryImprovement(offer:JobOffer,reference:JobOffer|undefined,mo
   const insufficient=!comparable.some(c=>c.conceptId===FIXED_GATE);
   const conditionCount=comparable.filter(c=>c.conceptId!==FIXED_GATE).length;
   const decision:SalaryDecision={kind:"missing",bands:[],bestSalary:null,bestDelta:null,bestPossibleDelta:null,conditionCount,blockers:[]};
-  const interview:InterviewEstimate={bands:[],bestSalary:null,bestDelta:null};
-  if(insufficient)return {interview,bands,coverage,currentSalary,currentDelta:null,fixedDelta:null,limit,insufficient,comparableCount:comparable.length,comparisonAt:undefined,decision};
+  const interview:InterviewEstimate={basis:"estimated",referenceScore:null,referenceComplete:false,bands:[],bestSalary:null,bestDelta:null,bestPossibleDelta:null};
+  if(insufficient)return {interview,bands,coverage,currentSalary,currentDelta:null,fixedDelta:null,limit,insufficient,comparableCount:comparable.length,comparisonAt:undefined,interviewComparisonAt:undefined,decision};
   // Only these criteria depend on the hypothetical salary. Reuse other contributions.
   const dependent=comparable.flatMap(c=>{
     const concept=concepts.find(x=>x.id===c.conceptId);
@@ -208,7 +209,67 @@ export function salaryImprovement(offer:JobOffer,reference:JobOffer|undefined,mo
       currentTotal,offerTotal,currentGlobal:ref.finalScore,offerGlobal:simulated.finalScore,deltaMin:round(offerTotal.low-currentTotal.high),deltaMax:round(offerTotal.high-currentTotal.low),
       salaryDelta,otherDelta:round(offerPoints-refPoints-((fixedRow?.offerPoints??0)-(fixedRow?.currentPoints??0)))};
   };
-  let active:SalaryBand|undefined,eligible:SalaryDecisionBand|undefined,negotiable:InterviewBand|undefined;
+  // The interview recommendation now uses the entire weighted score.
+  // Conservative: unknown offer contributions are zero, current unknowns at
+  // their maximum. Estimated fallback: pending conditions match the other job
+  // at the actual fixed salary; these are projections, not saved evaluations.
+  const globalCriteria=criteria(first);
+  const referenceAll=new Map(criteria(ref).map(row=>[row.conceptId,row]));
+  const globalDependent=new Map(allDependent.map(row=>[row.concept.id,row]));
+  const globalRows=globalCriteria.map(item=>{
+    const refItem=referenceAll.get(item.conceptId);
+    const currentPending=refItem?.score10==null;
+    const knownCurrent=currentPending?null:refItem?.points??0;
+    const neutralCurrent=knownCurrent??(item.score10===null?0:item.points??0);
+    return {item,knownCurrent,neutralCurrent,currentPending};
+  });
+  const globalTotal=(value:(row:typeof globalRows[number])=>number)=>{
+    let basePoints=0,extraPoints=0;
+    for(const row of globalRows){
+      if(row.item.isExtra)extraPoints+=value(row);else basePoints+=value(row);
+    }
+    return displayRound(displayRound(basePoints)+displayRound(extraPoints));
+  };
+  const refLow=globalTotal(row=>row.knownCurrent??0);
+  const refHigh=globalTotal(row=>row.knownCurrent??row.item.maxPoints);
+  const refNeutral=globalTotal(row=>row.neutralCurrent);
+  const referenceComplete=globalRows.every(row=>!row.currentPending);
+  interview.referenceComplete=referenceComplete;
+  const globalAt=(salary:number)=>{
+    const scenario=withScenarioSalary(offer,concepts,salary)!;
+    const rows=globalRows.map(row=>{
+      const dep=globalDependent.get(row.item.conceptId);
+      const score=dep?conceptScore(dep.concept,scenario,fuel,concepts,mealSaving):row.item.score10;
+      const actual=score===null?null:score/10*row.item.maxPoints;
+      return {...row,actual,offerPending:score===null};
+    });
+    let lowBase=0,lowExtra=0,highBase=0,highExtra=0,neutralBase=0,neutralExtra=0;
+    for(const row of rows){
+      const low=row.actual??0,high=row.actual??row.item.maxPoints,neutral=row.actual??row.neutralCurrent;
+      if(row.item.isExtra){lowExtra+=low;highExtra+=high;neutralExtra+=neutral;}
+      else {lowBase+=low;highBase+=high;neutralBase+=neutral;}
+    }
+    const total=(base:number,extra:number)=>displayRound(displayRound(base)+displayRound(extra));
+    return {scenario,rows,low:total(lowBase,lowExtra),high:total(highBase,highExtra),neutral:total(neutralBase,neutralExtra)};
+  };
+  type Search={bands:InterviewBand[];active?:InterviewBand;bestSalary:number|null;bestDelta:number|null};
+  const conservative:Search={bands:[],bestSalary:null,bestDelta:null};
+  const estimated:Search={bands:[],bestSalary:null,bestDelta:null};
+  const addInterview=(search:Search,salary:number,score:number,referenceScore:number,checks:DecisionGateCheck[])=>{
+    const delta=displayRound(score-referenceScore);
+    if(search.bestDelta===null||delta>search.bestDelta){search.bestSalary=salary;search.bestDelta=delta;}
+    if(delta<0){search.active=undefined;return;}
+    if(!search.active){
+      search.active={min:salary,max:salary,minDelta:delta,peakSalary:salary,peakDelta:delta,targetSalary:salary,targetDelta:delta,minScore:score,targetScore:score,
+        pendingGates:checks.filter(c=>c.state==="pending"),failedGates:checks.filter(c=>c.state==="fails")};
+      search.bands.push(search.active);
+    }
+    const band=search.active;
+    band.max=salary;
+    if(delta>band.peakDelta){band.peakSalary=salary;band.peakDelta=delta;}
+    if(band.targetDelta<SALARY_TARGET_GAIN&&delta>band.targetDelta){band.targetSalary=salary;band.targetDelta=delta;band.targetScore=score;}
+  };
+  let active:SalaryBand|undefined,eligible:SalaryDecisionBand|undefined;
   const hasGates=markedGateIds(gates).length>0;
   let fewestFailures=Infinity;
   for(let salary=SALARY_STEP;salary<=limit;salary+=SALARY_STEP){
@@ -218,24 +279,14 @@ export function salaryImprovement(offer:JobOffer,reference:JobOffer|undefined,mo
       active.max=salary;
       if(delta>active.peakDelta){active.peakSalary=salary;active.peakDelta=delta;}
     }else active=undefined;
-    if(delta===null){eligible=undefined;negotiable=undefined;continue;}
-    const scenario=withScenarioSalary(offer,concepts,salary)!;
-    const checks=hasGates?evaluateDecisionGates(scenario,concepts,gates,fuel,mealSaving).checks:[];
+    const global=globalAt(salary);
+    const checks=hasGates?evaluateDecisionGates(global.scenario,concepts,gates,fuel,mealSaving).checks:[];
     const failures=checks.filter(check=>check.state==="fails");
-    // Interview guidance is about equal or better weighted points, not passing
-    // every independent deal-breaker. A missing offer salary never prevents this.
-    if(interview.bestDelta===null||delta>interview.bestDelta){interview.bestSalary=salary;interview.bestDelta=delta;}
-    if(delta>0||delta===0&&(complete||(deltaAt(salary,true)??-Infinity)>=-1e-8)){
-      if(!negotiable){
-        negotiable={min:salary,max:salary,minDelta:delta,peakSalary:salary,peakDelta:delta,targetSalary:salary,targetDelta:delta,pendingGates:checks.filter(c=>c.state==="pending"),failedGates:failures};
-        interview.bands.push(negotiable);
-      }
-      negotiable.max=salary;
-      if(delta>negotiable.peakDelta){negotiable.peakSalary=salary;negotiable.peakDelta=delta;}
-      if(negotiable.targetDelta<SALARY_TARGET_GAIN&&delta>negotiable.targetDelta){
-        negotiable.targetSalary=salary;negotiable.targetDelta=delta;
-      }
-    }else negotiable=undefined;
+    addInterview(conservative,salary,global.low,refHigh,checks);
+    addInterview(estimated,salary,global.neutral,refNeutral,checks);
+    const bestPossible=displayRound(global.high-refLow);
+    if(interview.bestPossibleDelta===null||bestPossible>interview.bestPossibleDelta)interview.bestPossibleDelta=bestPossible;
+    if(delta===null){eligible=undefined;continue;}
     if(failures.length<fewestFailures){fewestFailures=failures.length;decision.blockers=failures;}
     if(failures.length){eligible=undefined;continue;}
     const possible=complete?delta:upperDeltaAt(salary);
@@ -256,21 +307,47 @@ export function salaryImprovement(offer:JobOffer,reference:JobOffer|undefined,mo
   decision.kind=decision.bestDelta===null?"blocked":
     decision.bestPossibleDelta!==null&&decision.bestPossibleDelta<0.05?"not_worth":
     conditionCount===0?"missing":decision.bands.length?"target":"uncertain";
-  // If the entire lower grid already compensates, use the actual fixed salary as
-  // a useful negotiation anchor, not the artificial 1,000 € search boundary.
+  // Prefer a band that reaches the global reference even without unconfirmed
+  // points. If that is impossible, an equal-conditions projection is explicitly
+  // provisional. Hard requirements are warnings, not hidden salary filters.
+  const selected=conservative.bands.length||complete?conservative:estimated;
+  interview.basis=complete?"complete":selected===conservative?"conservative":"estimated";
+  interview.referenceScore=selected===conservative?refHigh:refNeutral;
+  interview.bands=selected.bands;interview.bestSalary=selected.bestSalary;interview.bestDelta=selected.bestDelta;
+  const referenceScore=interview.referenceScore;
+  // Avoid recommending the artificial search boundary when even a nominal
+  // salary qualifies: the actual fixed salary is a useful negotiation anchor.
   for(const band of interview.bands){
     if(band.min===SALARY_STEP&&currentSalary>=band.min&&currentSalary<=band.max){
-      const delta=deltaAt(currentSalary);
-      if(delta!==null&&delta>=0&&(complete||(deltaAt(currentSalary,true)??-Infinity)>=-1e-8)){
-        band.min=currentSalary;band.minDelta=delta;band.anchored=true;
-        if(band.targetSalary<currentSalary){band.targetSalary=currentSalary;band.targetDelta=delta;}
-        const checks=hasGates?evaluateDecisionGates(withScenarioSalary(offer,concepts,currentSalary)!,concepts,gates,fuel,mealSaving).checks:[];
+      const global=globalAt(currentSalary),score=selected===conservative?global.low:global.neutral;
+      const delta=displayRound(score-referenceScore);
+      if(delta>=0){
+        band.min=currentSalary;band.minScore=score;band.minDelta=delta;band.anchored=true;
+        if(band.targetSalary<currentSalary){band.targetSalary=currentSalary;band.targetScore=score;band.targetDelta=delta;}
+        const checks=hasGates?evaluateDecisionGates(global.scenario,concepts,gates,fuel,mealSaving).checks:[];
         band.pendingGates=checks.filter(c=>c.state==="pending");band.failedGates=checks.filter(c=>c.state==="fails");
       }
     }
   }
+  const interviewComparisonAt=(salary:number):SalaryPointComparison|null=>{
+    if(!Number.isFinite(salary)||salary<0)return null;
+    const global=globalAt(salary);
+    const safe=selected===conservative;
+    const rows:SalaryCriterionComparison[]=global.rows.map(row=>({conceptId:row.item.conceptId,maxPoints:row.item.maxPoints,
+      currentPoints:safe?row.knownCurrent??row.item.maxPoints:row.neutralCurrent,
+      offerPoints:row.actual??(safe?0:row.neutralCurrent),currentPending:row.currentPending,offerPending:row.offerPending}));
+    const offerPoints=rows.reduce((sum,row)=>sum+row.offerPoints,0),currentPoints=rows.reduce((sum,row)=>sum+row.currentPoints,0);
+    const offerGlobal=safe?global.low:global.neutral;
+    const delta=displayRound(offerGlobal-referenceScore);
+    const fixedRow=rows.find(row=>row.conceptId===FIXED_GATE);
+    const salaryDelta=round((fixedRow?.offerPoints??0)-(fixedRow?.currentPoints??0));
+    const offerTotal=scoreBounds(evaluateJobOffers([global.scenario],concepts,groups,fuel,mealSaving)[0]);
+    return {salary,currentPoints,offerPoints,delta,maxPoints:weight,criteria:rows,currentTotal,offerTotal,
+      currentGlobal:referenceScore,offerGlobal,deltaMin:displayRound(global.low-refHigh),deltaMax:displayRound(global.high-refLow),
+      salaryDelta,otherDelta:round(offerPoints-currentPoints-salaryDelta)};
+  };
   const fixed=annualizeGrossSalary(offer.values,concepts);
-  return {interview,bands,coverage,currentSalary,currentDelta:deltaAt(currentSalary),fixedDelta:fixed===null?null:deltaAt(fixed),limit,insufficient:false,comparableCount:comparable.length,comparisonAt,decision};
+  return {interview,bands,coverage,currentSalary,currentDelta:deltaAt(currentSalary),fixedDelta:fixed===null?null:deltaAt(fixed),limit,insufficient:false,comparableCount:comparable.length,comparisonAt,interviewComparisonAt,decision};
 }
 
 export type ActivityDraft={index?:number;status:OfferStatus|"";date:string;note:string;closing?:boolean};

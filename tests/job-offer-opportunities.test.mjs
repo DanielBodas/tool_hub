@@ -293,11 +293,11 @@ test("Interview guidance includes parity and remains visible without an offer sa
  assert.ok(same.interview.bands[0].targetDelta>=5);
  const blocked=salaryImprovement(previewOpportunity(demo),current,model,{maxCommuteHoursPerWeek:4,minFixedAnnual:85000});
  assert.equal(blocked.decision.kind,"blocked");
- assert.equal(blocked.interview.bands[0].min,66000);
- assert.equal(blocked.interview.bands[0].targetSalary,71000);
+ assert.equal(blocked.interview.bands[0].min,67000);
+ assert.equal(blocked.interview.bands[0].targetSalary,73000);
  assert.ok(blocked.interview.bands[0].failedGates.some(c=>c.id==="maxCommuteHoursPerWeek"));
  assert.ok(blocked.interview.bands[0].failedGates.some(c=>c.id==="minFixedAnnual"));
- assert.equal(blocked.comparisonAt(blocked.interview.bands[0].min).delta,blocked.interview.bands[0].minDelta);
+ assert.equal(blocked.interviewComparisonAt(blocked.interview.bands[0].min).delta,blocked.interview.bands[0].minDelta);
  assert.ok(blocked.coverage<100);
  const onlySalary=salaryImprovement(newOffer,current,model);
  assert.equal(onlySalary.interview.bands[0].min,60000);
@@ -316,4 +316,39 @@ test("A score plateau qualifies at parity; genuinely worse known conditions do n
  assert.equal(impossible.coverage,100);
  assert.equal(impossible.interview.bands.length,0);
  assert.ok(impossible.interview.bestDelta<0);
+});
+
+
+test("Interview range compares GLOBAL totals, including unknown offer contributions conservatively",()=>{
+ const candidate=previewOpportunity(demo);
+ const result=salaryImprovement(candidate,current,model);
+ assert.equal(result.interview.basis,"conservative");
+ assert.equal(result.interview.referenceScore,68.9);
+ const band=result.interview.bands[0];
+ assert.deepEqual([band.min,band.minScore,band.targetSalary,band.targetScore],[67000,69.3,73000,74.1]);
+ assert.ok(result.interviewComparisonAt(band.min-1000).offerGlobal<result.interview.referenceScore);
+ for(let salary=band.min;salary<=band.targetSalary;salary+=1000){
+   const actual=evaluateJobOffers([withScenarioSalary(candidate,model.concepts,salary)],model.concepts,model.groups,model.fuel,model.mealSaving)[0];
+   const comparison=result.interviewComparisonAt(salary);
+   assert.equal(comparison.offerGlobal,actual.finalScore);
+   assert.ok(comparison.offerGlobal>=comparison.currentGlobal);
+   assert.equal(comparison.criteria.length,model.concepts.filter(c=>comparison.criteria.some(r=>r.conceptId===c.id)).length);
+   assert.ok(comparison.criteria.some(c=>c.offerPending&&c.offerPoints===0));
+ }
+ assert.ok(band.targetDelta>=5);
+ assert.equal(candidate.values.c_salary_base,undefined);
+});
+
+test("If only a provisional range is possible, show the full global reference and matching projected score",()=>{
+ const result=salaryImprovement(newOffer,current,model);
+ assert.equal(result.interview.basis,"estimated");
+ const band=result.interview.bands[0];
+ assert.equal(band.min,60000);
+ assert.equal(band.minScore,result.interview.referenceScore);
+ const comparison=result.interviewComparisonAt(band.min);
+ assert.equal(comparison.currentGlobal,68.9);
+ assert.equal(comparison.offerGlobal,68.9);
+ assert.ok(comparison.criteria.length>result.comparableCount);
+ assert.ok(comparison.criteria.some(row=>row.offerPending&&row.offerPoints===row.currentPoints&&row.offerPoints>0));
+ assert.ok(comparison.deltaMin<0,"A projected range must never be treated as guaranteed");
 });

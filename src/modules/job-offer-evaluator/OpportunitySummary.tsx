@@ -37,20 +37,20 @@ export function SalaryRecommendation({offer,reference,model,gates,compact=false,
   if(onShowCalculation)return <section aria-label="Salario para mejorar mi puesto" className="rounded-xl border border-border bg-card">
     <button type="button" aria-label="Ver cálculo del salario objetivo" onClick={onShowCalculation} className="block w-full space-y-1.5 rounded-xl p-2.5 text-left hover:bg-muted/40">
       <span className="flex items-center justify-between gap-2">
-        <span className="flex items-center gap-1.5 text-xs font-bold text-muted-foreground"><Wallet size={15} className="shrink-0" aria-hidden="true"/> Rango para entrevista</span>
+        <span className="flex items-center gap-1.5 text-xs font-bold text-muted-foreground"><Wallet size={15} className="shrink-0" aria-hidden="true"/> Qué pedir en entrevista</span>
         <ChevronRight size={18} className="shrink-0 text-primary" aria-hidden="true"/>
       </span>
-      {band&&estimate?<SalaryBandVisual band={band} coverage={estimate.coverage} compact/>:<>
+      {band&&estimate?<SalaryBandVisual band={band} estimate={estimate} compact/>:<>
         <strong className={`block break-words text-lg font-black leading-tight tabular-nums ${tone}`}>{verdict.title}</strong>
         <span className="block text-xs leading-snug text-muted-foreground">{verdict.detail}</span>
       </>}
       {estimate&&<SalaryCautions estimate={estimate} band={band}/>}
     </button>
   </section>;
-  if(dense&&estimate?.comparisonAt)return <SalaryCalculation estimate={estimate} model={model} onBack={onBack}/>;
+  if(dense&&estimate?.interviewComparisonAt)return <SalaryCalculation estimate={estimate} model={model} onBack={onBack}/>;
   return <section aria-label="Salario para mejorar mi puesto" className="space-y-2 rounded-xl border border-border bg-card p-3">
     <div className="flex items-center justify-between gap-2">{onBack?<DetailPath compact items={[{label:"Resumen",onSelect:onBack},{label:"Salario objetivo"}]}/>:<h3 className="flex items-center gap-1.5 text-xs font-bold text-muted-foreground"><Wallet size={15} className="shrink-0" aria-hidden="true"/> Salario objetivo</h3>}</div>
-    {band&&estimate?<SalaryBandVisual band={band} coverage={estimate.coverage} compact={compact}/>:<>
+    {band&&estimate?<SalaryBandVisual band={band} estimate={estimate} compact={compact}/>:<>
       <strong className={`block text-lg font-black leading-tight tabular-nums ${tone}`}>{verdict.title}</strong>
       <p className="text-xs leading-snug text-muted-foreground">{verdict.detail}</p>
     </>}
