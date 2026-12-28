@@ -14,6 +14,8 @@ test("module and page/API aliases select just the relevant tests", () => {
     "tests/job-offer-opportunities.test.mjs",
     "tests/browser/job-offers.smoke.mjs",
     "tests/browser/job-opportunities.fixture.mjs",
+    "tests/job-offer-evaluator/score.test.ts",
+    "tests/browser/job-offer-evaluator/new-fixture.mjs",
   ]) {
     assert.equal(moduleFor(changed), "job-offer-evaluator");
     assert.deepEqual(selectUnitTests(files, [changed]), [files[0]]);
@@ -24,10 +26,15 @@ test("module and page/API aliases select just the relevant tests", () => {
 });
 test("shared or unknown changes expand coverage instead of skipping tests", () => {
   for (const changed of [
-    [], ["src/lib/toolAccess.ts"], ["package-lock.json"], ["src/components/AppHeader.tsx"],
-    ["src/modules/baby-leave-planner/model.ts"], ["scripts/validation.mjs"],
+    null, ["src/lib/toolAccess.ts"], ["package-lock.json"], ["src/components/AppHeader.tsx"],
+    ["scripts/validation.mjs"], ["src/app/api/auth/route.ts"], ["src/modules/shared/common.ts"],
     ["src/modules/job-offer-evaluator/SalaryCalculation.tsx", "src/app/globals.css"],
   ]) assert.deepEqual(selectUnitTests(files, changed), files);
+});
+test("tools without their own tests do not trigger unrelated applications", () => {
+  assert.deepEqual(selectUnitTests(files, []), []);
+  assert.deepEqual(selectUnitTests(files, ["src/modules/finance-tracker/FinanceTrackerModule.tsx"]), []);
+  assert.deepEqual(selectUnitTests(files, ["src/modules/baby-leave-planner/model.ts", "src/modules/baby-inventory/model.ts"]), [files[1]]);
 });
 test("all unit tests discover project, module and script suites", () => {
   const discovered = unitFiles();
