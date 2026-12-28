@@ -1,0 +1,33 @@
+name: ToolHub integration
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: toolhub-integration-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  integration-final:
+    # Vercel validates feature previews. Run the expensive suite only when the
+    # PR is ready for integration (or when manually requested).
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.draft == false)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      - name: Complete unit suite
+        run: npm run test:unit
+      - name: TypeScript and production build
+        run: npm run preflight
+      - name: Install Chromium
+        run: npx playwright install --with-deps --only-shell chromium
+      - name: Isolated browser regression suite
+        run: npm run test:browser

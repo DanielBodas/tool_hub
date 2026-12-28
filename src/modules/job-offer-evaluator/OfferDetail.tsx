@@ -43,7 +43,7 @@ export function OfferDetail({offer,reference,result,modality,gateResult,gates,mo
       <span className="grid size-14 place-items-center rounded-2xl bg-rose-500/10 text-rose-700 dark:text-rose-400"><AlertTriangle size={25} aria-hidden="true"/></span>
       <div className="space-y-1"><h3 className="text-base font-black">¿Eliminar esta oferta?</h3><p className="break-words text-sm font-bold">{offer.title}</p><p className="break-words text-xs text-muted-foreground">{offer.company}</p></div>
       <p className="max-w-sm text-sm text-muted-foreground">Se eliminarán sus condiciones, valoraciones e historial de candidatura. No se puede deshacer.</p>
-    </div>:view==="summary"?<div className="space-y-2.5">
+    </div>:view==="summary"?<div className="space-y-2.5 max-[360px]:space-y-1.5">
       <OfferDetailSummary offer={offer} result={result} modality={modality} gates={gateResult}/>
       {!offer.isCurrent&&<SalaryRecommendation offer={offer} reference={reference} model={model} gates={gates} onShowCalculation={()=>setView("salary")}/>}
       {offer.notes&&<button type="button" className="flex min-h-9 w-full items-center justify-between gap-2 rounded-lg border border-border px-3 text-xs font-semibold text-muted-foreground hover:bg-muted/50" onClick={()=>setView("notes")}>Notas <ChevronRight size={15} aria-hidden="true"/></button>}

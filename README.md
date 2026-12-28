@@ -35,6 +35,21 @@ Abre **http://localhost:3000** en el navegador.
 
 ---
 
+## Validación de cambios
+
+| Fase | Comando / comprobación |
+| --- | --- |
+| Primera instalación o cambios de dependencias | `npm ci` |
+| Iteración de desarrollo | `npm run check:quick` |
+| Solo los tests del módulo afectado | `npm run test:changed` |
+| Integración final | `npm run check:final` (requiere Chromium instalado) |
+
+Las comprobaciones rápidas comparan con `origin/main`; en caso de usar otra base, pasa `-- --base <ref>`. Se ejecutan exclusivamente los unitarios de los módulos cambiados (incluidas sus rutas y API). Los cambios comunes o sin ámbito identificable ejecutan todos los unitarios. Si un módulo conocido no tiene tests propios, se informa; no se ejecutan los de otras aplicaciones. Cada push de una rama de desarrollo aplica la misma selección automáticamente en GitHub Actions, sin descargar dependencias si los tests elegidos funcionan directamente con Node. Los despliegues Preview siguen compilándose en Vercel; no hay que duplicar la compilación local.
+
+Mantén el PR en borrador mientras se itera. Al marcarlo listo para revisión, GitHub ejecuta la integración completa sobre el resultado de fusionar con main. El check `integration-final` debe estar verde para integrar; configura dicho check como requerido en la protección de main si todavía no lo está. No se repiten las pruebas largas en cada push de borrador. Para los detalles y límites de las pruebas con navegador, consulta [tests/browser/README.md](tests/browser/README.md).
+
+---
+
 ## Cómo añadir una nueva herramienta
 
 El sistema necesita **3 pasos** para registrar un nuevo tool:

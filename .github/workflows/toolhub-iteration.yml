@@ -1,0 +1,24 @@
+name: ToolHub iteration
+on:
+  push:
+    branches-ignore: [main]
+permissions:
+  contents: read
+concurrency:
+  group: toolhub-iteration-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  iteration-scoped:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      # Node's built-in runner covers current model tests without node_modules.
+      # Install the locked dependencies only if the selected suite needs one.
+      - name: Unit tests only for changed tools (or all for shared code)
+        run: node scripts/validation.mjs changed --base origin/main --install-if-needed

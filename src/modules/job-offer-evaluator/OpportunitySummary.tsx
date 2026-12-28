@@ -35,7 +35,7 @@ export function SalaryRecommendation({offer,reference,model,gates,compact=false,
   const band=estimate?.interview.bands[0];
   const tone=verdict.tone==="negative"?"text-rose-700 dark:text-rose-400":verdict.tone==="positive"?"text-primary":"text-foreground";
   if(onShowCalculation)return <section aria-label="Salario para mejorar mi puesto" className="rounded-xl border border-border bg-card">
-    <button type="button" aria-label="Ver cálculo del salario objetivo" onClick={onShowCalculation} className="block w-full space-y-1.5 rounded-xl p-2.5 text-left hover:bg-muted/40">
+    <button type="button" aria-label="Ver cálculo del salario objetivo" onClick={onShowCalculation} className="block w-full space-y-1.5 rounded-xl p-2.5 max-[360px]:space-y-1 max-[360px]:p-2 text-left hover:bg-muted/40">
       <span className="flex items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 text-xs font-bold text-muted-foreground"><Wallet size={15} className="shrink-0" aria-hidden="true"/> Qué pedir en entrevista</span>
         <ChevronRight size={18} className="shrink-0 text-primary" aria-hidden="true"/>
