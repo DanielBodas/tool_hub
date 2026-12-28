@@ -47,9 +47,25 @@ try{
    await page.waitForFunction(()=>sessionStorage.getItem("fixture-job_offer_decision_draft")===null);
  };
  const fits=async(label)=>{
-   const geometry=await page.locator("dialog[open] [data-editor-body]").evaluate(el=>({visible:el.clientHeight,content:el.scrollHeight}));
+   // The editor recomputes visual-viewport geometry on animation frames.
+   // Require the same no-scroll tolerance for several consecutive rendered
+   // frames, rather than measuring before the resize handler/font layout.
+   const body=page.locator("dialog[open] [data-editor-body]");
+   const geometry=await body.evaluate(async el=>{
+     await document.fonts.ready;
+     const deadline=performance.now()+2000;
+     let stable=0,last="",g;
+     do{
+       await new Promise(resolve=>requestAnimationFrame(resolve));
+       g={visible:el.clientHeight,content:el.scrollHeight};
+       const key=JSON.stringify(g);
+       stable=g.content<=g.visible+2?(key===last?stable+1:1):0;
+       last=key;
+     }while(stable<4&&performance.now()<deadline);
+     return {...g,stable};
+   });
    if(geometry.content>geometry.visible+2&&process.env.JOB_FAILURE_SCREENSHOT)await page.screenshot({path:process.env.JOB_FAILURE_SCREENSHOT});
-   assert.ok(geometry.content<=geometry.visible+2,label+": "+JSON.stringify(geometry));
+   assert.ok(geometry.stable>=4&&geometry.content<=geometry.visible+2,label+": "+JSON.stringify(geometry));
    await overflow();
  };
  const overflow=async()=>{
