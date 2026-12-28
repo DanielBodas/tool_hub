@@ -1,3 +1,22 @@
+# Regresiones de navegador
+
+## Suite automatizada de integración
+
+Una sola instalación de Chromium (`npx playwright install chromium`) después de `npm ci`. Ejecuta `npm run check:final` para comprobar los unitarios, generar un build y pasar todas las regresiones aisladas con datos sintéticos:
+
+- Cabecera, carga y transiciones: `npm run test:browser -- --scope shell`.
+- Espacio 3D: `npm run test:browser -- --scope space-3d`.
+- Comparador de ofertas: `npm run test:browser -- --scope job-offer-evaluator` (necesita el CSS de un build reciente).
+- Sin `--scope`, ejecuta las tres. No requieren credenciales reales ni MongoDB.
+
+En desarrollo, ejecutar una de estas regresiones es opcional según el cambio; no hace falta ejecutar las tres ni volver a compilar cada vez. Al integrar, se ejecutan las tres en GitHub Actions.
+
+## E2E históricos pendientes de actualización
+
+Los siguientes scripts de servidor completo se conservan, pero **no se cuentan como pruebas verdes** en la integración automática todavía: `baby-inventory.smoke.mjs`, `family-calendar.smoke.mjs`, `hub-entry.smoke.mjs`, `job-offers.smoke.mjs`, `job-offers-migration.mjs`, `pwa-shell.smoke.mjs` y `tool-opening.smoke.mjs`. Necesitan un servidor y un entorno desechable compatible con la autorización centralizada actual. Algunos usan el endpoint retirado `/api/auth/unlock`, PINs antiguos o escrituras sin el token de workspace. Antes de incorporarlos al gate, hay que migrar esos fixtures al acceso actual y verificar sus expectativas, sin reducir la seguridad. Los escenarios reales de integración y el PWA instalado en iPhone no quedan cubiertos únicamente por los tres fixtures aislados.
+
+Las instrucciones históricas de abajo se mantienen como referencia para esa migración; no son una receta válida para conectarse a producción.
+
 # Job offer evaluator checks
 
 Use a **new disposable database**. The browser test creates, changes and deletes synthetic offers and configuration; it refuses to run with existing offers or a workspace revision. No production data is needed.

@@ -1,0 +1,94 @@
+import { readdirSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { join } from "node:path";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const unitPattern = /\.test\.(?:[cm]?js|[cm]?ts)$/;
+const browserChecks = {
+  shell: "scripts/check-route-motion.mjs",
+  "space-3d": "scripts/check-space3d.mjs",
+  "job-offer-evaluator": "tests/browser/job-opportunities.fixture.mjs",
+};
+
+function walk(directory) {
+  return readdirSync(join(root, directory), { withFileTypes: true })
+    .flatMap(entry => {
+      const file = directory + "/" + entry.name;
+      return entry.isDirectory() ? walk(file) : entry.isFile() && unitPattern.test(file) ? [file] : [];
+    });
+}
+export function unitFiles() {
+  return ["src", "tests", "scripts"].flatMap(walk).sort();
+}
+const modules = readdirSync(join(root, "src/modules"), { withFileTypes: true })
+  .filter(entry => entry.isDirectory()).map(entry => entry.name);
+// Test filenames predate some module IDs.
+const prefixes = modules.flatMap(id => (id === "job-offer-evaluator" ? ["job-offer", "job-offers", "job-opportunities"] : [id]).map(prefix => [id, prefix]))
+  .sort((a, b) => b[1].length - a[1].length);
+export function moduleFor(file) {
+  const match = file.match(/^src\/(?:modules|app\/(?:api|tools))\/([^/]+)\//);
+  if (match && modules.includes(match[1])) return match[1];
+  const test = file.match(/^tests\/(?:browser\/)?([^/]+)$/);
+  if (test) return prefixes.find(([, prefix]) => test[1].startsWith(prefix + ".") || test[1].startsWith(prefix + "-"))?.[0] ?? null;
+  if (/^scripts\/(?:check-space3d|space3d-test)/.test(file)) return "space-3d";
+  return null;
+}
+export function selectUnitTests(files, changed) {
+  const scopes = new Set(changed.map(moduleFor));
+  if (!changed.length || scopes.has(null)) return files;
+  const selected = files.filter(path => scopes.has(moduleFor(path)));
+  // Unknown coverage is not equivalent to no tests being necessary.
+  if ([...scopes].some(scope => !selected.some(path => moduleFor(path) === scope))) return files;
+  return selected;
+}
+function git(args) {
+  return execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trimEnd();
+}
+function changedFiles(base) {
+  try {
+    const ancestor = git(["merge-base", "HEAD", base]);
+    if (!ancestor) throw new Error("No common ancestor");
+    const tracked = git(["diff", "--name-only", "-z", ancestor, "--"]);
+    const untracked = git(["ls-files", "--others", "--exclude-standard", "-z"]);
+    return [...new Set([tracked, untracked].flatMap(value => value.split("\0")).filter(Boolean))];
+  } catch {
+    console.warn(`No se pudo comparar con ${base}. Se ejecutará toda la suite unitaria.`);
+    return [];
+  }
+}
+function run(args) {
+  const result = spawnSync(process.execPath, args, { cwd: root, stdio: "inherit" });
+  if (result.error) throw result.error;
+  if (result.status !== 0) process.exit(result.status ?? 1);
+}
+function main() {
+  const [mode = "all", ...flags] = process.argv.slice(2);
+  const option = (name, fallback) => {
+    const index = flags.indexOf(name);
+    if (index >= 0 && !flags[index + 1]) throw new Error(`Falta el valor de ${name}`);
+    return index >= 0 ? flags[index + 1] : fallback;
+  };
+  if (mode === "browser") {
+    const scope = option("--scope", "all");
+    if (scope !== "all" && !Object.hasOwn(browserChecks, scope)) throw new Error("Navegador: módulo desconocido: " + scope);
+    const entries = scope === "all" ? Object.values(browserChecks) : [browserChecks[scope]];
+    for (const script of entries) {
+      console.log("\nBrowser:", script);
+      run([script]);
+    }
+    return;
+  }
+  if (!["all", "changed", "quick"].includes(mode)) throw new Error("Modo desconocido: " + mode);
+  if (mode === "quick") {
+    run(["node_modules/next/dist/bin/next", "typegen"]);
+    // Reusa tsbuildinfo en sucesivas iteraciones; no realiza un build.
+    run(["node_modules/typescript/bin/tsc", "--noEmit"]);
+  }
+  const all = unitFiles();
+  const files = mode === "all" ? all : selectUnitTests(all, changedFiles(option("--base", "origin/main")));
+  if (!files.length) throw new Error("No se encontraron pruebas unitarias");
+  console.log(`Pruebas unitarias: ${files.length}/${all.length} archivos (${mode})\n${files.join("\n")}`);
+  run(["--test", ...files]);
+}
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) main();

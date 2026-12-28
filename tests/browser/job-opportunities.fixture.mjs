@@ -1,4 +1,4 @@
-// Isolated UI smoke test. Run after npm run preflight and npm install --no-save --ignore-scripts esbuild@0.25.12.
+// Isolated UI smoke test. Run after npm ci, npm run preflight and npx playwright install chromium.
 // Uses synthetic data with intercepted API calls; never connects to MongoDB.
 import {chromium} from "@playwright/test";
 import {build} from "esbuild";

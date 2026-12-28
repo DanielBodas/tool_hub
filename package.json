@@ -7,7 +7,12 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "preflight": "next typegen && tsc --noEmit --incremental false && npm run build"
+    "preflight": "next typegen && tsc --noEmit --incremental false && npm run build",
+    "test:unit": "node scripts/validation.mjs all",
+    "test:changed": "node scripts/validation.mjs changed",
+    "test:browser": "node scripts/validation.mjs browser",
+    "check:quick": "node scripts/validation.mjs quick",
+    "check:final": "npm run test:unit && npm run preflight && npm run test:browser"
   },
   "dependencies": {
     "lucide-react": "^1.21.0",
@@ -25,6 +30,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@types/web-push": "3.6.4",
+    "esbuild": "0.25.12",
     "eslint": "^9",
     "eslint-config-next": "16.2.9",
     "tailwindcss": "^4",

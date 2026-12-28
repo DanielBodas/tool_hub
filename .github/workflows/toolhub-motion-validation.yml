@@ -1,16 +1,5 @@
 name: ToolHub title motion validation
 on:
-  push:
-    branches: [feature/stable-loading]
-    paths:
-      - "src/lib/hub-route-motion*"
-      - "src/lib/shared-title-motion.ts"
-      - "src/lib/loading-latch.ts"
-      - "src/components/AppHeader.tsx"
-      - "src/components/WorkspaceLoadingShell.tsx"
-      - "src/app/hub.css"
-      - "scripts/check-route-motion*"
-      - ".github/workflows/toolhub-motion-validation.yml"
   workflow_dispatch:
 permissions:
   contents: read
