@@ -1,4 +1,4 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { join } from "node:path";
@@ -64,6 +64,33 @@ function run(args) {
   if (result.error) throw result.error;
   if (result.status !== 0) process.exit(result.status ?? 1);
 }
+// Most model tests run on Node alone. Only install on CI if a failed import
+// names a real declared npm dependency, then repeat the exact same selection.
+export function missingDeclaredDependency(output, declared) {
+  const pattern = /Cannot find (?:package|module) ['"]([^'"]+)['"]/g;
+  return [...output.matchAll(pattern)].some(([, specifier]) => {
+    if (specifier.startsWith(".") || specifier.startsWith("/") || specifier.startsWith("node:")) return false;
+    const name = specifier.split("/").slice(0, specifier.startsWith("@") ? 2 : 1).join("/");
+    return declared.has(name);
+  });
+}
+function runUnit(files, installIfNeeded) {
+  const args = ["--test", ...files];
+  if (!installIfNeeded || existsSync(join(root, "node_modules"))) return run(args);
+  const result = spawnSync(process.execPath, args, { cwd: root, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+  if (result.error) throw result.error;
+  process.stdout.write(result.stdout ?? "");
+  process.stderr.write(result.stderr ?? "");
+  if (result.status === 0) return;
+  const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  const declared = new Set(Object.keys({...manifest.dependencies, ...manifest.devDependencies, ...manifest.optionalDependencies}));
+  if (!missingDeclaredDependency((result.stdout ?? "") + (result.stderr ?? ""), declared)) process.exit(result.status ?? 1);
+  console.log("La selección necesita una dependencia npm declarada. Instalando y repitiendo solo estos tests.");
+  const install = spawnSync("npm", ["ci", "--prefer-offline", "--no-audit", "--no-fund"], { cwd: root, stdio: "inherit", shell: process.platform === "win32" });
+  if (install.error) throw install.error;
+  if (install.status !== 0) process.exit(install.status ?? 1);
+  run(args);
+}
 function main() {
   const [mode = "all", ...flags] = process.argv.slice(2);
   const option = (name, fallback) => {
@@ -104,6 +131,6 @@ function main() {
     }
   }
   console.log(`Pruebas unitarias: ${files.length}/${all.length} archivos (${mode})\n${files.join("\n")}`);
-  if (files.length) run(["--test", ...files]);
+  if (files.length) runUnit(files, flags.includes("--install-if-needed"));
 }
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) main();

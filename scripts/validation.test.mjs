@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { moduleFor, selectUnitTests, unitFiles } from "./validation.mjs";
+import { moduleFor, selectUnitTests, unitFiles, missingDeclaredDependency } from "./validation.mjs";
 
 const files = [
   "tests/job-offer-benefits.test.mjs", "tests/baby-inventory.test.mjs",
@@ -41,4 +41,13 @@ test("all unit tests discover project, module and script suites", () => {
   for (const path of [...files, "scripts/check-route-motion-controller.test.mjs", "scripts/validation.test.mjs"])
     assert.ok(discovered.includes(path), path);
   assert.ok(discovered.every(path => !path.includes("node_modules") && !path.includes("/browser/")));
+});
+
+test("dependency installation fallback is limited to declared packages", () => {
+  const declared = new Set(["mongodb", "@playwright/test"]);
+  assert.ok(missingDeclaredDependency("Error: Cannot find package 'mongodb' imported from /tmp/example", declared));
+  assert.ok(missingDeclaredDependency("Error: Cannot find module '@playwright/test/subpath'", declared));
+  assert.equal(missingDeclaredDependency("Error: Cannot find module './missing-file.ts'", declared), false);
+  assert.equal(missingDeclaredDependency("Error: Cannot find package 'unknown'", declared), false);
+  assert.equal(missingDeclaredDependency("AssertionError: expected 1 to equal 2", declared), false);
 });

@@ -40,6 +40,12 @@ try{
  const detailNav=()=>page.getByRole("navigation",{name:"Secciones del detalle"});
  const section=async name=>detailNav().getByRole("button",{name,exact:true}).click();
  const openSalary=async()=>page.getByRole("button",{name:"Ver cálculo del salario objetivo"}).click();
+ // Optimistic rendering is not a completed save. Wait for the acknowledged
+ // revision and discarded local draft before asserting persisted state/reloading.
+ const persisted=async()=>{
+   await page.locator('[role="status"]').filter({hasText:/^Guardado$/}).waitFor({state:"attached"});
+   await page.waitForFunction(()=>sessionStorage.getItem("fixture-job_offer_decision_draft")===null);
+ };
  const fits=async(label)=>{
    const geometry=await page.locator("dialog[open] [data-editor-body]").evaluate(el=>({visible:el.clientHeight,content:el.scrollHeight}));
    if(geometry.content>geometry.visible+2&&process.env.JOB_FAILURE_SCREENSHOT)await page.screenshot({path:process.env.JOB_FAILURE_SCREENSHOT});
@@ -84,6 +90,7 @@ try{
  await page.getByRole("button",{name:"Guardar oferta"}).click();
  let card=page.locator("article").filter({hasText:"Empresa ficticia"});
  await card.getByRole("button",{name:"Actividad: Aplicado · esperando"}).waitFor();
+ await persisted();
  assert.equal(state.offers[1].application.targetSalary,undefined);
  assert.equal(state.offers[1].application.advertisedSalary,undefined);
  assert.equal(state.offers[1].values.c_salary_base,undefined);
@@ -200,6 +207,7 @@ try{
  await addActivity("technical_interview","2026-12-08","Entrevista técnica anterior");
  await page.getByRole("button",{name:"Guardar oferta"}).click();
  await card.getByRole("button",{name:"Actividad: Proceso cancelado"}).waitFor();
+ await persisted();
  assert.equal(state.offers[1].application.history.length,4);
  assert.equal(state.offers[1].status,"cancelled");
  await page.reload();
@@ -227,6 +235,7 @@ try{
  await overflow();
  await page.getByRole("button",{name:"Añadir candidatura de ejemplo"}).click();
  await page.getByText("Empresa ficticia · Digital",{exact:true}).waitFor();
+ await persisted();
  const demoCard=page.locator("article").filter({hasText:"Empresa ficticia · Digital"});
  assert.equal(await demoCard.getByText("Salario para superar el actual").count(),0);
  assert.equal(await page.locator("article").getByText("Fijo registrado",{exact:true}).count(),0);
@@ -260,6 +269,7 @@ try{
  if(process.env.JOB_CLOSE_SCREENSHOT)await page.screenshot({path:process.env.JOB_CLOSE_SCREENSHOT});
  await closeProcess.getByRole("button",{name:"Confirmar cierre"}).click();
  await demoCard.getByRole("button",{name:"Actividad: Retirada por mí"}).waitFor();
+ await persisted();
  const closedDemo=state.offers.find(o=>o.id===PREVIEW_CANDIDATE_ID);
  assert.equal(closedDemo.status,"withdrawn");
  assert.deepEqual(closedDemo.application.history.slice(0,-1),beforeClosing);
@@ -284,6 +294,7 @@ try{
  await page.getByRole("dialog").getByRole("button",{name:"Eliminar oferta"}).click();
  await confirmation.getByRole("button",{name:"Eliminar oferta",exact:true}).click();
  await demoCard.waitFor({state:"detached"});
+ await persisted();
  assert.equal(state.offers.filter(o=>o.id==="preview-job-opportunity-example").length,0);
  await page.reload();
  await page.getByRole("button",{name:"Añadir candidatura de ejemplo"}).waitFor();
@@ -312,6 +323,7 @@ try{
  await salary.getByText("Falta un puesto actual",{exact:false}).waitFor();
  await salary.getByRole("button",{name:"Añadir puesto actual de ejemplo",exact:true}).click();
  await salary.getByRole("button",{name:"Ver desglose de puntos"}).waitFor();
+ await persisted();
  assert.equal(state.offers.length,2);
  assert.deepEqual(state.offers[0],demo);
  assert.equal(state.offers.find(o=>o.isCurrent).id,PREVIEW_REFERENCE_ID);
@@ -360,6 +372,7 @@ try{
  await page.getByRole("dialog",{name:"Senior Product Owner · ejemplo"}).waitFor();
  await openSalary();
  await salary.getByRole("button",{name:"Ver desglose de puntos"}).waitFor();
+ await persisted();
  assert.equal(state.offers.length,3);
  assert.deepEqual(state.offers[0],existing);
  assert.equal(state.offers.filter(o=>o.isCurrent).length,1);
