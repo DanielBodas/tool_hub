@@ -45,7 +45,7 @@ export function Editor({title, onClose, footer, children, scrollKey, navigation,
   useEffect(()=>{
     if(bodyRef.current)bodyRef.current.scrollTop=0;
   },[scrollKey]);
-  const gutter="px-3 sm:pointer-fine:px-5";
+  const gutter="px-3 max-[360px]:px-2 sm:pointer-fine:px-5";
   useEffect(()=>{
     const dialog=ref.current;
     if(!dialog)return;
@@ -77,7 +77,7 @@ export function Editor({title, onClose, footer, children, scrollKey, navigation,
       const field=activeField();
       if(!field)restHeight=Math.max(restHeight,height);
       const keyboard=touch.matches&&height+110<Math.max(restHeight,layoutHeight);
-      const geometry=`${height}:${top}:${layoutHeight}:${keyboard}`;
+      const geometry=`${height}:${top}:${layoutHeight}:${width}:${keyboard}`;
       if(geometry!==lastGeometry){
         lastGeometry=geometry;
         dialog!.style.setProperty("--offer-height",`${height}px`);
@@ -85,7 +85,7 @@ export function Editor({title, onClose, footer, children, scrollKey, navigation,
         dialog!.style.setProperty("--offer-keyboard",`${Math.max(0,layoutHeight-height-top)}px`);
         dialog!.dataset.typing=keyboard?"true":"false";
         // Keep the entire detail comfortably visible on short phone viewports.
-        if(detail&&height<740&&!keyboard)dialog!.style.setProperty("--offer-gutter-y","max(0.75rem,env(safe-area-inset-top),env(safe-area-inset-bottom))");
+        if(detail&&height<740&&!keyboard)dialog!.style.setProperty("--offer-gutter-y",`max(${width<=360?"0.5rem":"0.75rem"},env(safe-area-inset-top),env(safe-area-inset-bottom))`);
         else dialog!.style.removeProperty("--offer-gutter-y");
       }
       if(keyboard&&field){
@@ -117,14 +117,14 @@ export function Editor({title, onClose, footer, children, scrollKey, navigation,
     };
   },[detail]);
   return <dialog ref={ref} aria-labelledby={headingId} onCancel={event=>{event.preventDefault();onClose();}}
-    className="fixed m-0 inset-x-[var(--offer-gutter-x)] top-[calc(var(--offer-top,0px)+var(--offer-gutter-y))] bottom-auto h-[calc(var(--offer-height,100dvh)-2*var(--offer-gutter-y))] w-auto max-h-none max-w-none overflow-clip rounded-2xl border border-border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/60 [--offer-gutter-x:max(0.75rem,env(safe-area-inset-left),env(safe-area-inset-right))] [--offer-gutter-y:max(clamp(0.75rem,4dvh,2rem),env(safe-area-inset-top),env(safe-area-inset-bottom))] data-[typing=true]:[--offer-gutter-y:0.5rem] sm:pointer-fine:inset-x-0 sm:pointer-fine:top-0 sm:pointer-fine:bottom-[var(--offer-keyboard,0px)] sm:pointer-fine:m-auto sm:pointer-fine:h-[min(42rem,86dvh,calc(var(--offer-height,100dvh)_-_16px))] sm:pointer-fine:w-[calc(100%-2rem)] sm:pointer-fine:max-w-2xl">
+    className="fixed m-0 inset-x-[var(--offer-gutter-x)] top-[calc(var(--offer-top,0px)+var(--offer-gutter-y))] bottom-auto h-[calc(var(--offer-height,100dvh)-2*var(--offer-gutter-y))] w-auto max-h-none max-w-none overflow-clip rounded-2xl border border-border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/60 [--offer-gutter-x:max(0.75rem,env(safe-area-inset-left),env(safe-area-inset-right))] max-[360px]:[--offer-gutter-x:max(0.5rem,env(safe-area-inset-left),env(safe-area-inset-right))] [--offer-gutter-y:max(clamp(0.75rem,4dvh,2rem),env(safe-area-inset-top),env(safe-area-inset-bottom))] data-[typing=true]:[--offer-gutter-y:0.5rem] sm:pointer-fine:inset-x-0 sm:pointer-fine:top-0 sm:pointer-fine:bottom-[var(--offer-keyboard,0px)] sm:pointer-fine:m-auto sm:pointer-fine:h-[min(42rem,86dvh,calc(var(--offer-height,100dvh)_-_16px))] sm:pointer-fine:w-[calc(100%-2rem)] sm:pointer-fine:max-w-2xl">
     <div className="flex h-full min-w-0 flex-col">
       <header className={`flex shrink-0 items-center gap-2 border-b border-border bg-card py-1.5 ${gutter}`}>
         <h2 id={headingId} className="min-w-0 flex-1 line-clamp-2 break-words text-base font-black leading-5">{title}</h2>
         <button type="button" aria-label="Cerrar editor" onClick={onClose} className={compactButton+" w-11 shrink-0 px-0"}><X aria-hidden="true" size={17}/></button>
       </header>
       {navigation&&<div className={`shrink-0 border-b border-border/70 bg-muted/35 py-2 ${gutter}`}>{navigation}</div>}
-      <div ref={bodyRef} data-editor-body className={`min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] space-y-3 py-2.5 text-sm ${gutter} [&_input:not([type=checkbox]):not([type=range]):not([type=radio])]:min-h-11 [&_input:not([type=checkbox]):not([type=range]):not([type=radio])]:text-base [&_select]:min-h-11 [&_select]:text-base [&_textarea]:text-base max-sm:[&_input[type=number]::-webkit-inner-spin-button]:appearance-none max-sm:[&_input[type=number]::-webkit-outer-spin-button]:appearance-none`}>
+      <div ref={bodyRef} data-editor-body className={`min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] max-[360px]:[scrollbar-gutter:auto] space-y-3 py-2.5 max-[360px]:py-2 text-sm ${gutter} [&_input:not([type=checkbox]):not([type=range]):not([type=radio])]:min-h-11 [&_input:not([type=checkbox]):not([type=range]):not([type=radio])]:text-base [&_select]:min-h-11 [&_select]:text-base [&_textarea]:text-base max-sm:[&_input[type=number]::-webkit-inner-spin-button]:appearance-none max-sm:[&_input[type=number]::-webkit-outer-spin-button]:appearance-none`}>
         {children}
       </div>
       <footer className={`flex shrink-0 justify-end gap-2 border-t border-border bg-card pt-2 pb-2.5 ${gutter}`}>
