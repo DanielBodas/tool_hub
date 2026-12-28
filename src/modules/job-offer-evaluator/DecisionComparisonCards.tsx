@@ -1,5 +1,6 @@
 "use client";
 import {CircleCheck, CircleHelp, CircleX, Gift, ShieldCheck} from "lucide-react";
+import {DetailPages,useDetailPage} from "./DetailPages";
 import {Fold} from "./OfferLayout";
 import type {evaluateDecisionGates} from "./decisionGates";
 import {equityBenefit,mealBenefit,MEAL_ID,mealTypes} from "./offerBenefits";
@@ -25,17 +26,6 @@ export function GatePill({state,compact=false}:{state:GateResult["state"];compac
 const checkOrder={fails:0,pending:1,passes:2};
 const orderedChecks=(checks:GateResult["checks"])=>[...checks].sort((a,b)=>checkOrder[a.state]-checkOrder[b.state]);
 
-function GateCounts({checks}:{checks:GateResult["checks"]}){
-  if(!checks.length)return "Sin configurar";
-  const failed=checks.filter(check=>check.state==="fails").length;
-  const pending=checks.filter(check=>check.state==="pending").length;
-  return <span className="flex flex-wrap items-center justify-end gap-x-1.5 gap-y-0.5">
-    {failed>0&&<span className="text-rose-700 dark:text-rose-400">{failed} {failed===1?"no cumple":"no cumplen"}</span>}
-    {pending>0&&<span className="text-amber-800 dark:text-amber-400">{pending} {pending===1?"pendiente":"pendientes"}</span>}
-    {failed===0&&pending===0&&<span className="text-emerald-700 dark:text-emerald-400">Todos cumplidos</span>}
-  </span>;
-}
-
 function GateCheckList({checks}:{checks:GateResult["checks"]}){
   return <ul className="space-y-1">
     {checks.map(({id,label,state,detail})=>{
@@ -55,11 +45,14 @@ function GateCheckList({checks}:{checks:GateResult["checks"]}){
 }
 
 export function OfferDecisionGates({result}:{result:GateResult}){
-  if(!result.checks.length)return null;
-  return <section aria-label="Imprescindibles">
-    <Fold quiet label="Imprescindibles" icon={ShieldCheck} meta={<GateCounts checks={result.checks}/>}>
-      <GateCheckList checks={orderedChecks(result.checks)}/>
-    </Fold>
+  const checks=orderedChecks(result.checks);
+  const pages=useDetailPage(checks,3);
+  return <section aria-label="Imprescindibles" className="space-y-2">
+    <div className="flex flex-wrap items-center justify-between gap-2"><h3 className="text-sm font-black">Imprescindibles</h3><GatePill state={result.state}/></div>
+    {checks.length?<>
+      <GateCheckList checks={pages.items}/>
+      <DetailPages {...pages} label="Páginas de requisitos"/>
+    </>:<p className="rounded-lg bg-muted/35 px-3 py-2 text-xs text-muted-foreground">{result.state==="reference"?"Es tu puesto de referencia. No se le aplican los mínimos.":"No hay mínimos configurados para este puesto."}</p>}
   </section>;
 }
 

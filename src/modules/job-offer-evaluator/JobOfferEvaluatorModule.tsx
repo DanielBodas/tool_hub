@@ -5,11 +5,13 @@ import React, { useState, useEffect, useMemo, useRef } from "react";
 import { ToolOpening } from "@/components/ToolOpening";
 import { NumberStepper, SegmentStrip, YesNo, groupTone } from "./VisualControls";
 import {OfferFormGroup,OfferFormNavigation,OfferFormProgress,type OfferFormSection} from "./OfferFormSections";
-import { OfferDetailSummary } from "./OfferDetailSummary";
+import { OfferDetail } from "./OfferDetail";
+import { ActivityMarker, OpportunityFields } from "./OpportunityFields";
+import { ProvisionalScore, SalaryRecommendation, StagePill } from "./OpportunitySummary";
+import { isClosedApplication, scoreBounds, opportunityDraft, applicationFromDraft, allApplicationEvents, applicationStageLabel, latestApplicationEvent, draftStatus, activityDraft, withPreviewExamples, PREVIEW_CANDIDATE_ID, PREVIEW_REFERENCE_ID, type ActivityDraft } from "./opportunity";
 import {isWorkHoursPerDay,workCalendar} from "./workCalendar";
 import {ALIGNMENT_ID,TRAINING_ID,isTrainingAccess} from "./developmentRubric";
 import {TEAM_CLIMATE,climateAnchors,climateObservation} from "./teamClimate";
-import { OfferDecisionGates } from "./DecisionComparisonCards";
 import { OfferComparison } from "./OfferComparison";
 import { pendingScoreText } from "./PendingScore";
 import { DecisionExampleBanner, DecisionProfileControls } from "./DecisionPreviewControls";
@@ -33,7 +35,7 @@ import { BonusFields } from "./BonusFields";
 import { annualBonusAmount, annualizeGrossSalary, BONUS_ID, isMonetaryBonus } from "./bonusAmount";
 import { GroupWeightsMixer } from "./GroupWeightsMixer";
 import { Editor, Fold, compactButton, primaryButton } from "./OfferLayout";
-import { PointsBreakdown, ScoreLabel, TotalScoreBar, pointsText } from "./PointsBreakdown";
+import { ScoreLabel, TotalScoreBar, pointsText } from "./PointsBreakdown";
 import { ScoringFields, conceptUnitText, inputStyle, scoreModeNames } from "./ScoringFields";
 import { readAmount,savedRouteMinutes,routeDistance,routeMinutes,routeHoursPerWeek,confirmedOfficeDaysPerWeek } from "./decisionMetrics";
 import {
@@ -62,7 +64,7 @@ type ActiveTab = "comparison" | "offers_crud" | "settings";
 
 const defaultTemplate=createDecisionPreset();
 
-export function JobOfferEvaluatorModule() {
+export function JobOfferEvaluatorModule({previewExample=false}:{previewExample?:boolean}={}) {
   const { storageKey } = useWorkspace();
   const [example,setExample]=useState<DecisionWorkspace>();
   const openExample=()=>{
@@ -71,12 +73,17 @@ export function JobOfferEvaluatorModule() {
     setExample(stored??{...defaultTemplate,offers:createDecisionDemoOffers(),fuel:DEFAULT_FUEL_SETTINGS,mealSaving:DEFAULT_MEAL_SAVING,gates:{maxCommuteHoursPerWeek:4}});
     window.scrollTo({top:0,behavior:"instant"});
   };
-  return <JobOffersWorkspace key={example?"example":"decision"} sandbox={example}
-    onExample={openExample} onExit={()=>{setExample(undefined);window.scrollTo({top:0,behavior:"instant"});}}/>;
+  const openFreshExample=()=>{
+    const [reference,demo]=createDecisionDemoOffers();
+    setExample({...defaultTemplate,offers:withPreviewExamples([],reference,demo,defaultTemplate.concepts),fuel:DEFAULT_FUEL_SETTINGS,mealSaving:DEFAULT_MEAL_SAVING,gates:{maxCommuteHoursPerWeek:4}});
+    window.scrollTo({top:0,behavior:"instant"});
+  };
+  return <JobOffersWorkspace key={example?"example":"decision"} sandbox={example} previewExample={previewExample&&!example}
+    onExample={openExample} onFreshExample={openFreshExample} onExit={()=>{setExample(undefined);window.scrollTo({top:0,behavior:"instant"});}}/>;
 }
 
-function JobOffersWorkspace({sandbox,onExample,onExit}:{
-  sandbox?:DecisionWorkspace;onExample:()=>void;onExit:()=>void;
+function JobOffersWorkspace({sandbox,onExample,onFreshExample,onExit,previewExample}:{
+  sandbox?:DecisionWorkspace;onExample:()=>void;onFreshExample:()=>void;onExit:()=>void;previewExample:boolean;
 }) {
   const { scopedFetch, storageKey, readOnly } = useWorkspace();
   const [groups, setGroups] = useState<ConceptGroup[]>(sandbox?.groups??defaultTemplate.groups);
@@ -90,8 +97,10 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
   const [showDecisionGates,setShowDecisionGates]=useState(false);
   const [localWarning,setLocalWarning]=useState(false);
 
-  const [offerDetailId,setOfferDetailId]=useState("");
-  const [activeTab, setActiveTab] = useState<ActiveTab>(sandbox&&sandbox.offers.length>=2?"comparison":"offers_crud");
+  const [offerDetailId,setOfferDetailId]=useState(()=>sandbox?.offers.some(o=>o.id===PREVIEW_CANDIDATE_ID)?PREVIEW_CANDIDATE_ID:"");
+  const sampleLinkHandled=useRef(false);
+  const [offerFilter,setOfferFilter]=useState<"active"|"closed"|"all"|"activity">("active");
+  const [activeTab, setActiveTab] = useState<ActiveTab>(sandbox&&sandbox.offers.length>=2&&!sandbox.offers.some(o=>o.id===PREVIEW_CANDIDATE_ID)?"comparison":"offers_crud");
   const [isLoading, setIsLoading] = useState<boolean>(!sandbox);
   const [statusMessage, setStatusMessage] = useState<string>("");
 
@@ -121,7 +130,7 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
   const [offerAnnualDays, setOfferAnnualDays] = useState("");
   const [offerDailyHours,setOfferDailyHours]=useState("");
   const [offerIsCurrent, setOfferIsCurrent] = useState<boolean>(false);
-  const [offerStatus, setOfferStatus] = useState<OfferStatus>("received");
+  const [applicationDraft,setApplicationDraft]=useState(()=>opportunityDraft());
   const [offerBonusMode,setOfferBonusMode]=useState<"amount"|"percent">("amount");
   const [offerBonusPercent,setOfferBonusPercent]=useState("");
   const [offerValues, setOfferValues] = useState<Record<string, number | boolean>>({});
@@ -284,6 +293,36 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
     return evaluateJobOffers(offers, concepts, groups,fuel,mealSaving);
   }, [offers, concepts, groups,fuel,mealSaving]);
 
+  const currentOffer=offers.find(o=>o.isCurrent);
+  const addExample=(includeCandidate:boolean,openCandidate=false)=>{
+    if(!previewExample||mutationsBlocked||canRetry||writing.current)return;
+    const [reference,demo]=createDecisionDemoOffers();
+    const next=withPreviewExamples(offers,reference,demo,concepts,includeCandidate);
+    if(next.length!==offers.length)void saveData(next,concepts,groups);
+    if(openCandidate){
+      setOfferFilter("all");setOfferDetailId(PREVIEW_CANDIDATE_ID);
+    }else if(includeCandidate)setOfferFilter("active");
+  };
+  // Only an explicit test-example link activates this one-shot action, and only
+  // in the isolated preview branch. Keep any existing real reference untouched.
+  useEffect(()=>{
+    if(!previewExample||sandbox||isLoading||mutationsBlocked||canRetry||sampleLinkHandled.current)return;
+    const url=new URL(window.location.href);
+    if(url.searchParams.get("ejemplo")!=="actual")return;
+    sampleLinkHandled.current=true;
+    url.searchParams.delete("ejemplo");
+    window.history.replaceState(window.history.state,"",url);
+    const alreadyExample=currentOffer?.id==="decision-demo-current"||currentOffer?.id===PREVIEW_REFERENCE_ID||currentOffer?.id.startsWith(PREVIEW_REFERENCE_ID+"-");
+    if(currentOffer&&!alreadyExample)onFreshExample();
+    else addExample(true,true);
+  },[previewExample,sandbox,isLoading,mutationsBlocked,canRetry,currentOffer,addExample,onFreshExample]);
+
+  const closedCount=offers.filter(isClosedApplication).length;
+  const activities=allApplicationEvents(offers);
+  const visibleResults=evaluationResults.filter(result=>{
+    const offer=offers.find(o=>o.id===result.offerId);
+    return offer&&(offerFilter==="all"||(offerFilter==="closed"?isClosedApplication(offer):!isClosedApplication(offer)));
+  }).sort((a,b)=>Number(b.offerId===currentOffer?.id)-Number(a.offerId===currentOffer?.id));
   const selectedDetail=offers.find(offer=>offer.id===offerDetailId);
   const selectedResult=evaluationResults.find(result=>result.offerId===offerDetailId);
   const detailGateResult=selectedDetail?evaluateDecisionGates(selectedDetail,concepts,gates,fuel,mealSaving):null;
@@ -308,8 +347,9 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
   };
 
   // Handle Offer Modal
-  const handleOpenOfferModal = (offerToEdit?: JobOffer) => {
-    setOfferError("");setOfferSection("position");setInvalidOfferField("");
+  const handleOpenOfferModal = (offerToEdit?: JobOffer, section:OfferFormSection="position", addActivity=false) => {
+    setOfferError("");setOfferSection(section);setInvalidOfferField("");
+    setApplicationDraft({...opportunityDraft(offerToEdit),...(addActivity?{entry:activityDraft()}: {})});
     setOfferWorkConfirmed(!!offerToEdit&&(!!offerToEdit.workModality||confirmedOfficeDaysPerWeek(offerToEdit)!==null));
     if (offerToEdit) {
       setEditingOffer(offerToEdit);
@@ -323,7 +363,6 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
       setOfferAnnualDays(offerToEdit.annualWorkDays?.toString() ?? "");
       setOfferDailyHours(offerToEdit.workHoursPerDay?.toString()??"");
       setOfferIsCurrent(offerToEdit.isCurrent);
-      setOfferStatus(offerToEdit.status);
       setOfferBonusMode(offerToEdit.annualBonusPercent===undefined?"amount":"percent");
       setOfferBonusPercent(offerToEdit.annualBonusPercent?.toString()??"");
       setOfferValues(offerToEdit.values || {});
@@ -344,7 +383,6 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
       setOfferAnnualDays("");
       setOfferDailyHours("");
       setOfferIsCurrent(offers.length === 0);
-      setOfferStatus("received");
       setOfferBonusMode("amount");setOfferBonusPercent("");
       setOfferValues({});
       setOfferPersonalScores({});
@@ -354,6 +392,13 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
       setOfferRouteMinutes("");
     }
     setShowOfferModal(true);
+  };
+
+  const registerReference=()=>{
+    if(mutationsBlocked)return;
+    setOfferDetailId("");
+    handleOpenOfferModal(currentOffer,currentOffer?"evaluation":"position");
+    if(!currentOffer)setOfferIsCurrent(true);
   };
 
   const handleModalityChange = (modality:WorkModality) => {
@@ -448,6 +493,8 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
         invalid?.[1].label??benefitNumbers[mealFields.used].label);
       return;
     }
+    const application=offerIsCurrent?{application:editingOffer?.application,status:"current" as const,error:undefined}:applicationFromDraft(applicationDraft,editingOffer??undefined);
+    if(application.error!==undefined){setOfferSection("application");setOfferError(application.error);return;}
     let updatedOffers = [...offers];
 
     if (offerIsCurrent) {
@@ -480,7 +527,8 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
       workModality: offerWorkConfirmed?offerWorkModality:undefined,
       officeDaysPerWeek:draftRemote<0?undefined:5-draftRemote,
       isCurrent: offerIsCurrent,
-      status: offerIsCurrent ? "current" : offerStatus==="current"?"received":offerStatus,
+      status: application.status,
+      application: application.application,
       values: finalValues,
       annualBonusPercent:bonusConcept?(offerBonusMode==="percent"?percent:undefined):editingOffer?.annualBonusPercent,
       conceptNotes: offerConceptNotes,
@@ -502,15 +550,27 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
     }
 
     saveData(updatedOffers, concepts, groups);
+    if(!editingOffer)setOfferFilter(isClosedApplication(newOffer)?"closed":"active");
+    else if(offerFilter==="active"&&isClosedApplication(newOffer))setOfferFilter("closed");
+    else if(offerFilter==="closed"&&!isClosedApplication(newOffer))setOfferFilter("active");
     setShowOfferModal(false);
   };
 
+  const handleCloseProcess=(offer:JobOffer,entry:ActivityDraft):string|undefined=>{
+    if(mutationsBlocked||writing.current)return "No se puede guardar en este momento.";
+    if(offer.isCurrent||isClosedApplication(offer))return "Esta candidatura ya no está activa.";
+    const application=applicationFromDraft({...opportunityDraft(offer),entry:{...entry,closing:true}},offer);
+    if(application.error!==undefined)return application.error;
+    const updated:JobOffer={...offer,application:application.application,status:application.status,updatedAt:new Date().toISOString()};
+    void saveData(offers.map(item=>item.id===offer.id?updated:item),concepts,groups);
+    if(offerFilter==="active")setOfferFilter("closed");
+    setOfferDetailId("");
+  };
+
   const handleDeleteOffer = (id: string) => {
-    if (confirm("¿Eliminar esta oferta?")) {
-      const updated = offers.filter((o) => o.id !== id);
-      saveData(updated, concepts, groups);
-      setOfferDetailId("");
-    }
+    if(mutationsBlocked||writing.current||!offers.some(o=>o.id===id&&!o.isCurrent))return;
+    void saveData(offers.filter(o=>o.id!==id),concepts,groups);
+    setOfferDetailId("");
   };
 
   // Live estimated commute cost in modal
@@ -831,6 +891,20 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
   }):[];
   const evaluationTotals=offerEvaluationGroups.reduce((sum,g)=>({eligible:sum.eligible+g.eligible,ready:sum.ready+g.ready}),{eligible:0,ready:0});
 
+  const draftModel=useMemo(()=>({concepts,groups,fuel,mealSaving}),[concepts,groups,fuel,mealSaving]);
+  const draftValues={...offerValues};
+  if(draftRemote>=0)draftValues.c_telework=draftRemote;else delete draftValues.c_telework;
+  delete draftValues.c_commute;
+  if(offerBonusMode==="percent")delete draftValues[BONUS_ID];
+  const draftOffer:JobOffer={id:editingOffer?.id??"draft",title:offerTitle,company:offerCompany,location:offerLocation,
+    isCurrent:offerIsCurrent,status:offerIsCurrent?"current":draftStatus(applicationDraft),values:draftValues,personalScores:offerPersonalScores,
+    workModality:offerWorkConfirmed?offerWorkModality:undefined,officeDaysPerWeek:draftRemote<0?undefined:5-draftRemote,
+    annualWorkDays:offerAnnualDays===""?undefined:Number(offerAnnualDays),annualWorkHours:offerAnnualHours===""?undefined:Number(offerAnnualHours),
+    workHoursPerDay:offerDailyHours===""?undefined:Number(offerDailyHours),
+    commuteKmOneWay:offerCommuteKm===""?undefined:Number(offerCommuteKm),
+    commuteMinutesRoundTrip:offerRouteMinutes===""?undefined:Number(offerRouteMinutes)*2,
+    annualBonusPercent:offerBonusMode==="percent"?(offerBonusPercent===""?null:readAmount(Number(offerBonusPercent))):undefined};
+  const draftBounds=showOfferModal&&offerSection==="application"?scoreBounds(evaluateJobOffers([draftOffer],concepts,groups,fuel,mealSaving)[0]):{low:0,high:0,total:0,coverage:0};
   if(loadBlocked&&!isLoading)return <section className="mx-auto max-w-xl space-y-3 rounded-xl border border-border bg-card p-4">
     <h1 className="font-black">No se pudieron cargar tus ofertas</h1>
     <p className="text-sm text-muted-foreground">No se han modificado tus datos. Comprueba la conexión e inténtalo otra vez.</p>
@@ -881,8 +955,34 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
           <p className="text-xs text-muted-foreground">Empieza por tu puesto actual o por una oferta nueva.</p>
           {!sandbox&&<button type="button" className={compactButton} disabled={isSaving||canRetry||conflict} onClick={onExample}>Ver ejemplo con dos puestos</button>}
         </div>}
-        <div className="grid items-start grid-cols-1 gap-3 md:grid-cols-2">
-          {evaluationResults.map(result=>{
+        {!currentOffer&&<section aria-label="Puesto de referencia pendiente" className="space-y-2 rounded-xl border border-primary/25 bg-primary/5 p-2.5">
+          <div><h3 className="text-sm font-bold">Falta tu puesto actual</h3><p className="text-xs text-muted-foreground">Es la referencia para calcular qué salario de cada oferta mejora tus puntos.</p></div>
+          <div className="flex flex-wrap gap-1.5">
+            <button type="button" className={primaryButton+" flex-1"} disabled={mutationsBlocked} onClick={registerReference}>Registrar puesto actual</button>
+            {previewExample&&<button type="button" className={compactButton+" flex-1"} disabled={mutationsBlocked||canRetry} onClick={()=>addExample(false)}>Añadir puesto actual de ejemplo</button>}
+          </div>
+        </section>}
+        {previewExample&&<div className="flex flex-wrap gap-1.5">
+          {!offers.some(o=>o.id===PREVIEW_CANDIDATE_ID)&&<button type="button" className={compactButton+" flex-1"} disabled={mutationsBlocked||canRetry} onClick={()=>addExample(true)}>Añadir candidatura de ejemplo</button>}
+          {currentOffer&&<button type="button" className={compactButton+" flex-1"} disabled={mutationsBlocked||canRetry} onClick={onFreshExample}>Ver ejemplo aislado</button>}
+        </div>}
+        {offers.length>0&&<div className="grid grid-cols-4 gap-1 rounded-xl border border-border bg-muted/50 p-1" aria-label="Filtrar candidaturas">
+          {([{id:"active",label:"Activas",count:offers.length-closedCount},{id:"closed",label:"Cerradas",count:closedCount},{id:"all",label:"Todas",count:offers.length},{id:"activity",label:"Actividad",count:activities.length}] as const).map(f=><button type="button" key={f.id} onClick={()=>setOfferFilter(f.id)} aria-pressed={offerFilter===f.id} className="min-h-10 rounded-lg px-0.5 text-[11px] sm:text-xs font-bold text-muted-foreground aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-2xs">{f.label} <span className="ml-0.5 tabular-nums">{f.count}</span></button>)}
+        </div>}
+        {offerFilter!=="activity"&&offers.length>0&&visibleResults.length===0&&<p className="rounded-xl border border-dashed border-border px-3 py-5 text-center text-sm text-muted-foreground">No hay candidaturas {offerFilter==="closed"?"cerradas":"activas"}.</p>}
+        {offerFilter==="activity"?<section aria-label="Actividad de todas las candidaturas" className="rounded-xl border border-border bg-card p-3">
+          {activities.length===0?<p className="py-4 text-center text-sm text-muted-foreground">Aún no has registrado actividad.</p>:<ol className="relative space-y-0.5 before:absolute before:left-[13px] before:top-4 before:bottom-4 before:w-px before:bg-border">
+            {activities.map(({offer,event,index})=><li key={offer.id+":"+index} className="relative flex items-start gap-2 py-1.5">
+              <ActivityMarker status={event.status}/>
+              <button type="button" onClick={()=>setOfferDetailId(offer.id)} className="min-w-0 flex-1 space-y-0.5 rounded-lg border border-border/70 bg-card px-2.5 py-2 text-left hover:bg-muted/40">
+                <div className="flex flex-wrap items-baseline justify-between gap-1"><strong className="text-xs font-bold">{applicationStageLabel(event.status)}</strong><time className="text-[11px] tabular-nums text-muted-foreground" dateTime={event.date}>{event.date.split("-").reverse().join("/")}</time></div>
+                <p className="text-xs font-semibold text-primary break-words">{offer.company} · {offer.title}</p>
+                {event.note&&<p className="whitespace-pre-wrap break-words text-xs text-muted-foreground">{event.note}</p>}
+              </button>
+            </li>)}
+          </ol>}
+        </section>:<div className="grid items-start grid-cols-1 gap-3 md:grid-cols-2">
+          {visibleResults.map(result=>{
             const offer=offers.find(o=>o.id===result.offerId);
             if(!offer)return null;
             return <article key={offer.id} className="min-w-0 overflow-hidden rounded-2xl border border-border bg-card">
@@ -892,9 +992,10 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
                   {offer.isCurrent&&<p className="mb-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-400">Puesto actual</p>}
                   <h3 className="break-words text-sm font-black leading-snug">{offer.title}</h3>
                   <p className="mt-1 break-words text-xs text-muted-foreground">{offer.company}</p>
+                  {!offer.isCurrent&&<div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1"><StagePill offer={offer} onClick={mutationsBlocked?undefined:()=>handleOpenOfferModal(offer,"application")}/>{latestApplicationEvent(offer)&&<time dateTime={latestApplicationEvent(offer)!.date} className="text-[10px] text-muted-foreground">{latestApplicationEvent(offer)!.date.split("-").reverse().join("/")}</time>}</div>}
                 </div>
                 <div className="max-w-[34%] shrink-0 text-right">
-                  <ScoreLabel result={result}/>
+                  {result.missingRequired||result.missingOptional?<ProvisionalScore result={result}/>:<ScoreLabel result={result}/>}
                 </div>
               </div>
               <div className="px-3.5 pb-3"><TotalScoreBar result={result}/></div>
@@ -911,23 +1012,18 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
               </div>
             </article>;
           })}
-        </div>
+        </div>}
       </section>}
 
-      {selectedDetail&&selectedResult&&detailGateResult&&<Editor title={selectedDetail.title} onClose={()=>setOfferDetailId("")}
-        footer={<button className={primaryButton+" w-full sm:w-auto"} type="button" onClick={()=>compareFrom(selectedDetail)}><ArrowLeftRight size={15} aria-hidden="true" className="mr-2"/> Comparar este puesto</button>}>
-        <OfferDetailSummary offer={selectedDetail} result={selectedResult} modality={formatModalityText(selectedDetail,true)} gates={detailGateResult}/>
-        <OfferDecisionGates result={detailGateResult}/>
-        <h3 className="font-bold">Puntos por grupo</h3>
-        <PointsBreakdown result={selectedResult} offer={selectedDetail} concepts={concepts} fuel={fuel} mealSaving={mealSaving} formatValue={formatValue} formatCurrency={formatCurrency}/>
-        <Fold quiet label="Más información">
-          <div className="space-y-2 text-xs">
-
-            {selectedDetail.notes&&<p className="break-words text-muted-foreground">{selectedDetail.notes}</p>}
-            {!selectedDetail.isCurrent&&<button type="button" className="min-h-11 font-bold text-rose-700 dark:text-rose-400" disabled={mutationsBlocked} onClick={()=>handleDeleteOffer(selectedDetail.id)}>Eliminar oferta</button>}
-          </div>
-        </Fold>
-      </Editor>}
+      {selectedDetail&&selectedResult&&detailGateResult&&<OfferDetail key={selectedDetail.id} offer={selectedDetail}
+        reference={currentOffer} result={selectedResult} modality={formatModalityText(selectedDetail,true)} gateResult={detailGateResult} gates={gates}
+        model={draftModel} formatValue={formatValue} formatCurrency={formatCurrency} blocked={mutationsBlocked}
+        onClose={()=>setOfferDetailId("")} onCompare={()=>compareFrom(selectedDetail)}
+        onEdit={section=>{setOfferDetailId("");handleOpenOfferModal(selectedDetail,section);}}
+        onActivity={()=>{setOfferDetailId("");handleOpenOfferModal(selectedDetail,"application",true);}}
+        onCloseProcess={entry=>handleCloseProcess(selectedDetail,entry)}
+        onDelete={()=>handleDeleteOffer(selectedDetail.id)} onReferenceNeeded={registerReference}
+        onExampleReference={previewExample&&!currentOffer&&!canRetry?()=>addExample(false):undefined}/>}
 
       {activeTab==="settings"&&<section aria-label="Configuración de la plantilla" className="space-y-3">
         <h2 className="px-1 pt-2 text-xl font-black tracking-tight">Configuración</h2>
@@ -1036,8 +1132,18 @@ function JobOffersWorkspace({sandbox,onExample,onExit}:{
                 <button type="button" className="ml-auto flex min-h-11 items-center gap-2 rounded-lg px-2 text-xs font-bold text-primary hover:bg-primary/8"
                   onClick={()=>{setOfferSection("evaluation");setInvalidOfferField("");document.getElementById("offer-tab-evaluation")?.focus({preventScroll:true});}}>Ir a evaluación <ChevronRight size={16} aria-hidden="true"/></button>
             </div>
+            <div id="offer-step-application" hidden={offerSection!=="application"} className="space-y-2">
+              <OpportunityFields draft={applicationDraft} onChange={patch=>{setApplicationDraft(d=>({...d,...patch}));setOfferError("");}} isCurrent={offerIsCurrent}/>
+              {offerSection==="application"&&!offerIsCurrent&&!applicationDraft.entry?.closing&&<SalaryRecommendation offer={draftOffer} reference={currentOffer} model={draftModel} gates={gates}/>}
+              {offerSection==="application"&&!offerIsCurrent&&<div className="rounded-xl border border-border bg-card p-3 space-y-1">
+                <h3 className="text-sm font-bold">Estimación con los datos introducidos</h3>
+                <p className="text-xs font-semibold text-primary">{pointsText(draftBounds.low)}–{pointsText(draftBounds.high)} / {pointsText(draftBounds.total)} pt · {draftBounds.coverage}% evaluado</p>
+                <p className="text-[11px] text-muted-foreground">Los datos desconocidos no se inventan; cada criterio pendiente puede sumar desde cero hasta su máximo.</p>
+              </div>}
+            </div>
             <div id="offer-step-evaluation" hidden={offerSection!=="evaluation"} className="space-y-2">
               <OfferFormProgress total={evaluationTotals.eligible} ready={evaluationTotals.ready}/>
+              {offerSection==="evaluation"&&!offerIsCurrent&&<SalaryRecommendation offer={draftOffer} reference={currentOffer} model={draftModel} gates={gates} compact/>}
               {offerEvaluationGroups.length>0&&<div role="group" aria-label="Grupos de evaluación" className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border bg-card">
               {offerEvaluationGroups.map(({group,criteria,eligible,ready})=><OfferFormGroup key={group.id} id={group.id} label={group.name} total={eligible} ready={ready}>
                   <div className="space-y-2">{criteria.map(c=>{

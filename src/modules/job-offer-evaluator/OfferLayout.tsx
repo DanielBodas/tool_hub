@@ -38,7 +38,7 @@ export function Fold({label,meta,name,children,defaultOpen,nested,inset,quiet,ba
   </details>;
 }
 
-export function Editor({title, onClose, footer, children, scrollKey, navigation}:{title:string;onClose:()=>void;footer:ReactNode;children:ReactNode;scrollKey?:string;navigation?:ReactNode}){
+export function Editor({title, onClose, footer, children, scrollKey, navigation, detail=false}:{title:string;onClose:()=>void;footer:ReactNode;children:ReactNode;scrollKey?:string;navigation?:ReactNode;detail?:boolean}){
   const ref = useRef<HTMLDialogElement>(null);
   const bodyRef=useRef<HTMLDivElement>(null);
   const headingId=useId();
@@ -84,6 +84,9 @@ export function Editor({title, onClose, footer, children, scrollKey, navigation}
         dialog!.style.setProperty("--offer-top",`${top}px`);
         dialog!.style.setProperty("--offer-keyboard",`${Math.max(0,layoutHeight-height-top)}px`);
         dialog!.dataset.typing=keyboard?"true":"false";
+        // Keep the entire detail comfortably visible on short phone viewports.
+        if(detail&&height<740&&!keyboard)dialog!.style.setProperty("--offer-gutter-y","max(0.75rem,env(safe-area-inset-top),env(safe-area-inset-bottom))");
+        else dialog!.style.removeProperty("--offer-gutter-y");
       }
       if(keyboard&&field){
         if(revealFrame)cancelAnimationFrame(revealFrame);
@@ -112,7 +115,7 @@ export function Editor({title, onClose, footer, children, scrollKey, navigation}
       dialog.removeEventListener("focusin",queueFit);
       if(dialog.open)dialog.close();
     };
-  },[]);
+  },[detail]);
   return <dialog ref={ref} aria-labelledby={headingId} onCancel={event=>{event.preventDefault();onClose();}}
     className="fixed m-0 inset-x-[var(--offer-gutter-x)] top-[calc(var(--offer-top,0px)+var(--offer-gutter-y))] bottom-auto h-[calc(var(--offer-height,100dvh)-2*var(--offer-gutter-y))] w-auto max-h-none max-w-none overflow-clip rounded-2xl border border-border bg-card p-0 text-foreground shadow-xl backdrop:bg-black/60 [--offer-gutter-x:max(0.75rem,env(safe-area-inset-left),env(safe-area-inset-right))] [--offer-gutter-y:max(clamp(0.75rem,4dvh,2rem),env(safe-area-inset-top),env(safe-area-inset-bottom))] data-[typing=true]:[--offer-gutter-y:0.5rem] sm:pointer-fine:inset-x-0 sm:pointer-fine:top-0 sm:pointer-fine:bottom-[var(--offer-keyboard,0px)] sm:pointer-fine:m-auto sm:pointer-fine:h-[min(42rem,86dvh,calc(var(--offer-height,100dvh)_-_16px))] sm:pointer-fine:w-[calc(100%-2rem)] sm:pointer-fine:max-w-2xl">
     <div className="flex h-full min-w-0 flex-col">
