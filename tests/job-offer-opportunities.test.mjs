@@ -293,14 +293,15 @@ test("Interview guidance includes parity and remains visible without an offer sa
  assert.ok(same.interview.bands[0].targetDelta>=5);
  const blocked=salaryImprovement(previewOpportunity(demo),current,model,{maxCommuteHoursPerWeek:4,minFixedAnnual:85000});
  assert.equal(blocked.decision.kind,"blocked");
- assert.equal(blocked.interview.bands[0].min,67000);
- assert.equal(blocked.interview.bands[0].targetSalary,73000);
+ assert.equal(blocked.interview.bands[0].min,66000);
+ assert.equal(blocked.interview.bands[0].targetSalary,72000);
  assert.ok(blocked.interview.bands[0].failedGates.some(c=>c.id==="maxCommuteHoursPerWeek"));
  assert.ok(blocked.interview.bands[0].failedGates.some(c=>c.id==="minFixedAnnual"));
  assert.equal(blocked.interviewComparisonAt(blocked.interview.bands[0].min).delta,blocked.interview.bands[0].minDelta);
  assert.ok(blocked.coverage<100);
  const onlySalary=salaryImprovement(newOffer,current,model);
- assert.equal(onlySalary.interview.bands[0].min,60000);
+ assert.equal(onlySalary.interview.bands.length,0,"With almost all conditions unknown, even the salary ceiling may not compensate the projected loss");
+ assert.ok(onlySalary.interview.bestDelta<0&&onlySalary.interview.bestPossibleDelta>0);
  assert.equal(onlySalary.comparableCount,1);
 });
 test("A score plateau qualifies at parity; genuinely worse known conditions do not",()=>{
@@ -319,36 +320,95 @@ test("A score plateau qualifies at parity; genuinely worse known conditions do n
 });
 
 
-test("Interview range compares GLOBAL totals, including unknown offer contributions conservatively",()=>{
+test("Interview range compares global totals with pending contributions at 70% of the current role, even when a worst-case band exists",()=>{
  const candidate=previewOpportunity(demo);
+ const before=structuredClone(candidate);
  const result=salaryImprovement(candidate,current,model);
- assert.equal(result.interview.basis,"conservative");
+ assert.equal(result.interview.basis,"estimated");
  assert.equal(result.interview.referenceScore,68.9);
  const band=result.interview.bands[0];
- assert.deepEqual([band.min,band.minScore,band.targetSalary,band.targetScore],[67000,69.3,73000,74.1]);
+ assert.deepEqual([band.min,band.minScore,band.targetSalary,band.targetScore],[66000,69.3,72000,74.4]);
  assert.ok(result.interviewComparisonAt(band.min-1000).offerGlobal<result.interview.referenceScore);
  for(let salary=band.min;salary<=band.targetSalary;salary+=1000){
    const actual=evaluateJobOffers([withScenarioSalary(candidate,model.concepts,salary)],model.concepts,model.groups,model.fuel,model.mealSaving)[0];
+   const actualRows=actual.groupResults.flatMap(g=>g.criteria);
    const comparison=result.interviewComparisonAt(salary);
-   assert.equal(comparison.offerGlobal,actual.finalScore);
    assert.ok(comparison.offerGlobal>=comparison.currentGlobal);
-   assert.equal(comparison.criteria.length,model.concepts.filter(c=>comparison.criteria.some(r=>r.conceptId===c.id)).length);
-   assert.ok(comparison.criteria.some(c=>c.offerPending&&c.offerPoints===0));
+   assert.ok(comparison.deltaMin<=comparison.delta&&comparison.delta<=comparison.deltaMax);
+   for(const row of comparison.criteria){
+     const scored=actualRows.find(c=>c.conceptId===row.conceptId);
+     if(row.offerPending){
+       assert.equal(scored.score10,null);
+       assert.ok(Math.abs(row.offerPoints-row.currentPoints*0.7)<1e-8);
+     }else assert.ok(Math.abs(row.offerPoints-scored.points)<1e-8,"Known values and percentage bonus keep their actual scores");
+   }
+   const stability=comparison.criteria.find(c=>c.conceptId==="c_role_stability");
+   assert.equal(stability.offerPending,true);
+   assert.equal(stability.currentPoints,1.5);
+   assert.equal(stability.offerPoints,1.05);
+   assert.deepEqual(comparison.offerTotal,scoreBounds(actual),"The provisional estimate must not become the real score");
  }
  assert.ok(band.targetDelta>=5);
- assert.equal(candidate.values.c_salary_base,undefined);
+ assert.equal(result.interviewComparisonAt(band.min).delta,band.minDelta);
+ assert.equal(result.interviewComparisonAt(band.targetSalary).delta,band.targetDelta);
+ assert.deepEqual(candidate,before,"No values are saved by the simulation");
 });
 
-test("If only a provisional range is possible, show the full global reference and matching projected score",()=>{
+test("An almost empty offer is not assumed to be equally good; the best simulated salary may not compensate",()=>{
  const result=salaryImprovement(newOffer,current,model);
  assert.equal(result.interview.basis,"estimated");
- const band=result.interview.bands[0];
- assert.equal(band.min,60000);
- assert.equal(band.minScore,result.interview.referenceScore);
- const comparison=result.interviewComparisonAt(band.min);
+ assert.equal(result.interview.referenceScore,68.9);
+ assert.equal(result.interview.bands.length,0);
+ assert.ok(result.interview.bestDelta<0&&result.interview.bestPossibleDelta>0);
+ const comparison=result.interviewComparisonAt(60000);
  assert.equal(comparison.currentGlobal,68.9);
- assert.equal(comparison.offerGlobal,68.9);
+ assert.ok(comparison.offerGlobal<comparison.currentGlobal);
  assert.ok(comparison.criteria.length>result.comparableCount);
- assert.ok(comparison.criteria.some(row=>row.offerPending&&row.offerPoints===row.currentPoints&&row.offerPoints>0));
- assert.ok(comparison.deltaMin<0,"A projected range must never be treated as guaranteed");
+ assert.ok(comparison.criteria.some(row=>row.offerPending&&row.offerPoints<row.currentPoints&&row.offerPoints>0));
+ assert.ok(comparison.criteria.some(row=>row.offerPending&&row.currentPoints===0&&row.offerPoints===0));
+ assert.ok(comparison.deltaMin<comparison.delta&&comparison.delta<comparison.deltaMax,"The estimate remains provisional");
+ assert.equal(newOffer.values.c_salary_base,undefined);
+});
+
+test("Missing stability costs points, and confirmed criteria replace the projection even at zero",()=>{
+ const reference={...current,personalScores:{...current.personalScores,c_role_stability:10,c_career_alignment:10}};
+ const equivalent={...reference,id:"candidate",isCurrent:false,values:{...reference.values},personalScores:{...reference.personalScores}};
+ const pending={...equivalent,personalScores:{...equivalent.personalScores,c_role_stability:undefined,c_career_alignment:undefined}};
+ // The career rubric needs matching evidence as well as a personal score, but
+ // its pending value is still projected from the scored reference.
+ const same=salaryImprovement(equivalent,reference,model);
+ const projected=salaryImprovement(pending,reference,model);
+ const row=projected.interviewComparisonAt(60000).criteria.find(c=>c.conceptId==="c_role_stability");
+ assert.equal(row.currentPoints/row.maxPoints*10,10);
+ assert.equal(row.offerPoints/row.maxPoints*10,7);
+ assert.ok(projected.interview.bands[0].min>same.interview.bands[0].min);
+ const confirmed={...pending,personalScores:{...pending.personalScores,c_role_stability:0,c_career_alignment:0}};
+ const known=salaryImprovement(confirmed,reference,model);
+ const actual=known.interviewComparisonAt(60000).criteria.find(c=>c.conceptId==="c_role_stability");
+ assert.equal(actual.offerPoints,0);
+ assert.equal(actual.offerPending,false);
+ assert.ok(known.interview.bands[0].min>=projected.interview.bands[0].min);
+});
+
+test("Both jobs pending: estimate base reference at 5/10, offer at 3.5/10; do not invent extra benefits",()=>{
+ const reference={...current,values:{...current.values,c_health:undefined,c_pension:undefined},personalScores:{...current.personalScores,c_role_stability:undefined,c_line_manager:undefined}};
+ const candidate={...reference,id:"candidate",isCurrent:false,values:{...reference.values,c_pension:3000},personalScores:{...reference.personalScores,c_line_manager:8}};
+ const result=salaryImprovement(candidate,reference,model);
+ assert.equal(result.interview.basis,"estimated");
+ assert.equal(result.interview.referenceComplete,false);
+ const rows=result.interviewComparisonAt(60000).criteria;
+ const stability=rows.find(c=>c.conceptId==="c_role_stability");
+ assert.ok(stability.currentPending&&stability.offerPending);
+ assert.equal(stability.currentPoints/stability.maxPoints*10,5);
+ assert.equal(stability.offerPoints/stability.maxPoints*10,3.5);
+ const health=rows.find(c=>c.conceptId==="c_health");
+ assert.ok(health.currentPending&&health.offerPending);
+ assert.equal(health.currentPoints,0);
+ assert.equal(health.offerPoints,0);
+ const pension=rows.find(c=>c.conceptId==="c_pension");
+ assert.ok(pension.currentPending&&!pension.offerPending);
+ assert.equal(pension.currentPoints,pension.offerPoints);
+ const manager=rows.find(c=>c.conceptId==="c_line_manager");
+ assert.ok(manager.currentPending&&!manager.offerPending);
+ assert.equal(manager.currentPoints,manager.offerPoints);
 });
