@@ -92,7 +92,7 @@ function salaryConcept(concepts:Concept[]){
 }
 export function withScenarioSalary(offer:JobOffer,concepts:Concept[],annual:number):JobOffer|null{
   const c=salaryConcept(concepts);
-  return c?{...offer,values:{...offer.values,[c.id]:c.unit==="EUR_MONTH"?annual/12:annual}}:null;
+  return c?{...offer,fixedSalaryRange:undefined,values:{...offer.values,[c.id]:c.unit==="EUR_MONTH"?annual/12:annual}}:null;
 }
 export type SalaryModel={concepts:Concept[];groups:ConceptGroup[];fuel:FuelSettings;mealSaving:number};
 export function salaryScenario(offer:JobOffer,annual:number,model:SalaryModel){
@@ -402,7 +402,9 @@ export function applicationFromDraft(draft:OpportunityDraft,existing?:JobOffer):
 export const PREVIEW_CANDIDATE_ID="preview-job-opportunity-example";
 export const PREVIEW_REFERENCE_ID="preview-job-current-example";
 export function previewOpportunity(offer:JobOffer):JobOffer{
-  return {...offer,id:PREVIEW_CANDIDATE_ID,title:"Senior Product Owner · ejemplo",company:"Empresa ficticia · Digital",status:"hr_interview",
+  const {fixedSalaryRange: _range,...candidate}=offer;
+  void _range;
+  return {...candidate,id:PREVIEW_CANDIDATE_ID,title:"Senior Product Owner · ejemplo",company:"Empresa ficticia · Digital",status:"hr_interview",
     application:{history:[
       {status:"applied",date:"2026-12-02",note:"Candidatura enviada."},
       {status:"technical_interview",date:"2026-12-09",note:"Entrevista con el responsable del producto."},

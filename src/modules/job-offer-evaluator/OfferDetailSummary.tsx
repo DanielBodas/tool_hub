@@ -1,10 +1,11 @@
 "use client";
 import {GatePill} from "./DecisionComparisonCards";
 import {pointsText,scoreScale,TotalScoreBar} from "./PointsBreakdown";
+import {fixedSalaryRangeText} from "./fixedSalaryRange";
 import {scoreBounds} from "./opportunity";
 import {StagePill} from "./OpportunitySummary";
 import type {DecisionGateResult} from "./decisionGates";
-import type {EvaluationResult,JobOffer} from "./types";
+import type {EvaluationResult,FixedSalaryRange,JobOffer} from "./types";
 
 function ScoreComponent({label,bounds,known,extra=false}:{label:string;bounds:ReturnType<typeof scoreBounds>;known:number|null;extra?:boolean}){
   const hasRange=bounds.high>bounds.low;
@@ -18,7 +19,7 @@ function ScoreComponent({label,bounds,known,extra=false}:{label:string;bounds:Re
   </div>;
 }
 
-export function OfferDetailSummary({offer,result,modality,gates}:{offer:JobOffer;result:EvaluationResult;modality:string;gates:DecisionGateResult}){
+export function OfferDetailSummary({offer,result,modality,gates,salaryRange}:{offer:JobOffer;result:EvaluationResult;modality:string;gates:DecisionGateResult;salaryRange?:FixedSalaryRange}){
   const bounds=scoreBounds(result);
   const provisional=bounds.coverage<100;
   const total=provisional?bounds.low:result.finalScore;
@@ -27,6 +28,7 @@ export function OfferDetailSummary({offer,result,modality,gates}:{offer:JobOffer
     <div className="space-y-1">
       <h3 className="break-words text-base font-bold leading-tight">{offer.company}</h3>
       <p className="text-sm leading-snug text-muted-foreground [overflow-wrap:anywhere]">{modality}</p>
+      {salaryRange&&<p className="text-xs leading-snug"><strong className="text-foreground">{fixedSalaryRangeText(salaryRange)}</strong> <span className="text-muted-foreground">· Puntos con el mínimo</span></p>}
     </div>
     <div className="space-y-1.5 rounded-xl bg-primary/5 p-2.5 max-[360px]:space-y-1 max-[360px]:p-2 sm:p-3">
       <div className="flex items-start justify-between gap-2">

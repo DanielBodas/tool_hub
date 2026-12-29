@@ -12,7 +12,8 @@ import {compensationLabel,isMealSaving,mealLabel,readMealSaving,validateBenefitV
 import {upgradeDevelopmentDefaults} from "@/modules/job-offer-evaluator/developmentRubric";
 import {addTeamClimateDefault,renameClimateDefault} from "@/modules/job-offer-evaluator/teamClimate";
 import {isWorkHoursPerDay} from "@/modules/job-offer-evaluator/workCalendar";
-import {annualizeGrossSalary} from "@/modules/job-offer-evaluator/bonusAmount";
+import {activeFixedSalaryRange,isFixedSalaryRange} from "@/modules/job-offer-evaluator/fixedSalaryRange";
+import {annualizeGrossSalary,isFixedSalaryConcept} from "@/modules/job-offer-evaluator/bonusAmount";
 import {validApplication,validApplicationStatus,previewOpportunity} from "@/modules/job-offer-evaluator/opportunity";
 import type { Concept, ConceptGroup, JobOffer } from "@/modules/job-offer-evaluator/types";
 
@@ -59,6 +60,8 @@ function validWorkspace(data:Record<string,unknown>){
       optional(c.scoreZero,number)&&optional(c.scoreTen,number)&&optional(c.bonusPoints,v=>number(v,0,20))&&
       optional(c.personalWeight,v=>number(v,0,100))&&optional(c.monetaryEquivalencePerUnit,number))&&
     data.offers.every(o=>text(o.title)&&text(o.company)&&optional(o.status,validApplicationStatus)&&optional(o.application,validApplication)&&records(o.values,v=>typeof v==="boolean"||number(v))&&validateBenefitValues(o.values as JobOffer["values"])&&
+      optional(o.fixedSalaryRange,value=>isFixedSalaryRange(value)&&
+        (!((data.concepts as unknown as Concept[]).some(isFixedSalaryConcept))||!!activeFixedSalaryRange(o as unknown as JobOffer,data.concepts as unknown as Concept[])))&&
       optional(o.annualBonusPercent,v=>v===null||number(v,0))&&
       optional(o.personalScores,v=>records(v,n=>number(n,0,10)))&&optional(o.conceptNotes,v=>records(v,text))&&
       optional(o.commuteKmOneWay,v=>number(v,0))&&optional(o.commuteMinutesRoundTrip,v=>number(v,0,1440))&&

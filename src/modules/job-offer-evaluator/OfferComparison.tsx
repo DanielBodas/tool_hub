@@ -3,7 +3,8 @@ import {isTrainingAccess} from "./developmentRubric";
 import {TEAM_CLIMATE,climateObservation} from "./teamClimate";
 import {useEffect,useRef,useState} from "react";
 import {ArrowLeftRight, ArrowUpRight, Clock3, BriefcaseBusiness, ChevronDown, ChevronRight, Gauge, List, Wallet, CalendarDays, Route, Laptop, type LucideIcon} from "lucide-react";
-import {isMonetaryBonus} from "./bonusAmount";
+import {activeFixedSalaryRange,fixedSalaryRangeText} from "./fixedSalaryRange";
+import {isMonetaryBonus,isFixedSalaryConcept} from "./bonusAmount";
 import {Editor, Fold, compactButton, primaryButton} from "./OfferLayout";
 import {Meter} from "./VisualControls";
 import {isPendingScore,pendingScoreText} from "./PendingScore";
@@ -18,7 +19,7 @@ import {getDecisionMetrics} from "./decisionMetrics";
 import type {Concept,ConceptGroup,EvaluationResult,JobOffer} from "./types";
 
 type Side={offer:JobOffer; result?:EvaluationResult};
-type Row={label:string;a:number|null;b:number|null;format:(v:number)=>string;delta?:(v:number)=>string;hint?:string; estimated?:readonly [boolean,boolean]; icon?:LucideIcon};
+type Row={label:string;a:number|null;b:number|null;format:(v:number)=>string;display?:readonly [string|undefined,string|undefined];delta?:(v:number)=>string;hint?:string; estimated?:readonly [boolean,boolean]; icon?:LucideIcon};
 type View="summary"|"score";
 const pill="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-bold text-muted-foreground hover:bg-muted aria-pressed:bg-primary/10 aria-pressed:text-primary";
 
@@ -30,7 +31,7 @@ const complete=(r?:EvaluationResult)=>!!r&&r.finalScore!==null&&r.missingRequire
 
 function ComparisonRows({rows,names}:{rows:Row[];names:[string,string]}){
   return <dl className="divide-y divide-border/70">
-    {rows.map(({label,a,b,format,delta,hint,estimated,icon:Icon})=>{
+    {rows.map(({label,a,b,format,display,delta,hint,estimated,icon:Icon})=>{
       const difference=a!==null&&b!==null?b-a:null;
       const scale=a!==null&&b!==null&&a>=0&&b>=0?Math.max(a,b):0;
       return <div key={label} className="px-3 py-2.5">
@@ -46,7 +47,7 @@ function ComparisonRows({rows,names}:{rows:Row[];names:[string,string]}){
         <dd className="mt-1 grid grid-cols-2 gap-3 text-base font-black tabular-nums">
           {[a,b].map((value,i)=><div key={i} className={`min-w-0 break-words ${i?"border-l border-border/70 pl-3":""}`}>
             <span className="sr-only">{names[i]}: </span>
-            {value===null?<span className="text-sm font-normal text-muted-foreground"><span aria-hidden="true">—</span><span className="sr-only">Sin dato</span></span>:<>{estimated?.[i]&&<span className="text-xs text-muted-foreground" aria-label="Estimado">≈ </span>}{format(value)}</>}
+            {value===null?<span className="text-sm font-normal text-muted-foreground"><span aria-hidden="true">—</span><span className="sr-only">Sin dato</span></span>:<>{estimated?.[i]&&<span className="text-xs text-muted-foreground" aria-label="Estimado">≈ </span>}{display?.[i]??format(value)}</>}
             {Icon&&scale>0&&<div className="mt-1.5"><Meter value={value} max={scale} tone={i?"bg-primary":"bg-muted-foreground/65"} height="h-1"/></div>}
           </div>)}
         </dd>
@@ -90,6 +91,8 @@ export function OfferComparison({offers,results,groups,concepts,fuel,mealSaving,
   const [rA,rB]=sides.map(s=>s.result);
   const hasExtras=sides.some(({result})=>!!result?.extraPoints);
   const [dA,dB]=[a,b].map(o=>getDecisionMetrics(o,concepts));
+  const ranges=[activeFixedSalaryRange(a,concepts),activeFixedSalaryRange(b,concepts)] as const;
+  const hasRange=ranges.some(Boolean);
   const [gasA,gasB]=[a,b].map(o=>comparisonFuel(o,fuel));
   const gates=[evaluateDecisionGates(a,concepts,decisionGates,fuel,mealSaving),evaluateDecisionGates(b,concepts,decisionGates,fuel,mealSaving)] as const;
   const gateStates=gates.map(g=>g.state);
@@ -116,7 +119,7 @@ export function OfferComparison({offers,results,groups,concepts,fuel,mealSaving,
     ...(!training&&(infoA.training!==null||infoB.training!==null)?[{label:"Presupuesto de formación",a:infoA.training,b:infoB.training,format:money,hint:"no es sueldo"}]:[]),
   ];
   const highlights:Row[]=[
-    {label:"Sueldo fijo bruto",a:dA.fixed,b:dB.fixed,format:eurosYear,icon:Wallet},
+    {label:"Sueldo fijo bruto",a:dA.fixed,b:dB.fixed,format:eurosYear,display:[ranges[0]?fixedSalaryRangeText(ranges[0]):undefined,ranges[1]?fixedSalaryRangeText(ranges[1]):undefined],icon:Wallet,hint:hasRange?"barra según mínimo":undefined},
     {label:"Teletrabajo",a:dA.remote,b:dB.remote,format:remoteFmt,icon:Laptop},
     {label:"Trayecto semanal",a:dA.commuteHoursWeek,b:dB.commuteHoursWeek,format:withUnit("h/semana"),icon:Route,hint:"ida y vuelta"},
     {label:"Vacaciones",a:dA.vacation,b:dB.vacation,format:withUnit("días/año"),icon:CalendarDays},
@@ -167,6 +170,7 @@ export function OfferComparison({offers,results,groups,concepts,fuel,mealSaving,
           </button>
         </article>})}
       </div>
+      {hasRange&&<p className="text-xs text-muted-foreground">Las puntuaciones e importes de los rangos salariales usan el mínimo.</p>}
       {(view==="summary"||stop)&&<p className="flex items-center gap-2 rounded-lg bg-primary/5 px-2.5 py-2 text-xs" aria-live="polite">
         <Gauge aria-hidden="true" size={15} className="shrink-0 text-primary"/>
         {stop?(gateStates.includes("fails")?"La nota no compensa un imprescindible incumplido.":"Quedan imprescindibles por confirmar."):!hasBase?"No hay conceptos con peso base. Puedes ajustar la plantilla en Configuración.":delta===null?"Aún faltan datos para comparar las notas.":delta===0?"Misma nota total con tus pesos.":<span className="min-w-0 break-words"><strong>{shortName(delta>0?1:0)} suma {pointsText(Math.abs(delta))} pt más</strong> con tus pesos{(rA?.extraPoints||rB?.extraPoints)?", incluidos los extras":""}.</span>}
@@ -380,6 +384,7 @@ function GroupBreakdown({group,items,concepts,sides,fuel,mealSaving,formatValue}
         <div className="grid grid-cols-2 gap-2">
           {sides.map(({offer},i)=>{
             const value=objectiveValue(c,offer,fuel,concepts,mealSaving);
+            const range=isFixedSalaryConcept(c)?activeFixedSalaryRange(offer,concepts):undefined;
             const meal=isMealBenefit(c)?mealBenefit(offer,c,mealSaving):null;
             const score=scores[i]?.criteria.find(x=>x.conceptId===c.id);
             const personal=personalOpinion(c,offer),note=offer.conceptNotes?.[c.id];
@@ -388,7 +393,7 @@ function GroupBreakdown({group,items,concepts,sides,fuel,mealSaving,formatValue}
               <span className="sr-only">{offer.title}: </span>
               <strong className={`break-words tabular-nums ${score&&isPendingScore(score)?"text-amber-800 dark:text-amber-400":"text-primary"}`}>{score?.maxPoints===0?"Sin peso":score?.isExtra?`+${pointsText(score.points)} / ${pointsText(score.maxPoints)} pt`:score?.points===null?"Pendiente":`${pointsText(score?.points??null)} / ${pointsText(score?.maxPoints??null)} pt`}</strong>
               {score&&score.maxPoints>0&&<div className="pb-0.5 pt-1"><Meter value={score.points} max={score.maxPoints} tone={i?"bg-primary":"bg-muted-foreground/65"} height="h-1"/></div>}
-              {c.scoreMode!=="personal"&&<p className="break-words"><span className="text-muted-foreground">Dato: </span><strong>{meal&&meal.kind!==null?`${mealTypes[meal.kind]}${meal.kind!==0?(meal.annual===null?" · valor por estimar":` · ${withUnit("€/año")(meal.annual)}`):""}`:c.objectiveSource==="fuel"&&typeof value==="number"?withUnit("€/año")(value):formatValue(c,value)}</strong></p>}
+              {c.scoreMode!=="personal"&&<p className="break-words"><span className="text-muted-foreground">Dato: </span><strong>{meal&&meal.kind!==null?`${mealTypes[meal.kind]}${meal.kind!==0?(meal.annual===null?" · valor por estimar":` · ${withUnit("€/año")(meal.annual)}`):""}`:c.objectiveSource==="fuel"&&typeof value==="number"?withUnit("€/año")(value):range?fixedSalaryRangeText(range,c.unit):formatValue(c,value)}</strong></p>}
               {isMonetaryBonus(c)&&typeof offer.annualBonusPercent==="number"&&<p className="break-words text-muted-foreground">{pointsText(offer.annualBonusPercent)} % del bruto fijo</p>}
               {(c.scoreMode==="personal"||c.scoreMode==="both")&&<p className="break-words">{careerLevelForOffer(c,offer)?.label??(c.id===TEAM_CLIMATE?(personal==null?"Valoración pendiente":`${climateObservation(offer.isCurrent)}: ${pointsText(personal)}/10`):`Valoración: ${pointsText(personal??null)}/10`)}</p>}
               {amount!==0&&c.unit!=="EUR_YEAR"&&<p className="break-words text-muted-foreground">Valor: {withUnit("€/año")(amount)}</p>}

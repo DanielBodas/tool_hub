@@ -1,7 +1,7 @@
 import type {Concept, JobOffer} from "./types";
 
 export const BONUS_ID="c_bonus_annual";
-const FIXED_ID="c_salary_base";
+export const FIXED_ID="c_salary_base";
 type BonusOffer=Pick<JobOffer,"values"|"annualBonusPercent">;
 
 const amount=(value:unknown)=>typeof value==="number"&&Number.isFinite(value)&&value>=0?value:null;
@@ -9,6 +9,10 @@ const amount=(value:unknown)=>typeof value==="number"&&Number.isFinite(value)&&v
 function grossUnit(concept:Concept|undefined){
   return concept&&concept.scoreMode!=="personal"&&(!concept.objectiveSource||concept.objectiveSource==="value")&&
     (concept.unit==="EUR_YEAR"||concept.unit==="EUR_MONTH")?concept.unit:null;
+}
+
+export function isFixedSalaryConcept(concept:Concept):boolean {
+  return concept.id===FIXED_ID&&grossUnit(concept)!==null;
 }
 
 export function isMonetaryBonus(concept:Concept):boolean {
