@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import {createDecisionPreset,createDecisionDemoOffers} from "../src/modules/job-offer-evaluator/decisionPreset.ts";
 import {DEFAULT_FUEL_SETTINGS,evaluateJobOffers} from "../src/modules/job-offer-evaluator/initialData.ts";
 import {applicationFromDraft,opportunityDraft,validApplication,validSalaryRange,isClosedApplication,scoreBounds,salaryScenario,salaryImprovement,validSourceUrl,withScenarioSalary,activityDraft,closingActivityDraft,closureReasons,saveActivityDraft,currentApplicationStatus,allApplicationEvents,previewOpportunity,withPreviewExamples,PREVIEW_REFERENCE_ID,PREVIEW_CANDIDATE_ID} from "../src/modules/job-offer-evaluator/opportunity.ts";
-const model={...createDecisionPreset(),fuel:DEFAULT_FUEL_SETTINGS,mealSaving:3};
+import {isPendingEstimationPercent,readPendingEstimationPercent} from "../src/modules/job-offer-evaluator/salaryEstimation.ts";
+const model={...createDecisionPreset(),fuel:DEFAULT_FUEL_SETTINGS,mealSaving:3,pendingEstimationPercent:70};
 const [current,demo]=createDecisionDemoOffers();
 const newOffer={...demo,id:"new",values:{},personalScores:{},annualBonusPercent:undefined,workModality:undefined,officeDaysPerWeek:undefined,commuteMinutesRoundTrip:undefined,commuteKmOneWay:undefined};
 test("Registration does not require or generate manual salary ranges",()=>{
@@ -411,4 +412,42 @@ test("Both jobs pending: estimate base reference at 5/10, offer at 3.5/10; do no
  const manager=rows.find(c=>c.conceptId==="c_line_manager");
  assert.ok(manager.currentPending&&!manager.offerPending);
  assert.equal(manager.currentPoints,manager.offerPoints);
+});
+
+test("Pending estimate defaults to 50% and validates a configurable whole percentage",()=>{
+ for(const value of [undefined,null,-1,101,50.5,"50",NaN,Infinity]){
+   assert.equal(isPendingEstimationPercent(value),false);
+   assert.equal(readPendingEstimationPercent(value),50);
+ }
+ for(const value of [0,25,50,70,100]){
+   assert.equal(isPendingEstimationPercent(value),true);
+   assert.equal(readPendingEstimationPercent(value),value);
+ }
+ const {pendingEstimationPercent:_,...defaultModel}=model;
+ const candidate=previewOpportunity(demo);
+ const snapshot=structuredClone(candidate);
+ const original=salaryImprovement(candidate,current,defaultModel);
+ assert.equal(original.interview.pendingEstimationPercent,50);
+ const baseline=original.interviewComparisonAt(60000);
+ let lastMin=Infinity;
+ for(const percent of [0,25,50,70,100]){
+   const estimate=salaryImprovement(candidate,current,{...model,pendingEstimationPercent:percent});
+   assert.equal(estimate.interview.pendingEstimationPercent,percent);
+   const comparison=estimate.interviewComparisonAt(60000);
+   const stability=comparison.criteria.find(r=>r.conceptId==="c_role_stability");
+   assert.equal(stability.offerPending,true);
+   assert.ok(Math.abs(stability.offerPoints-stability.currentPoints*percent/100)<1e-8);
+   assert.deepEqual(comparison.criteria.filter(r=>!r.offerPending),baseline.criteria.filter(r=>!r.offerPending));
+   assert.deepEqual(comparison.offerTotal,baseline.offerTotal);
+   assert.deepEqual(comparison.currentTotal,baseline.currentTotal);
+   const minimum=estimate.interview.bands[0]?.min??Infinity;
+   assert.ok(minimum<=lastMin,"Higher estimates should not require more salary");
+   lastMin=minimum;
+ }
+ assert.deepEqual(candidate,snapshot);
+ const unknownCurrent={...current,personalScores:{...current.personalScores,c_role_stability:undefined}};
+ const pending=salaryImprovement(candidate,unknownCurrent,defaultModel).interviewComparisonAt(60000).criteria.find(r=>r.conceptId==="c_role_stability");
+ assert.ok(pending.currentPending&&pending.offerPending);
+ assert.equal(pending.currentPoints/pending.maxPoints*10,5);
+ assert.equal(pending.offerPoints/pending.maxPoints*10,2.5);
 });

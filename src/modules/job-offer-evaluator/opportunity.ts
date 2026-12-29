@@ -1,6 +1,7 @@
 import {annualizeGrossSalary,isMonetaryBonus} from "./bonusAmount.ts";
 import {conceptScore,evaluateJobOffers, type FuelSettings} from "./initialData.ts";
 import {FIXED_GATE,evaluateDecisionGates,markedGateIds,type DecisionGates,type DecisionGateCheck} from "./decisionGates.ts";
+import {readPendingEstimationPercent} from "./salaryEstimation.ts";
 import type {ApplicationEvent, Concept, ConceptGroup, EvaluationResult, JobApplication, JobOffer, OfferStatus, SalaryRange} from "./types";
 
 export const applicationStages: ReadonlyArray<{id:OfferStatus;label:string}> = [
@@ -94,20 +95,19 @@ export function withScenarioSalary(offer:JobOffer,concepts:Concept[],annual:numb
   const c=salaryConcept(concepts);
   return c?{...offer,fixedSalaryRange:undefined,values:{...offer.values,[c.id]:c.unit==="EUR_MONTH"?annual/12:annual}}:null;
 }
-export type SalaryModel={concepts:Concept[];groups:ConceptGroup[];fuel:FuelSettings;mealSaving:number};
+export type SalaryModel={concepts:Concept[];groups:ConceptGroup[];fuel:FuelSettings;mealSaving:number;pendingEstimationPercent?:number};
 export function salaryScenario(offer:JobOffer,annual:number,model:SalaryModel){
   const scenario=withScenarioSalary(offer,model.concepts,annual);
   return scenario?scoreBounds(evaluateJobOffers([scenario],model.concepts,model.groups,model.fuel,model.mealSaving)[0]):null;
 }
 export const SALARY_STEP=1000;
 export const SALARY_TARGET_GAIN=5;
-export const SALARY_PENDING_PERCENT=70;
 const REFERENCE_UNKNOWN_FRACTION=0.5;
 export type SalaryBand={min:number;max:number;minDelta:number;peakSalary:number;peakDelta:number};
 export type SalaryDecisionBand=SalaryBand&{targetSalary:number;targetDelta:number;pendingGates:DecisionGateCheck[]};
 export type InterviewBasis="complete"|"estimated";
 export type InterviewBand=SalaryDecisionBand&{failedGates:DecisionGateCheck[];anchored?:boolean;minScore:number;targetScore:number};
-export type InterviewEstimate={basis:InterviewBasis;referenceScore:number|null;referenceComplete:boolean;bands:InterviewBand[];bestSalary:number|null;bestDelta:number|null;bestPossibleDelta:number|null};
+export type InterviewEstimate={basis:InterviewBasis;pendingEstimationPercent:number;referenceScore:number|null;referenceComplete:boolean;bands:InterviewBand[];bestSalary:number|null;bestDelta:number|null;bestPossibleDelta:number|null};
 export type SalaryDecision={
   kind:"missing"|"target"|"not_worth"|"uncertain"|"blocked";
   bands:SalaryDecisionBand[];
@@ -130,6 +130,7 @@ export type SalaryPointComparison={
 export function salaryImprovement(offer:JobOffer,reference:JobOffer|undefined,model:SalaryModel,gates:DecisionGates={}){
   if(!reference||reference.id===offer.id||offer.isCurrent)return null;
   const {concepts,groups,fuel,mealSaving}=model;
+  const pendingEstimationPercent=readPendingEstimationPercent(model.pendingEstimationPercent);
   const currentSalary=annualizeGrossSalary(reference.values,concepts);
   if(currentSalary===null||!salaryConcept(concepts))return null;
   const ref=evaluateJobOffers([reference],concepts,groups,fuel,mealSaving)[0];
@@ -147,7 +148,7 @@ export function salaryImprovement(offer:JobOffer,reference:JobOffer|undefined,mo
   const insufficient=!comparable.some(c=>c.conceptId===FIXED_GATE);
   const conditionCount=comparable.filter(c=>c.conceptId!==FIXED_GATE).length;
   const decision:SalaryDecision={kind:"missing",bands:[],bestSalary:null,bestDelta:null,bestPossibleDelta:null,conditionCount,blockers:[]};
-  const interview:InterviewEstimate={basis:"estimated",referenceScore:null,referenceComplete:false,bands:[],bestSalary:null,bestDelta:null,bestPossibleDelta:null};
+  const interview:InterviewEstimate={basis:"estimated",pendingEstimationPercent,referenceScore:null,referenceComplete:false,bands:[],bestSalary:null,bestDelta:null,bestPossibleDelta:null};
   if(insufficient)return {interview,bands,coverage,currentSalary,currentDelta:null,fixedDelta:null,limit,insufficient,comparableCount:comparable.length,comparisonAt:undefined,interviewComparisonAt:undefined,decision};
   // Only these criteria depend on the hypothetical salary. Reuse other contributions.
   const dependent=comparable.flatMap(c=>{
@@ -226,7 +227,7 @@ export function salaryImprovement(offer:JobOffer,reference:JobOffer|undefined,mo
     // reference (at the current fixed salary), or a midpoint for a base criterion
     // if neither has evidence. Do not invent extra benefits when both are unknown.
     const projectedCurrent=knownCurrent??(item.score10===null?item.isExtra?0:item.maxPoints*REFERENCE_UNKNOWN_FRACTION:item.points??0);
-    const projectedOffer=projectedCurrent*SALARY_PENDING_PERCENT/100;
+    const projectedOffer=projectedCurrent*pendingEstimationPercent/100;
     return {item,knownCurrent,projectedCurrent,projectedOffer,currentPending};
   });
   const globalTotal=(value:(row:typeof globalRows[number])=>number)=>{
