@@ -113,6 +113,24 @@ try{
  await card.getByRole("button",{name:"Ver detalle"}).click();
  await page.getByRole("region",{name:"Estimación de puntos"}).waitFor();
  await fits("Resumen iPhone");
+ // Chromium has no physical notch or translucent iOS status-bar material.
+ // Reproduce the shell's safe-area + standalone clearance for a 390px iPhone.
+ const safeDialog=page.getByRole("dialog");
+ const normalFrame=await safeDialog.boundingBox();
+ await page.evaluate(()=>{
+   document.documentElement.style.setProperty("--app-safe-area-top","47px");
+   document.documentElement.style.setProperty("--app-status-clearance","21px");
+ });
+ const safeFrame=await safeDialog.boundingBox();
+ const safeHeading=await safeDialog.locator("header").boundingBox();
+ assert.ok(safeFrame.y>=76&&safeHeading.y>=76,"The entire dialog, including its rounded border and title, clears the iOS status-bar material");
+ assert.ok(Math.abs((normalFrame.y+normalFrame.height)-(safeFrame.y+safeFrame.height))<=1,"Additional top clearance does not waste space below the dialog");
+ assert.ok(safeFrame.y+safeFrame.height<=844,"Footer stays inside the viewport");
+ await fits("Resumen con área segura iOS");
+ await page.evaluate(()=>{
+   document.documentElement.style.removeProperty("--app-safe-area-top");
+   document.documentElement.style.removeProperty("--app-status-clearance");
+ });
  await page.setViewportSize({width:320,height:680});await fits("Resumen 320");
  const remove=page.getByRole("dialog").getByRole("button",{name:"Eliminar oferta"});
  assert.ok(await remove.isVisible());
