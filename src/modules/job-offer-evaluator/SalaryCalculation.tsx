@@ -1,7 +1,7 @@
 "use client";
 import {useState,useEffect,useRef} from "react";
 import {ChevronRight,Wallet} from "lucide-react";
-import {formatSalary,SALARY_TARGET_GAIN,type SalaryModel,type SalaryPointComparison,type InterviewBand,type salaryImprovement} from "./opportunity";
+import {formatSalary,SALARY_TARGET_GAIN,SALARY_PENDING_PERCENT,type SalaryModel,type SalaryPointComparison,type InterviewBand,type salaryImprovement} from "./opportunity";
 import {pointsText} from "./PointsBreakdown";
 import {DetailPages,useDetailPage} from "./DetailPages";
 import {DetailPath} from "./DetailPath";
@@ -31,8 +31,8 @@ export function salaryVerdict(estimate:SalaryEstimate|null,missingMessage:string
 /** A clear negotiation floor and target tied to absolute GLOBAL scores. */
 export function SalaryBandVisual({band,estimate,compact=false}:{band:InterviewBand;estimate:SalaryEstimate;compact?:boolean}){
   const paired=band.min!==band.targetSalary;
-  const {referenceScore,referenceComplete,basis}=estimate.interview;
-  const referenceLabel=referenceComplete?"Puesto actual":basis==="conservative"?"Máximo puesto actual":"Puesto actual estimado";
+  const {referenceScore,referenceComplete}=estimate.interview;
+  const referenceLabel=referenceComplete?"Puesto actual":"Puesto actual estimado";
   const amountClass=`font-black leading-tight tabular-nums text-primary [overflow-wrap:anywhere] ${compact?"text-base min-[360px]:text-lg":"text-lg sm:text-xl"}`;
   const scoreClass=(delta:number)=>`font-bold text-sm tabular-nums ${deltaTone(delta)}`;
   const pointLabel=(score:number,delta:number)=><span className={scoreClass(delta)}>{pointsText(score)} pt <span className="text-[10px] font-medium text-muted-foreground whitespace-nowrap">({delta>0?"+":""}{pointsText(delta)})</span></span>;
@@ -58,8 +58,7 @@ export function SalaryCautions({estimate,band}:{estimate:SalaryEstimate;band?:In
   const {basis,referenceComplete}=estimate.interview;
   if(basis==="complete"&&!band?.failedGates.length&&!band?.pendingGates.length)return null;
   return <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[11px] leading-snug">
-    {band&&basis==="conservative"&&<span className="font-semibold text-muted-foreground">{referenceComplete?"Sin sumar puntos pendientes":"Sin sumar pendientes · máximo actual"}</span>}
-    {band&&basis==="estimated"&&<span className="font-semibold text-amber-800 dark:text-amber-400">{referenceComplete?"Estimación: pendientes al nivel actual":"Estimación: pendientes al mismo nivel"}</span>}
+    {basis==="estimated"&&!estimate.insufficient&&<span className="font-semibold text-amber-800 dark:text-amber-400">Estimación: pendientes al {SALARY_PENDING_PERCENT}% {referenceComplete?"del actual":"de la referencia"}</span>}
     {!!band?.failedGates.length&&<span className="font-semibold text-rose-700 dark:text-rose-400">Revisar mínimos: {band.failedGates.length} {band.failedGates.length===1?"incumplido":"incumplidos"}</span>}
     {!!band?.pendingGates.length&&<span className="text-muted-foreground">Mínimos por confirmar</span>}
   </div>;
@@ -114,7 +113,7 @@ export function SalaryCalculation({estimate,model,onBack}:{estimate:SalaryEstima
         <span className={`font-bold ${deltaTone(comparison.delta)}`}>{signed(comparison.delta)}</span>
       </div>
       <div className="overflow-hidden rounded-xl border border-border bg-card"><ComparisonTable comparison={comparison} model={model} groupId={groupId} onSelectGroup={setGroupId}/></div>
-      {estimate.interview.basis!=="complete"&&<p className="text-xs leading-snug text-muted-foreground">* {estimate.interview.basis==="conservative"?"Pendiente: no suma en la oferta, máximo en el puesto actual.":"Pendiente: se estima al mismo nivel."} Diferencia posible: {signed(comparison.deltaMin)} a {signed(comparison.deltaMax)}.</p>}
+      {estimate.interview.basis!=="complete"&&<p className="text-xs leading-snug text-muted-foreground">* Pendientes de la oferta: {SALARY_PENDING_PERCENT}% de la referencia. {!decision.referenceComplete&&"Actual sin dato: nota de la oferta o, si ambos pendientes, 5/10 (extras: 0). "}Diferencia posible: {signed(comparison.deltaMin)} a {signed(comparison.deltaMax)}.</p>}
     </div>:<>
       {onBack?<DetailPath items={[{label:"Resumen",onSelect:onBack},{label:"Salario objetivo"}]}/>:<h3 className="flex items-center gap-1 text-xs font-bold leading-tight text-muted-foreground"><Wallet size={15} aria-hidden="true"/> Salario objetivo</h3>}
       <section aria-label="Tramo salarial" className={`space-y-3 rounded-xl border p-4 ${verdict.tone==="negative"?"border-rose-500/20 bg-rose-500/5":verdict.tone==="positive"?"border-primary/20 bg-primary/5":"border-border bg-muted/35"}`}>

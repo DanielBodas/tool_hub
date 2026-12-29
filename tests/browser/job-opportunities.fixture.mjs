@@ -25,7 +25,7 @@ const server=createServer((req,res)=>{
 });
 await new Promise(r=>server.listen(0,"127.0.0.1",r));
 const browser=await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH||undefined});
-let state={...createDecisionPreset(),offers:[{...createDecisionDemoOffers()[0],workModality:"presencial",officeDaysPerWeek:5,values:{...createDecisionDemoOffers()[0].values,c_telework:0}}],fuel:DEFAULT_FUEL_SETTINGS,mealSaving:3,gates:{minFixedAnnual:65000},revision:"1"};
+let state={...createDecisionPreset(),offers:[{...createDecisionDemoOffers()[0],workModality:"presencial",officeDaysPerWeek:5,values:{...createDecisionDemoOffers()[0].values,c_telework:0}}],fuel:DEFAULT_FUEL_SETTINGS,mealSaving:3,gates:{minFixedAnnual:75000},revision:"1"};
 try{
  const page=await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1});
  const errors=[];page.on("pageerror",error=>errors.push(error.message));
@@ -194,21 +194,22 @@ try{
  assert.equal(await componentScores.count(),2);
  assert.match(await componentScores.nth(0).innerText(),/\d[\d,]*–\d/);
  assert.match(await componentScores.nth(1).innerText(),/\+\d[\d,]*–\+\d/);
- assert.match((await estimate.innerText()).replace(/\s+/g," "),/57\.000\s€.*59\.000\s€/);
+ assert.match((await estimate.innerText()).replace(/\s+/g," "),/66\.000\s€.*72\.000\s€/);
  const lowSalary=await estimate.locator('[data-salary-endpoint="min"]').boundingBox();
  const highSalary=await estimate.locator('[data-salary-endpoint="target"]').boundingBox();
  const lowPoints=await estimate.locator('[data-salary-score="min"]').boundingBox();
  const highPoints=await estimate.locator('[data-salary-score="target"]').boundingBox();
  assert.ok(lowSalary.y<lowPoints.y&&highSalary.y<highPoints.y&&Math.abs(lowSalary.x-lowPoints.x)<2&&Math.abs(highSalary.x-highPoints.x)<2,"Cada sueldo debe estar alineado con sus puntos");
  await estimate.getByText(/Revisar mínimos:/).waitFor();
+ await estimate.getByText(/Estimación: pendientes al 70% del actual/).waitFor();
  assert.equal(await page.getByText("Mejor nota",{exact:true}).count(),0);
  if(process.env.JOB_DETAIL_SCREENSHOT)await page.screenshot({path:process.env.JOB_DETAIL_SCREENSHOT});
  await openSalary();
  await estimate.getByRole("region",{name:"Simulación de puntos"}).waitFor();
  assert.equal(await estimate.getByText("Mismo sueldo",{exact:true}).count(),0);
  const scenarios=page.getByRole("region",{name:"Simulación de puntos"});
- assert.match(await scenarios.locator('[data-salary-score="min"]').innerText(),/58,8 pt.*\(0\)/);
- assert.match(await scenarios.locator('[data-salary-score="target"]').innerText(),/63,8 pt.*\(\+5\)/);
+ assert.match(await scenarios.locator('[data-salary-score="min"]').innerText(),/59,2 pt.*\(\+0,4\)/);
+ assert.match(await scenarios.locator('[data-salary-score="target"]').innerText(),/64,2 pt.*\(\+5,4\)/);
  assert.match(await estimate.innerText(),/Puesto actual: 58,8 pt/);
  assert.equal(await estimate.getByText("Puesto actual",{exact:true}).count(),0);
  assert.equal(await estimate.getByText("Nueva oferta",{exact:true}).count(),0);
@@ -219,6 +220,11 @@ try{
  await fits("Cálculo salarial 320");
  await estimate.getByRole("button",{name:"Ver desglose de puntos",exact:true}).click();
  await estimate.getByRole("table",{name:"Desglose de puntos globales"}).waitFor();
+ await estimate.getByText(/Pendientes de la oferta: 70% de la referencia/).waitFor();
+ const environmentRow=estimate.getByRole("row",{name:/Entorno y estabilidad/});
+ const actualEnvironment=Number((await environmentRow.getByRole("cell").nth(0).innerText()).replace(",","."));
+ const projectedEnvironment=Number((await environmentRow.getByRole("cell").nth(1).innerText()).replace("*","").replace(",","."));
+ assert.ok(projectedEnvironment>0&&Math.abs(projectedEnvironment-actualEnvironment*0.7)<0.02,"Fully pending environment is discounted, not zero or equal to current");
  await estimate.getByRole("button",{name:"Ver desglose de Tiempo y conciliación"}).click();
  const breakdown=page.getByRole("table",{name:"Desglose de puntos globales"});
  await breakdown.getByRole("row",{name:/Teletrabajo/}).waitFor();
@@ -408,8 +414,8 @@ try{
  assert.deepEqual(state.offers[0],demo);
  assert.equal(state.offers.find(o=>o.isCurrent).id,PREVIEW_REFERENCE_ID);
  assert.equal(state.offers.find(o=>o.isCurrent).values.c_salary_base,60000);
- assert.match((await salary.innerText()).replace(/\s+/g," "),/67\.000\s€.*73\.000\s€/);
- assert.match(await salary.getByRole("region",{name:"Simulación de puntos"}).innerText(),/74,1 pt.*\(\+5,2\)/);
+ assert.match((await salary.innerText()).replace(/\s+/g," "),/66\.000\s€.*72\.000\s€/);
+ assert.match(await salary.getByRole("region",{name:"Simulación de puntos"}).innerText(),/74,4 pt.*\(\+5,5\)/);
  if(process.env.JOB_SALARY_SCREENSHOT)await page.screenshot({path:process.env.JOB_SALARY_SCREENSHOT});
  await fits("Ejemplo salarial");
  await salary.getByRole("button",{name:"Ver desglose de puntos"}).click();
@@ -421,6 +427,13 @@ try{
  assert.equal(await salary.locator("select").count(),0);
  assert.equal(await page.getByRole("table",{name:"Desglose de puntos globales"}).locator("tbody tr").count(),4);
  await fits("Desglose de ejemplo");
+ await salary.getByRole("button",{name:"Ver desglose de Entorno y estabilidad"}).click();
+ const stabilityRow=salary.getByRole("row",{name:/Estabilidad del puesto/});
+ assert.equal(await stabilityRow.getByRole("cell").nth(0).innerText(),"1,5");
+ assert.equal(await stabilityRow.getByRole("cell").nth(1).innerText(),"1,05*");
+ assert.equal(await stabilityRow.getByRole("cell").nth(2).innerText(),"-0,45");
+ await fits("Desglose de estabilidad estimada");
+
  await page.getByRole("button",{name:"Cerrar editor"}).click();
  // An explicit deep link opens the estimate and adds the missing sample pair only once.
  const existing={...createDecisionDemoOffers()[1],id:"existing-other-offer",title:"Candidatura existente",notes:"Condiciones para la entrevista. ".repeat(20)+"Última nota de prueba."};
@@ -466,14 +479,14 @@ try{
  const before=JSON.stringify(state);
  await page.goto(`http://127.0.0.1:${server.address().port}/?ejemplo=actual`);
  await page.getByRole("dialog",{name:"Senior Product Owner · ejemplo"}).waitFor();
- await salary.getByText(/67\.000\s€/,{exact:false}).waitFor();
- await salary.getByText(/73\.000\s€/,{exact:false}).waitFor();
+ await salary.getByText(/66\.000\s€/,{exact:false}).waitFor();
+ await salary.getByText(/72\.000\s€/,{exact:false}).waitFor();
  await salary.getByText(/Revisar mínimos:/).waitFor();
  await fits("Resumen con mínimo incumplido");
  await openSalary();
  // The isolated example deliberately sets a weekly commute limit of four hours.
  await salary.getByText(/Revisar mínimos:/).waitFor();
- assert.match((await salary.innerText()).replace(/\s+/g," "),/67\.000\s€.*73\.000\s€/);
+ assert.match((await salary.innerText()).replace(/\s+/g," "),/66\.000\s€.*72\.000\s€/);
  assert.equal(JSON.stringify(state),before);
  // A custom workspace with many requirements and groups still offers direct access by name.
  const originalState=state;
