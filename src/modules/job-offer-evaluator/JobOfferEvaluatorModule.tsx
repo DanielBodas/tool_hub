@@ -29,6 +29,8 @@ import { WorkCalendarFields, WorkPatternFields } from "./WorkPatternFields";
 import { BriefcaseBusiness, SlidersHorizontal, ArrowLeftRight, Plus, Pencil, Gauge, Fuel, Utensils, ChevronRight, Layers, Clock3, MessageSquare, CalendarDays, ClipboardCheck } from "lucide-react";
 import { FuelSettingsEditor } from "./FuelSettingsEditor";
 import { MealSettingsEditor } from "./MealSettingsEditor";
+import { SalaryEstimationEditor } from "./SalaryEstimationEditor";
+import { DEFAULT_PENDING_ESTIMATION_PERCENT,readPendingEstimationPercent } from "./salaryEstimation";
 import { EquityFields, MealFields } from "./BenefitFields";
 import {DEFAULT_MEAL_SAVING,readMealSaving,benefitNumbers,equityBenefit,equityFields,isMealBenefit,mealBenefit,mealFields,mealLabel,mealTypes,validateBenefitValues} from "./offerBenefits";
 import { BonusFields } from "./BonusFields";
@@ -72,12 +74,12 @@ export function JobOfferEvaluatorModule({previewExample=false}:{previewExample?:
   const openExample=()=>{
     let stored:DecisionWorkspace|null=null;
     try{stored=readDecisionExample(JSON.parse(sessionStorage.getItem(storageKey(exampleKey))??"null"));}catch{}
-    setExample(stored??{...defaultTemplate,offers:createDecisionDemoOffers(),fuel:DEFAULT_FUEL_SETTINGS,mealSaving:DEFAULT_MEAL_SAVING,gates:{maxCommuteHoursPerWeek:4}});
+    setExample(stored??{...defaultTemplate,offers:createDecisionDemoOffers(),fuel:DEFAULT_FUEL_SETTINGS,mealSaving:DEFAULT_MEAL_SAVING,pendingEstimationPercent:DEFAULT_PENDING_ESTIMATION_PERCENT,gates:{maxCommuteHoursPerWeek:4}});
     window.scrollTo({top:0,behavior:"instant"});
   };
   const openFreshExample=()=>{
     const [reference,demo]=createDecisionDemoOffers();
-    setExample({...defaultTemplate,offers:withPreviewExamples([],reference,demo,defaultTemplate.concepts),fuel:DEFAULT_FUEL_SETTINGS,mealSaving:DEFAULT_MEAL_SAVING,gates:{maxCommuteHoursPerWeek:4}});
+    setExample({...defaultTemplate,offers:withPreviewExamples([],reference,demo,defaultTemplate.concepts),fuel:DEFAULT_FUEL_SETTINGS,mealSaving:DEFAULT_MEAL_SAVING,pendingEstimationPercent:DEFAULT_PENDING_ESTIMATION_PERCENT,gates:{maxCommuteHoursPerWeek:4}});
     window.scrollTo({top:0,behavior:"instant"});
   };
   return <JobOffersWorkspace key={example?"example":"decision"} sandbox={example} previewExample={previewExample&&!example}
@@ -94,6 +96,8 @@ function JobOffersWorkspace({sandbox,onExample,onFreshExample,onExit,previewExam
   const [fuel,setFuel]=useState<FuelSettings>(sandbox?.fuel??DEFAULT_FUEL_SETTINGS);
   const [mealSaving,setMealSaving]=useState(sandbox?.mealSaving??DEFAULT_MEAL_SAVING);
   const [showMealSettings,setShowMealSettings]=useState(false);
+  const [pendingEstimationPercent,setPendingEstimationPercent]=useState(()=>readPendingEstimationPercent(sandbox?.pendingEstimationPercent));
+  const [showSalaryEstimation,setShowSalaryEstimation]=useState(false);
   const [gates,setGates]=useState<DecisionGates>(()=>sandbox?initializeConceptGates(sandbox.gates,sandbox.concepts,null):EMPTY_DECISION_GATES);
   const [showFuelSettings,setShowFuelSettings]=useState(false);
   const [showDecisionGates,setShowDecisionGates]=useState(false);
@@ -182,7 +186,7 @@ function JobOffersWorkspace({sandbox,onExample,onFreshExample,onExit,previewExam
     if(sandbox)return;
     let disposed = false;
     async function loadData() {
-      let draft: {offers:JobOffer[];concepts:Concept[];groups:ConceptGroup[];fuel?:FuelSettings;mealSaving?:number;gates?:DecisionGates;revision:string|null} | null = null;
+      let draft: {offers:JobOffer[];concepts:Concept[];groups:ConceptGroup[];fuel?:FuelSettings;mealSaving?:number;pendingEstimationPercent?:number;gates?:DecisionGates;revision:string|null} | null = null;
       try {
         const candidate=JSON.parse(sessionStorage.getItem(localKey)??"null");
         if(candidate&&Array.isArray(candidate.offers)&&Array.isArray(candidate.groups)&&Array.isArray(candidate.concepts)&&
@@ -192,7 +196,7 @@ function JobOffersWorkspace({sandbox,onExample,onFreshExample,onExit,previewExam
           (candidate.revision===null||typeof candidate.revision==="string"))draft=candidate;
       } catch {}
       const applyWorkspace=(data:NonNullable<typeof draft>)=>{
-        setOffers(data.offers);setConcepts(data.concepts.map(normalizeOfferConcept));setGroups(data.groups);setFuel(readFuelSettings(data.fuel));setMealSaving(readMealSaving(data.mealSaving));
+        setOffers(data.offers);setConcepts(data.concepts.map(normalizeOfferConcept));setGroups(data.groups);setFuel(readFuelSettings(data.fuel));setMealSaving(readMealSaving(data.mealSaving));setPendingEstimationPercent(readPendingEstimationPercent(data.pendingEstimationPercent));
         const current=data.offers.find(o=>o.isCurrent);
         setGates(initializeConceptGates(data.gates,data.concepts,current?annualizeGrossSalary(current.values,data.concepts):null));
       };
@@ -204,7 +208,7 @@ function JobOffersWorkspace({sandbox,onExample,onFreshExample,onExit,previewExam
         revision.current=data.revision;
         setLoadBlocked(false);
         if(draft && draft.revision===data.revision){
-          applyWorkspace({...draft,fuel:draft.fuel??data.fuel,mealSaving:draft.mealSaving??data.mealSaving,gates:draft.gates??data.gates});
+          applyWorkspace({...draft,fuel:draft.fuel??data.fuel,mealSaving:draft.mealSaving??data.mealSaving,pendingEstimationPercent:draft.pendingEstimationPercent??data.pendingEstimationPercent,gates:draft.gates??data.gates});
           setCanRetry(true);setStatusMessage("Cambios pendientes de sincronizar");
         }else{
           applyWorkspace(data);
@@ -242,16 +246,16 @@ function JobOffersWorkspace({sandbox,onExample,onFreshExample,onExit,previewExam
     return !localWarning||window.confirm("El navegador no pudo guardar esta prueba. ¿Salir y perder los cambios sin guardar?");
   }
 
-  async function saveData(nextOffers:JobOffer[],nextConcepts:Concept[],nextGroups:ConceptGroup[],nextFuel:FuelSettings=fuel,nextGates:DecisionGates=gates,nextMealSaving=mealSaving) {
+  async function saveData(nextOffers:JobOffer[],nextConcepts:Concept[],nextGroups:ConceptGroup[],nextFuel:FuelSettings=fuel,nextGates:DecisionGates=gates,nextMealSaving=mealSaving,nextPendingEstimationPercent=pendingEstimationPercent) {
     if(sandbox){
-      setOffers(nextOffers);setConcepts(nextConcepts);setGroups(nextGroups);setFuel(nextFuel);setMealSaving(nextMealSaving);setGates(nextGates);
-      savePreview({offers:nextOffers,concepts:nextConcepts,groups:nextGroups,fuel:nextFuel,mealSaving:nextMealSaving,gates:nextGates});
+      setOffers(nextOffers);setConcepts(nextConcepts);setGroups(nextGroups);setFuel(nextFuel);setMealSaving(nextMealSaving);setPendingEstimationPercent(nextPendingEstimationPercent);setGates(nextGates);
+      savePreview({offers:nextOffers,concepts:nextConcepts,groups:nextGroups,fuel:nextFuel,mealSaving:nextMealSaving,pendingEstimationPercent:nextPendingEstimationPercent,gates:nextGates});
       return;
     }
     if(writing.current||conflict||loadBlocked)return;
     writing.current=true;setIsSaving(true);
-    setOffers(nextOffers);setConcepts(nextConcepts);setGroups(nextGroups);setFuel(nextFuel);setMealSaving(nextMealSaving);setGates(nextGates);
-    const snapshot={offers:nextOffers,concepts:nextConcepts,groups:nextGroups,fuel:nextFuel,mealSaving:nextMealSaving,gates:nextGates,revision:revision.current};
+    setOffers(nextOffers);setConcepts(nextConcepts);setGroups(nextGroups);setFuel(nextFuel);setMealSaving(nextMealSaving);setPendingEstimationPercent(nextPendingEstimationPercent);setGates(nextGates);
+    const snapshot={offers:nextOffers,concepts:nextConcepts,groups:nextGroups,fuel:nextFuel,mealSaving:nextMealSaving,pendingEstimationPercent:nextPendingEstimationPercent,gates:nextGates,revision:revision.current};
     unsynced.current=JSON.stringify(snapshot);
     let backedUp=false;
     try{if(!readOnly)sessionStorage.setItem(localKey,unsynced.current);backedUp=true;}catch{}
@@ -915,7 +919,7 @@ function JobOffersWorkspace({sandbox,onExample,onFreshExample,onExit,previewExam
   }):[];
   const evaluationTotals=offerEvaluationGroups.reduce((sum,g)=>({eligible:sum.eligible+g.eligible,ready:sum.ready+g.ready}),{eligible:0,ready:0});
 
-  const draftModel=useMemo(()=>({concepts,groups,fuel,mealSaving}),[concepts,groups,fuel,mealSaving]);
+  const draftModel=useMemo(()=>({concepts,groups,fuel,mealSaving,pendingEstimationPercent}),[concepts,groups,fuel,mealSaving,pendingEstimationPercent]);
   const draftValues={...offerValues};
   if(draftRemote>=0)draftValues.c_telework=draftRemote;else delete draftValues.c_telework;
   delete draftValues.c_commute;
@@ -1104,6 +1108,11 @@ function JobOffersWorkspace({sandbox,onExample,onFreshExample,onExit,previewExam
                 <span className="min-w-0 flex-1">Ahorro por comida</span><span className="text-right text-[11px] font-normal text-muted-foreground">{pointsText(mealSaving)} €/comida</span>
                 <ChevronRight size={14} aria-hidden="true" className="shrink-0 text-muted-foreground"/>
               </button>
+              <button type="button" aria-haspopup="dialog" disabled={mutationsBlocked} onClick={()=>setShowSalaryEstimation(true)} className="flex min-h-11 w-full items-center gap-2 px-2.5 py-2 text-left text-xs font-bold disabled:opacity-50">
+                <Gauge size={15} aria-hidden="true" className="shrink-0 text-primary"/>
+                <span className="min-w-0 flex-1">Estimación de pendientes</span><span className="shrink-0 whitespace-nowrap text-right text-[11px] font-normal tabular-nums text-muted-foreground">{pendingEstimationPercent} %</span>
+                <ChevronRight size={14} aria-hidden="true" className="shrink-0 text-muted-foreground"/>
+              </button>
             </div>
             <DecisionProfileControls groups={groups} disabled={mutationsBlocked} onSelect={next=>{
               const ids=["g_direct","g_flexibility","g_role","g_environment"];
@@ -1272,6 +1281,8 @@ function JobOffersWorkspace({sandbox,onExample,onFreshExample,onExit,previewExam
         onSave={next=>{void saveData(offers,concepts,groups,fuel,next);setShowDecisionGates(false);}}/>}
       {showMealSettings&&<MealSettingsEditor saving={mealSaving} onClose={()=>setShowMealSettings(false)}
         onSave={next=>{void saveData(offers,concepts,groups,fuel,gates,next);setShowMealSettings(false);}}/>}
+      {showSalaryEstimation&&<SalaryEstimationEditor percent={pendingEstimationPercent} onClose={()=>setShowSalaryEstimation(false)}
+        onSave={next=>{void saveData(offers,concepts,groups,fuel,gates,mealSaving,next);setShowSalaryEstimation(false);}}/>}
       {showFuelSettings&&<FuelSettingsEditor fuel={fuel} onClose={()=>setShowFuelSettings(false)}
         onSave={next=>{saveData(offers,concepts,groups,next);setShowFuelSettings(false);}}/>}
       {showGroupWeights&&<GroupWeightsMixer groups={groups} concepts={concepts}

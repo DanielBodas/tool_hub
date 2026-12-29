@@ -14,6 +14,7 @@ import {addTeamClimateDefault,renameClimateDefault} from "@/modules/job-offer-ev
 import {isWorkHoursPerDay} from "@/modules/job-offer-evaluator/workCalendar";
 import {activeFixedSalaryRange,isFixedSalaryRange} from "@/modules/job-offer-evaluator/fixedSalaryRange";
 import {annualizeGrossSalary,isFixedSalaryConcept} from "@/modules/job-offer-evaluator/bonusAmount";
+import {isPendingEstimationPercent,readPendingEstimationPercent} from "@/modules/job-offer-evaluator/salaryEstimation";
 import {validApplication,validApplicationStatus,previewOpportunity} from "@/modules/job-offer-evaluator/opportunity";
 import type { Concept, ConceptGroup, JobOffer } from "@/modules/job-offer-evaluator/types";
 
@@ -22,7 +23,7 @@ const TOOL = "job-offer-evaluator";
 // Isolate the new scoring model from the original workspace, even if preview and production share MongoDB.
 const ID = "decision-workspace";
 const LEGACY_ID = "comparison-workspace";
-type Workspace = {offers:JobOffer[]; concepts:Concept[]; groups:ConceptGroup[];fuel:FuelSettings;mealSaving?:number;gates:DecisionGates};
+type Workspace = {offers:JobOffer[]; concepts:Concept[]; groups:ConceptGroup[];fuel:FuelSettings;mealSaving?:number;pendingEstimationPercent?:number;gates:DecisionGates};
 type Snapshot = Workspace & {_id:string; revision:string;teamClimateIntroduced?:true};
 
 async function database(access:ToolScope){
@@ -80,7 +81,7 @@ export async function GET(request: Request){
     const saved:Snapshot|null=await collection(db).findOne({_id:ID});
     if(saved){
       const concepts=upgradeDevelopmentDefaults(addTeamClimateDefault(refreshMarketDefault(saved.concepts.map(normalizeOfferConcept)).map(c=>renameClimateDefault({...c,name:mealLabel(c)})),saved.groups,saved.teamClimateIntroduced));
-      return reply({offers:saved.offers,concepts,groups:saved.groups.map(g=>({...g,name:compensationLabel(g)})),fuel:readFuelSettings(saved.fuel),mealSaving:readMealSaving(saved.mealSaving),gates:workspaceGates(saved.gates,saved.offers,concepts),revision:saved.revision});
+      return reply({offers:saved.offers,concepts,groups:saved.groups.map(g=>({...g,name:compensationLabel(g)})),fuel:readFuelSettings(saved.fuel),mealSaving:readMealSaving(saved.mealSaving),pendingEstimationPercent:readPendingEstimationPercent(saved.pendingEstimationPercent),gates:workspaceGates(saved.gates,saved.offers,concepts),revision:saved.revision});
     }
     // Reading the initial workspace never writes anything. The first explicit save creates the new record.
     const previous:Snapshot|null=await collection(db).findOne({_id:LEGACY_ID});
@@ -105,7 +106,7 @@ export async function GET(request: Request){
     const [reference,demo]=createDecisionDemoOffers();
     const offers=preview&&!migrated.length?[reference,previewOpportunity(demo)]:migrated;
     return reply({...template,concepts,offers,
-      fuel:readFuelSettings(previous?.fuel),mealSaving:readMealSaving(previous?.mealSaving),gates:workspaceGates(undefined,offers,concepts),revision:null});
+      fuel:readFuelSettings(previous?.fuel),mealSaving:readMealSaving(previous?.mealSaving),pendingEstimationPercent:readPendingEstimationPercent(previous?.pendingEstimationPercent),gates:workspaceGates(undefined,offers,concepts),revision:null});
   }catch(error){
     console.error("GET job-offer workspace:",error);
     return reply({error:"No se pudieron cargar las ofertas"},503);
@@ -118,10 +119,10 @@ export async function POST(request:Request){
     const json=await request.text();
     if(json.length>1_500_000)return reply({error:"Ficha demasiado grande"},413);
     const data=JSON.parse(json) as Record<string,unknown>;
-    if(!data||data.type!=="full_sync"||!validWorkspace(data)||!isDecisionGates(data.gates)||(data.fuel!==undefined&&!isFuelSettings(data.fuel))||(data.mealSaving!==undefined&&!isMealSaving(data.mealSaving))||(data.revision!==null&&typeof data.revision!=="string"))return reply({error:"Datos no válidos"},400);
+    if(!data||data.type!=="full_sync"||!validWorkspace(data)||!isDecisionGates(data.gates)||(data.fuel!==undefined&&!isFuelSettings(data.fuel))||(data.mealSaving!==undefined&&!isMealSaving(data.mealSaving))||(data.pendingEstimationPercent!==undefined&&!isPendingEstimationPercent(data.pendingEstimationPercent))||(data.revision!==null&&typeof data.revision!=="string"))return reply({error:"Datos no válidos"},400);
     const store=collection(await database(access));
     const revision=randomUUID();
-    const snapshot={teamClimateIntroduced:true,offers:data.offers,concepts:data.concepts,groups:data.groups,gates:readDecisionGates(data.gates),revision,...(data.fuel===undefined?{}:{fuel:readFuelSettings(data.fuel)}),...(data.mealSaving===undefined?{}:{mealSaving:data.mealSaving})};
+    const snapshot={teamClimateIntroduced:true,offers:data.offers,concepts:data.concepts,groups:data.groups,gates:readDecisionGates(data.gates),revision,...(data.fuel===undefined?{}:{fuel:readFuelSettings(data.fuel)}),...(data.mealSaving===undefined?{}:{mealSaving:data.mealSaving}),...(data.pendingEstimationPercent===undefined?{}:{pendingEstimationPercent:data.pendingEstimationPercent})};
     if(data.revision===null){
       const existing=await store.findOne({_id:ID});
       if(existing)return reply({error:"Conflicto de versión"},409);

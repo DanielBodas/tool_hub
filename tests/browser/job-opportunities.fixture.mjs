@@ -73,6 +73,31 @@ try{
    assert.ok(geometry.doc<=geometry.w&&geometry.dialogs.every(d=>d.w>=d.s),JSON.stringify(geometry));
  };
  await page.goto(`http://127.0.0.1:${server.address().port}`);
+ const nav=page.getByRole("navigation",{name:"Comparador"});
+ const openEstimation=async()=>{
+   await nav.getByRole("button",{name:"Configuración",exact:true}).click();
+   const fold=page.locator("summary").filter({hasText:"Otros ajustes"});
+   if(await fold.locator("..").getAttribute("open")===null)await fold.click();
+   await page.getByRole("button",{name:/Estimación de pendientes/}).click();
+ };
+ const estDialog=page.getByRole("dialog",{name:"Estimación de pendientes"});
+ const factor=estDialog.getByRole("spinbutton");
+ const saveFactor=estDialog.getByRole("button",{name:"Guardar",exact:true});
+ await openEstimation();
+ assert.equal(await factor.inputValue(),"50");
+ await estDialog.getByText("4/10",{exact:true}).waitFor();
+ await page.setViewportSize({width:320,height:680});await fits("Estimación de pendientes 320");
+ await factor.fill("101");assert.equal(await saveFactor.isEnabled(),false);
+ await factor.fill("0");assert.equal(await saveFactor.isEnabled(),true);
+ await factor.fill("75");await estDialog.getByRole("button",{name:"Cancelar"}).click();
+ assert.equal(state.pendingEstimationPercent,undefined);
+ await openEstimation();assert.equal(await factor.inputValue(),"50");
+ await factor.fill("70");await saveFactor.click();await persisted();
+ assert.equal(state.pendingEstimationPercent,70);
+ await page.reload();await openEstimation();assert.equal(await factor.inputValue(),"70");
+ await estDialog.getByRole("button",{name:"Cancelar"}).click();
+ await nav.getByRole("button",{name:"Mis ofertas",exact:true}).click();
+ await page.setViewportSize({width:390,height:844});
  await page.getByRole("button",{name:"Nueva oferta",exact:true}).click();
  await page.getByLabel("Título del puesto").fill("Product Owner");
  await page.getByLabel("Empresa",{exact:true}).fill("Empresa ficticia");
@@ -435,6 +460,23 @@ try{
  await fits("Desglose de estabilidad estimada");
 
  await page.getByRole("button",{name:"Cerrar editor"}).click();
+ // The same real offers yield a different projection after changing the setting.
+ const savedOffers=structuredClone(state.offers);
+ await openEstimation();await factor.fill("50");await saveFactor.click();await persisted();
+ assert.equal(state.pendingEstimationPercent,50);
+ assert.deepEqual(state.offers,savedOffers);
+ await nav.getByRole("button",{name:"Mis ofertas",exact:true}).click();
+ await demoCard.getByRole("button",{name:"Ver detalle"}).click();
+ await openSalary();
+ await salary.getByRole("button",{name:"Ver desglose de puntos"}).click();
+ await salary.getByText(/Pendientes de la oferta: 50% de la referencia/).waitFor();
+ await salary.getByRole("button",{name:"Ver desglose de Entorno y estabilidad"}).click();
+ assert.equal(await stabilityRow.getByRole("cell").nth(0).innerText(),"1,5");
+ assert.equal(await stabilityRow.getByRole("cell").nth(1).innerText(),"0,75*");
+ assert.equal(await stabilityRow.getByRole("cell").nth(2).innerText(),"-0,75");
+ await page.getByRole("button",{name:"Cerrar editor"}).click();
+ await openEstimation();await factor.fill("70");await saveFactor.click();await persisted();
+ await nav.getByRole("button",{name:"Mis ofertas",exact:true}).click();
  // An explicit deep link opens the estimate and adds the missing sample pair only once.
  const existing={...createDecisionDemoOffers()[1],id:"existing-other-offer",title:"Candidatura existente",notes:"Condiciones para la entrevista. ".repeat(20)+"Última nota de prueba."};
  state={...state,offers:[existing],revision:String(Number(state.revision)+1)};
