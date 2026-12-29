@@ -90,6 +90,56 @@ try{
  await page.locator("summary").filter({hasText:"Tiempo y conciliación"}).click();
  await page.getByText("Híbrido",{exact:true}).click();
  await page.getByLabel("3 días de teletrabajo").locator("..").click();
+ // Every rating shares the same mobile constraint: labels may wrap, the
+ // score and reset control must not shrink or split across lines.
+ const scoreFits=async(element,expected)=>{
+   assert.equal(await element.innerText(),expected);
+   const geometry=await element.evaluate(el=>{
+     const range=document.createRange();range.selectNodeContents(el);
+     const text=range.getBoundingClientRect(),box=el.getBoundingClientRect();
+     const style=getComputedStyle(el);
+     return {value:el.textContent,whiteSpace:style.whiteSpace,textHeight:text.height,lineHeight:parseFloat(style.lineHeight),textWidth:text.width,width:box.width,overflow:el.scrollWidth-el.clientWidth};
+   });
+   assert.ok(geometry.whiteSpace==="nowrap"&&geometry.textHeight<=geometry.lineHeight+2&&geometry.textWidth<=geometry.width+1&&geometry.overflow<=1,JSON.stringify(geometry));
+ };
+ for(const width of [390,320]){
+   await page.setViewportSize({width,height:width===390?844:680});
+   for(const name of ["Tiempo y conciliación","Puesto y futuro","Entorno y estabilidad","Retribución y beneficios"]){
+     const group=page.locator("details[data-offer-form-group]").filter({has:page.locator("summary").filter({hasText:name})});
+     if(await group.getAttribute("open")===null)await group.locator(":scope > summary").click();
+     const sliders=group.locator('input[type="range"][aria-valuetext]');
+     if(name==="Tiempo y conciliación")assert.ok(await sliders.count()>=2,"Includes the long commute label and another rating");
+     for(const slider of await sliders.all()){
+       const id=await slider.getAttribute("id");
+       const score=group.locator(`output[for="${id}"]`);
+       await scoreFits(score,"Sin nota");
+       for(const value of ["4","10"]){
+         await slider.fill(value);
+         await scoreFits(score,value+"/10");
+         const controls=await score.evaluate(el=>{
+           const button=el.parentElement.querySelector("button"),label=el.parentElement.parentElement.querySelector("label");
+           const scoreBox=el.getBoundingClientRect(),buttonBox=button.getBoundingClientRect(),labelBox=label.getBoundingClientRect(),header=label.parentElement.getBoundingClientRect();
+           return {buttonWidth:buttonBox.width,buttonHeight:buttonBox.height,scoreLeft:scoreBox.left,scoreTop:scoreBox.top,scoreRight:scoreBox.right,buttonLeft:buttonBox.left,buttonRight:buttonBox.right,labelRight:labelBox.right,labelBottom:labelBox.bottom,headerRight:header.right};
+         });
+         assert.ok(controls.buttonWidth>=44&&controls.buttonHeight>=44&&controls.scoreRight<=controls.buttonLeft&&controls.buttonRight<=controls.headerRight+1&&(controls.labelRight<=controls.scoreLeft+1||controls.labelBottom<=controls.scoreTop+1),JSON.stringify(controls));
+       }
+       await score.locator("..").getByRole("button",{name:/^Borrar/}).click();
+       await scoreFits(score,"Sin nota");
+     }
+     // Confirmed career levels use a separate component; inspect every
+     // choice without modifying the new offer or its expected persisted score.
+     for(const trigger of await group.getByRole("button",{name:/^Situación confirmada:/}).all()){
+       await trigger.click();
+       const panel=group.locator(`[id="${await trigger.getAttribute("aria-controls")}"]`);
+       const scores=panel.locator("span").filter({hasText:/^\d+\/10$/});
+       assert.ok(await scores.count()>1);
+       for(const score of await scores.all())await scoreFits(score,await score.innerText());
+       await trigger.click();
+     }
+     await overflow();
+   }
+ }
+ await page.setViewportSize({width:390,height:844});
  assert.equal(await estimate.count(),0,"No salary recommendation while editing evaluation");
  await page.getByRole("button",{name:"Candidatura",exact:true}).click();
  assert.equal(await estimate.count(),0);

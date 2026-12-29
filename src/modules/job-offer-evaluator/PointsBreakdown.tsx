@@ -92,7 +92,7 @@ export function PointsBreakdown({result,offer,concepts,fuel,mealSaving,formatVal
                 ?`${offer.workModality==="remoto"||offer.officeDaysPerWeek===0?"Sin desplazamiento":offer.commuteKmOneWay===undefined?"Sin distancia":offer.commuteKmOneWay+" km de ida"} · ${typeof v==="number"?formatCurrency(v)+"/año":"coste pendiente"}`
                 :meal&&meal.kind!==null?`${mealTypes[meal.kind]}${meal.kind!==0?(meal.annual===null?" · valor por estimar":` · ${formatCurrency(meal.annual)}/año`):""}`:range?fixedSalaryRangeText(range,c.unit):formatValue(c,v))}
               {c.scoreMode==="both"?" · ":""}
-              {c.scoreMode && c.scoreMode!=="objective"?careerLevel?.label??(c.id===TEAM_CLIMATE?(personal==null?"Valoración pendiente":`${climateObservation(offer.isCurrent)}: ${pointsText(personal)}/10`):`Opinión: ${pointsText(personal??null)}/10`):""}</>;
+              {c.scoreMode && c.scoreMode!=="objective"?careerLevel?.label??(c.id===TEAM_CLIMATE?(personal==null?"Valoración pendiente":<>{climateObservation(offer.isCurrent)}: <span className="whitespace-nowrap tabular-nums">{pointsText(personal)}/10</span></>):<>Opinión: <span className="whitespace-nowrap tabular-nums">{pointsText(personal??null)}/10</span></>):""}</>;
           const scoreClass=missing?"text-amber-800 dark:text-amber-400":item.score10===null?"text-muted-foreground":"text-primary";
           if(!activeId)return <li key={c.id} className="rounded-xl border border-border bg-card">
             <button type="button" aria-label={`Ver concepto ${c.name}`} onClick={()=>setCriterionId(c.id)} className="grid min-h-[3.1rem] w-full grid-cols-[minmax(0,1fr)_auto_1rem] items-center gap-x-2 gap-y-0.5 rounded-xl px-2.5 py-1.5 min-[360px]:py-2 text-left hover:bg-muted/50 active:bg-primary/8 focus-visible:outline-2 focus-visible:outline-primary">
@@ -118,7 +118,7 @@ export function PointsBreakdown({result,offer,concepts,fuel,mealSaving,formatVal
               <p className="text-xs font-semibold text-muted-foreground">Aportación a la puntuación</p>
               <strong className={`mt-1 block text-xl font-black tabular-nums ${scoreClass}`}>{pointsLabel(item)}</strong>
               {item.maxPoints>0&&item.score10!==null&&<div className="mt-2"><Meter value={item.points??0} max={item.maxPoints} height="h-2"/></div>}
-              <p className="mt-2 text-xs leading-snug text-muted-foreground">{missing?"Falta confirmar esta condición.":item.maxPoints===0?"No cuenta en la nota":item.score10===null?item.isExtra?"Sin dato · no penaliza":"Pendiente":`Nota: ${pointsText(item.score10)}/10${item.isExtra?` · máximo +${pointsText(item.maxPoints)} pt`:""}`}</p>
+              <p className="mt-2 text-xs leading-snug text-muted-foreground">{missing?"Falta confirmar esta condición.":item.maxPoints===0?"No cuenta en la nota":item.score10===null?item.isExtra?"Sin dato · no penaliza":"Pendiente":<>Nota: <span className="whitespace-nowrap tabular-nums">{pointsText(item.score10)}/10</span>{item.isExtra?` · máximo +${pointsText(item.maxPoints)} pt`:""}</>}</p>
             </div>
             {offer.conceptNotes?.[c.id]&&<details className="text-xs text-muted-foreground"><summary className="cursor-pointer font-semibold text-primary">Nota del concepto</summary><p className="mt-1 whitespace-pre-wrap break-words">{offer.conceptNotes[c.id]}</p></details>}
           </li>;

@@ -12,14 +12,14 @@ export function RatingScale({label,accessibleLabel,value,onChange,anchors}:{
   const position=valid?Math.max(0,Math.min(10,value)):5;
   const fill=valid?position*10:0;
   return <div className="min-w-0 rounded-lg border border-border/70 bg-muted/35 px-2.5 py-2">
-    <div className="flex items-center justify-between gap-2">
-      <label htmlFor={id} className="text-xs font-bold">{label}</label>
-      <span className="flex items-center gap-1">
-        <output htmlFor={id} className="rounded-md bg-primary/10 px-2 py-1 text-sm font-bold tabular-nums text-primary">
+    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+      <label htmlFor={id} className="min-w-0 flex-1 basis-32 break-words text-xs font-bold">{label}</label>
+      <span className="ml-auto flex shrink-0 items-center gap-1">
+        <output htmlFor={id} className="shrink-0 whitespace-nowrap rounded-md bg-primary/10 px-2 py-1 text-sm font-bold tabular-nums text-primary">
           {valid?`${pointsText(value)}/10`:"Sin nota"}
         </output>
         <button type="button" aria-label={`Borrar ${accessibleLabel.toLocaleLowerCase("es")}`} title="Dejar sin nota"
-          disabled={!valid} className="flex min-h-11 w-11 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted disabled:opacity-40"
+          disabled={!valid} className="flex min-h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted disabled:opacity-40"
           onClick={()=>onChange(undefined)}><RotateCcw size={15} aria-hidden="true"/></button>
       </span>
     </div>

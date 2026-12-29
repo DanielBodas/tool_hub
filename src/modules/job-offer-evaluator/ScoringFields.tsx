@@ -51,7 +51,7 @@ function SliderField({label,value,max,onChange,unit=""}:{
   return <div>
     <div className="flex items-center justify-between gap-2">
       <label htmlFor={id} className="min-w-0 font-semibold">{label}</label>
-      <span className="flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+      <span className="flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
         <input id={id} className="w-16 rounded-lg border border-border bg-background px-1 text-center font-bold tabular-nums text-foreground"
           type="number" step="any" min={0} max={max} value={value}
           onChange={e=>{const n=Number(e.target.value);if(Number.isFinite(n))onChange(Math.max(0,Math.min(max,n)));}}/>
@@ -108,7 +108,7 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
       <p className="text-xs font-bold text-muted-foreground">Ejemplo en una oferta</p>
       <div className="mt-1 flex flex-wrap gap-1.5">
         {mode!=="personal"&&<span className="min-w-0 break-words rounded-md bg-background px-2 py-1 text-xs">{linked?"De la ruta":"Dato"} <strong>{example}</strong></span>}
-        {mode!=="objective"&&<span className="rounded-md bg-background px-2 py-1 text-xs">{rubric?"Situación confirmada":<>Mi valoración <strong>8/10</strong></>}</span>}
+        {mode!=="objective"&&<span className="rounded-md bg-background px-2 py-1 text-xs">{rubric?"Situación confirmada":<>Mi valoración <strong className="whitespace-nowrap">8/10</strong></>}</span>}
       </div>
     </div>
     {mode!=="personal"&&<div className="grid gap-2 sm:grid-cols-2">
@@ -178,13 +178,13 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
       {mode==="personal"?rubric?<Fold label="Ver opciones y notas" quiet>
         <dl className="divide-y divide-border/70">
           {rubric.map(({label,score})=><div key={score} className="flex items-center justify-between gap-2 px-1 py-1.5 text-xs">
-            <dt className="min-w-0 break-words">{label}</dt><dd className="shrink-0 font-bold text-primary">{score}/10</dd>
+            <dt className="min-w-0 break-words">{label}</dt><dd className="shrink-0 whitespace-nowrap font-bold text-primary">{score}/10</dd>
           </div>)}
         </dl>
-      </Fold>:<p className="text-xs text-muted-foreground">Un 8/10 aporta {pointsText(ceiling*0.8)} de {pointsText(ceiling)} puntos.</p>
+      </Fold>:<p className="text-xs text-muted-foreground">Un <span className="whitespace-nowrap">8/10</span> aporta {pointsText(ceiling*0.8)} de {pointsText(ceiling)} puntos.</p>
       :binary?<div className="space-y-2">
         <fieldset>
-          <legend className="mb-1.5 text-xs font-semibold">Respuesta que vale 10/10</legend>
+          <legend className="mb-1.5 text-xs font-semibold">Respuesta que vale <span className="whitespace-nowrap">10/10</span></legend>
           <div className="grid grid-cols-2 gap-1.5">
             {[true,false].map(positive=><label key={String(positive)} className={choiceStyle+" min-h-11 text-xs font-bold"}>
               <input className="sr-only" type="radio" name={`${scope}-positive`} checked={concept.isPositive===positive}
@@ -193,7 +193,7 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
             </label>)}
           </div>
         </fieldset>
-        <p className="text-xs text-muted-foreground">La otra respuesta vale 0/10.</p>
+        <p className="text-xs text-muted-foreground">La otra respuesta vale <span className="whitespace-nowrap">0/10</span>.</p>
       </div>:<>
         <fieldset>
           <legend className="mb-1 text-xs font-semibold">Forma de puntuar</legend>
@@ -211,7 +211,7 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
             <div className="contents" key={key}>
               {i===1&&<ArrowRight className="mt-4 shrink-0 text-muted-foreground" aria-hidden="true" size={15}/>}
               <label className="block min-w-0 space-y-1">
-                <span className="block text-xs font-bold text-primary">{note}</span>
+                <span className="block whitespace-nowrap text-xs font-bold text-primary">{note}</span>
                 <input aria-label={`Dato que equivale a ${note}`} className={inputStyle} type="number" step="any" value={concept[key]??value}
                   onChange={e=>update({[key]:e.target.value===""?undefined:Number(e.target.value)})}/>
               </label>
@@ -226,11 +226,11 @@ export function ScoringFields({concept, update, section, maxPoints}: {concept:Co
             <path d={ten<zero?"M8 6L232 44V48H8Z":"M8 44L232 6V48H8Z"} fill="currentColor" opacity=".10"/>
           </svg>
           <div className="flex justify-between gap-2 text-[11px] font-semibold text-muted-foreground" aria-hidden="true">
-            <span>{pointsText(Math.min(zero,ten))} → {ten<zero?"10":"0"}/10</span><span>{pointsText(Math.max(zero,ten))} → {ten<zero?"0":"10"}/10</span>
+            <span>{pointsText(Math.min(zero,ten))} → <span className="whitespace-nowrap">{ten<zero?"10":"0"}/10</span></span><span>{pointsText(Math.max(zero,ten))} → <span className="whitespace-nowrap">{ten<zero?"0":"10"}/10</span></span>
           </div>
         </div>}
         {zero!==ten&&<p className="break-words text-xs text-muted-foreground">
-          Ejemplo: <strong className="text-foreground">{pointsText(zero/2+ten/2)} {unit}</strong> ≈ <strong className="text-foreground">5/10</strong>{mode==="both"?" en el dato":""}.
+          Ejemplo: <strong className="text-foreground">{pointsText(zero/2+ten/2)} {unit}</strong> ≈ <strong className="whitespace-nowrap text-foreground">5/10</strong>{mode==="both"?" en el dato":""}.
           {ten<zero?" Aquí menos puntúa mejor.":""}
         </p>}
         </>}

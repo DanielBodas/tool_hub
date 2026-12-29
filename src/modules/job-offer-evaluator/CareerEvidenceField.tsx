@@ -21,7 +21,7 @@ export function CareerEvidenceField({name,levels,value,confirmed,onChange}:{name
       aria-label={`Situación confirmada: ${name}. ${label}`}
       className="flex min-h-11 w-full items-center gap-2 px-2.5 py-1.5 text-left hover:bg-muted/70 aria-expanded:bg-primary/5">
       <span className="min-w-0 flex-1 break-words"><span className="block text-[11px] font-semibold text-muted-foreground">Situación confirmada</span><strong className="text-sm">{label}</strong></span>
-      {value!==undefined&&<span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-xs font-bold tabular-nums text-primary">{value}/10</span>}
+      {value!==undefined&&<span className="shrink-0 whitespace-nowrap rounded bg-primary/10 px-1.5 py-0.5 text-xs font-bold tabular-nums text-primary">{value}/10</span>}
       <ChevronDown size={16} aria-hidden="true" className={`shrink-0 text-muted-foreground ${open?"rotate-180":""}`}/>
     </button>
     {value!==undefined&&<div className="px-2.5 pb-2"><Meter value={value} max={10} tone="bg-primary" height="h-1"/></div>}
@@ -30,7 +30,7 @@ export function CareerEvidenceField({name,levels,value,confirmed,onChange}:{name
         {levels.map(entry=><li key={entry.score}>
           <button type="button" aria-pressed={entry===level} onClick={()=>choose(entry)} className="flex min-h-11 w-full items-center gap-2 px-2.5 py-2 text-left text-xs hover:bg-muted/70 aria-pressed:bg-primary/10">
             <span className="min-w-0 flex-1 break-words"><strong className="block">{entry.label}</strong><span className="text-muted-foreground">{entry.evidence}</span></span>
-            <span className="flex shrink-0 items-center gap-1 font-bold tabular-nums text-primary">{entry.score}/10{entry===level&&<Check size={12} aria-hidden="true"/>}</span>
+            <span className="flex shrink-0 items-center gap-1 whitespace-nowrap font-bold tabular-nums text-primary">{entry.score}/10{entry===level&&<Check size={12} aria-hidden="true"/>}</span>
           </button>
         </li>)}
       </ul>
