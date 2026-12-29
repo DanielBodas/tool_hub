@@ -69,6 +69,7 @@ export type OfferStatus =
   | "withdrawn";
 
 export type SalaryRange = {min?:number;max?:number};
+export type FixedSalaryRange = {min:number;max:number};
 export type ApplicationEvent = {status:OfferStatus;date:string;note?:string};
 export type JobApplication = {
   sourceUrl?:string;
@@ -92,6 +93,7 @@ export interface JobOffer {
   application?: JobApplication;
   notes?: string;
   values: Record<string, number | boolean>;
+  fixedSalaryRange?: FixedSalaryRange;   // Annual gross advertised range; values.c_salary_base holds its lower endpoint in the configured unit.
   annualBonusPercent?: number | null;      // Absent: amount in values; null: percentage selected, not yet supplied
   personalScores?: Record<string, number>;
   conceptNotes?: Record<string, string>; // Justification / notes per concept value

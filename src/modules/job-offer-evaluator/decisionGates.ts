@@ -1,4 +1,5 @@
 import {annualizeGrossSalary} from "./bonusAmount.ts";
+import {activeFixedSalaryRange,fixedSalaryRangeText} from "./fixedSalaryRange.ts";
 import {routeHoursPerWeek,routeMinutes} from "./decisionMetrics.ts";
 import {conceptScore,objectiveValue,type FuelSettings} from "./initialData.ts";
 import type {Concept,JobOffer} from "./types";
@@ -137,8 +138,14 @@ export function evaluateDecisionGates(offer:JobOffer,concepts:Concept[],rules:De
       detail:value===null?`${missing} · ${target}`:`${format(value)} · ${target}`});
   };
   if(fixed&&applied.minFixedAnnual===undefined)pending(FIXED_GATE,"Fijo bruto");
-  if(fixed)measured("minFixedAnnual","Fijo bruto",annualizeGrossSalary(offer.values,concepts),(n,limit)=>n>=limit,
-    n=>money.format(n)+"/año","Salario fijo sin confirmar");
+  if(fixed){
+    const range=activeFixedSalaryRange(offer,concepts),limit=applied.minFixedAnnual;
+    if(range&&limit!==undefined){
+      checks.push({id:"minFixedAnnual",label:"Fijo bruto",state:range.min>=limit?"passes":range.max<limit?"fails":"pending",
+        detail:`${fixedSalaryRangeText(range)} · Mínimo: ${money.format(limit)}/año${range.min<limit&&range.max>=limit?" · A confirmar":""}`});
+    }else measured("minFixedAnnual","Fijo bruto",annualizeGrossSalary(offer.values,concepts),(n,limit)=>n>=limit,
+      n=>money.format(n)+"/año","Salario fijo sin confirmar");
+  }
   const daily=routeMinutes(offer);
   if(trip&&applied.maxCommuteMinutesOneWay===undefined&&applied.maxCommuteHoursPerWeek===undefined)pending(TRIP_GATE,"Trayecto");
   if(trip)measured("maxCommuteMinutesOneWay","Trayecto de ida",daily===null?null:daily/2,(n,limit)=>n<=limit,

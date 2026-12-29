@@ -7,7 +7,7 @@ import { NumberStepper, SegmentStrip, YesNo, groupTone } from "./VisualControls"
 import {OfferFormGroup,OfferFormNavigation,OfferFormProgress,type OfferFormSection} from "./OfferFormSections";
 import { OfferDetail } from "./OfferDetail";
 import { ActivityMarker, OpportunityFields } from "./OpportunityFields";
-import { ProvisionalScore, SalaryRecommendation, StagePill } from "./OpportunitySummary";
+import { ProvisionalScore, StagePill } from "./OpportunitySummary";
 import { isClosedApplication, scoreBounds, opportunityDraft, applicationFromDraft, allApplicationEvents, applicationStageLabel, latestApplicationEvent, draftStatus, activityDraft, withPreviewExamples, PREVIEW_CANDIDATE_ID, PREVIEW_REFERENCE_ID, type ActivityDraft } from "./opportunity";
 import {isWorkHoursPerDay,workCalendar} from "./workCalendar";
 import {ALIGNMENT_ID,TRAINING_ID,isTrainingAccess} from "./developmentRubric";
@@ -32,7 +32,9 @@ import { MealSettingsEditor } from "./MealSettingsEditor";
 import { EquityFields, MealFields } from "./BenefitFields";
 import {DEFAULT_MEAL_SAVING,readMealSaving,benefitNumbers,equityBenefit,equityFields,isMealBenefit,mealBenefit,mealFields,mealLabel,mealTypes,validateBenefitValues} from "./offerBenefits";
 import { BonusFields } from "./BonusFields";
-import { annualBonusAmount, annualizeGrossSalary, BONUS_ID, isMonetaryBonus } from "./bonusAmount";
+import {SalaryFields} from "./SalaryFields";
+import {readSalaryDraft,salaryDraftFor,type SalaryDraft} from "./fixedSalaryRange";
+import { annualBonusAmount, annualizeGrossSalary, BONUS_ID, FIXED_ID, isFixedSalaryConcept, isMonetaryBonus } from "./bonusAmount";
 import { GroupWeightsMixer } from "./GroupWeightsMixer";
 import { Editor, Fold, compactButton, primaryButton } from "./OfferLayout";
 import { ScoreLabel, TotalScoreBar, pointsText } from "./PointsBreakdown";
@@ -131,6 +133,7 @@ function JobOffersWorkspace({sandbox,onExample,onFreshExample,onExit,previewExam
   const [offerDailyHours,setOfferDailyHours]=useState("");
   const [offerIsCurrent, setOfferIsCurrent] = useState<boolean>(false);
   const [applicationDraft,setApplicationDraft]=useState(()=>opportunityDraft());
+  const [salaryDraft,setSalaryDraft]=useState<SalaryDraft>(()=>salaryDraftFor(undefined,undefined));
   const [offerBonusMode,setOfferBonusMode]=useState<"amount"|"percent">("amount");
   const [offerBonusPercent,setOfferBonusPercent]=useState("");
   const [offerValues, setOfferValues] = useState<Record<string, number | boolean>>({});
@@ -349,6 +352,7 @@ function JobOffersWorkspace({sandbox,onExample,onFreshExample,onExit,previewExam
   // Handle Offer Modal
   const handleOpenOfferModal = (offerToEdit?: JobOffer, section:OfferFormSection="position", addActivity=false) => {
     setOfferError("");setOfferSection(section);setInvalidOfferField("");
+    setSalaryDraft(salaryDraftFor(offerToEdit,concepts.find(isFixedSalaryConcept)));
     setApplicationDraft({...opportunityDraft(offerToEdit),...(addActivity?{entry:activityDraft()}: {})});
     setOfferWorkConfirmed(!!offerToEdit&&(!!offerToEdit.workModality||confirmedOfficeDaysPerWeek(offerToEdit)!==null));
     if (offerToEdit) {
@@ -419,11 +423,23 @@ function JobOffersWorkspace({sandbox,onExample,onFreshExample,onExit,previewExam
   },[invalidOfferField,showOfferModal,offerSection]);
 
   const offerValidationError=(message:string,field:string)=>{
-    const evaluationField=Object.values(benefitNumbers).some(entry=>entry.label===field)||field.startsWith("Bonus (")||field==="Distancia de ida (km)"||field==="Tiempo de ida (min)";
+    const evaluationField=field===concepts.find(isFixedSalaryConcept)?.name||field.startsWith("Salario ")||Object.values(benefitNumbers).some(entry=>entry.label===field)||field.startsWith("Bonus (")||field==="Distancia de ida (km)"||field==="Tiempo de ida (min)";
     setOfferSection(evaluationField?"evaluation":"position");
     setOfferError(message);setInvalidOfferField(field);
   };
 
+  const salaryConcept=concepts.find(isFixedSalaryConcept);
+  const updateSalaryDraft=(next:SalaryDraft)=>{
+    setSalaryDraft(next);
+    setOfferError("");setInvalidOfferField("");
+    if(!salaryConcept)return;
+    const parsed=readSalaryDraft(next,salaryConcept);
+    setOfferValues(previous=>{
+      const values={...previous};
+      if(parsed.value===undefined)delete values[FIXED_ID];else values[FIXED_ID]=parsed.value;
+      return values;
+    });
+  };
   const setBenefitValue=(key:string,value:number|undefined)=>{
     setOfferError("");setInvalidOfferField("");
     setOfferValues(previous=>{
@@ -453,6 +469,10 @@ function JobOffersWorkspace({sandbox,onExample,onFreshExample,onExit,previewExam
     if(!offerTitle.trim()||!offerCompany.trim()){
       offerValidationError("Introduce el título y la empresa.",!offerTitle.trim()?"Título del puesto":"Empresa");
       return;
+    }
+    const parsedSalary=salaryConcept?readSalaryDraft(salaryDraft,salaryConcept):undefined;
+    if(parsedSalary?.error){
+      offerValidationError(parsedSalary.error,parsedSalary.field==="fixed"?salaryConcept!.name:parsedSalary.field==="min"?"Salario mínimo del rango":"Salario máximo del rango");return;
     }
     const annualWorkHours=offerAnnualHours===""?undefined:readAmount(Number(offerAnnualHours),8760);
     const annualWorkDays=offerAnnualDays===""?undefined:readAmount(Number(offerAnnualDays),366);
@@ -507,6 +527,9 @@ function JobOffersWorkspace({sandbox,onExample,onFreshExample,onExit,previewExam
 
     // Keep the legacy saved value in sync, but never ask for it twice.
     const finalValues:Record<string,number|boolean>={...offerValues};
+    if(salaryConcept){
+      if(parsedSalary?.value===undefined)delete finalValues[FIXED_ID];else finalValues[FIXED_ID]=parsedSalary.value;
+    }
     if(draftRemote>=0)finalValues.c_telework=draftRemote;
     else delete finalValues.c_telework;
     if(bonusConcept&&offerBonusMode==="percent")delete finalValues[BONUS_ID];
@@ -530,6 +553,7 @@ function JobOffersWorkspace({sandbox,onExample,onFreshExample,onExit,previewExam
       status: application.status,
       application: application.application,
       values: finalValues,
+      fixedSalaryRange:salaryConcept?parsedSalary?.range:editingOffer?.fixedSalaryRange,
       annualBonusPercent:bonusConcept?(offerBonusMode==="percent"?percent:undefined):editingOffer?.annualBonusPercent,
       conceptNotes: offerConceptNotes,
       personalScores: offerPersonalScores,
@@ -1134,7 +1158,6 @@ function JobOffersWorkspace({sandbox,onExample,onFreshExample,onExit,previewExam
             </div>
             <div id="offer-step-application" hidden={offerSection!=="application"} className="space-y-2">
               <OpportunityFields draft={applicationDraft} onChange={patch=>{setApplicationDraft(d=>({...d,...patch}));setOfferError("");}} isCurrent={offerIsCurrent}/>
-              {offerSection==="application"&&!offerIsCurrent&&!applicationDraft.entry?.closing&&<SalaryRecommendation offer={draftOffer} reference={currentOffer} model={draftModel} gates={gates}/>}
               {offerSection==="application"&&!offerIsCurrent&&<div className="rounded-xl border border-border bg-card p-3 space-y-1">
                 <h3 className="text-sm font-bold">Estimación con los datos introducidos</h3>
                 <p className="text-xs font-semibold text-primary">{pointsText(draftBounds.low)}–{pointsText(draftBounds.high)} / {pointsText(draftBounds.total)} pt · {draftBounds.coverage}% evaluado</p>
@@ -1143,7 +1166,6 @@ function JobOffersWorkspace({sandbox,onExample,onFreshExample,onExit,previewExam
             </div>
             <div id="offer-step-evaluation" hidden={offerSection!=="evaluation"} className="space-y-2">
               <OfferFormProgress total={evaluationTotals.eligible} ready={evaluationTotals.ready}/>
-              {offerSection==="evaluation"&&!offerIsCurrent&&<SalaryRecommendation offer={draftOffer} reference={currentOffer} model={draftModel} gates={gates} compact/>}
               {offerEvaluationGroups.length>0&&<div role="group" aria-label="Grupos de evaluación" className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border bg-card">
               {offerEvaluationGroups.map(({group,criteria,eligible,ready})=><OfferFormGroup key={group.id} id={group.id} label={group.name} total={eligible} ready={ready}>
                   <div className="space-y-2">{criteria.map(c=>{
@@ -1169,7 +1191,7 @@ function JobOffersWorkspace({sandbox,onExample,onFreshExample,onExit,previewExam
                     </Fold>:c.scoreMode!=="personal"&&(source!=="value"?
                       (!drivesCar&&<p className="rounded-lg bg-muted p-2 text-xs">Dato de la ruta: <strong>{formatValue(c,routeValue(c))}</strong></p>):
                       c.id==="c_telework"?null:
-                      isMonetaryBonus(c)?<BonusFields mode={offerBonusMode} unit={c.unit==="EUR_MONTH"?"EUR_MONTH":"EUR_YEAR"}
+                      isFixedSalaryConcept(c)?<SalaryFields concept={c} draft={salaryDraft} onChange={updateSalaryDraft}/>:isMonetaryBonus(c)?<BonusFields mode={offerBonusMode} unit={c.unit==="EUR_MONTH"?"EUR_MONTH":"EUR_YEAR"}
                         unitAmountLabel={c.unit==="EUR_MONTH"?"Bonus (€/mes)":"Bonus (€/año)"}
                         amount={typeof measured==="number"?String(measured):""} percent={offerBonusPercent}
                         equivalent={draftBonusAmount===null?null:formatCurrency(draftBonusAmount)}

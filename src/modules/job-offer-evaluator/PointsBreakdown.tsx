@@ -4,7 +4,8 @@ import {TEAM_CLIMATE,climateObservation} from "./teamClimate";
 import type { Concept, EvaluationResult, JobOffer } from "./types";
 import { objectiveValue,personalOpinion,type FuelSettings } from "./initialData";
 import { routeDistance,routeMinutes } from "./decisionMetrics";
-import { isMonetaryBonus } from "./bonusAmount";
+import {activeFixedSalaryRange,fixedSalaryRangeText} from "./fixedSalaryRange";
+import { isMonetaryBonus,isFixedSalaryConcept } from "./bonusAmount";
 import {isMealBenefit,mealBenefit,mealTypes} from "./offerBenefits";
 import {careerLevelForOffer} from "./careerRubric";
 import {Meter} from "./VisualControls";
@@ -86,9 +87,10 @@ export function PointsBreakdown({result,offer,concepts,fuel,mealSaving,formatVal
           const km=c.id==="c_commute"?routeDistance(offer):null;
           const time=c.id==="c_commute"?routeMinutes(offer):null;
           const missing=isPendingScore(item);
+          const range=isFixedSalaryConcept(c)?activeFixedSalaryRange(offer,concepts):undefined;
           const valueText=<>{c.scoreMode!=="personal"&&(c.objectiveSource==="fuel"
                 ?`${offer.workModality==="remoto"||offer.officeDaysPerWeek===0?"Sin desplazamiento":offer.commuteKmOneWay===undefined?"Sin distancia":offer.commuteKmOneWay+" km de ida"} · ${typeof v==="number"?formatCurrency(v)+"/año":"coste pendiente"}`
-                :meal&&meal.kind!==null?`${mealTypes[meal.kind]}${meal.kind!==0?(meal.annual===null?" · valor por estimar":` · ${formatCurrency(meal.annual)}/año`):""}`:formatValue(c,v))}
+                :meal&&meal.kind!==null?`${mealTypes[meal.kind]}${meal.kind!==0?(meal.annual===null?" · valor por estimar":` · ${formatCurrency(meal.annual)}/año`):""}`:range?fixedSalaryRangeText(range,c.unit):formatValue(c,v))}
               {c.scoreMode==="both"?" · ":""}
               {c.scoreMode && c.scoreMode!=="objective"?careerLevel?.label??(c.id===TEAM_CLIMATE?(personal==null?"Valoración pendiente":`${climateObservation(offer.isCurrent)}: ${pointsText(personal)}/10`):`Opinión: ${pointsText(personal??null)}/10`):""}</>;
           const scoreClass=missing?"text-amber-800 dark:text-amber-400":item.score10===null?"text-muted-foreground":"text-primary";
@@ -108,6 +110,7 @@ export function PointsBreakdown({result,offer,concepts,fuel,mealSaving,formatVal
               {c.id==="c_commute"&&(km!==null||time!==null)&&<p className="mt-1 text-xs text-muted-foreground">
                 {[km===null?null:`${pointsText(km)} km`,time===null?null:`${pointsText(time/2)} min`].filter(Boolean).join(" · ")} de ida
               </p>}
+              {range&&<p className="mt-1 text-xs text-muted-foreground">Puntos e importes calculados con el mínimo del rango.</p>}
               {isTrainingAccess(c)&&typeof offer.values[c.id]==="number"&&<p className="mt-1 text-xs text-muted-foreground">Presupuesto: {formatCurrency(Number(offer.values[c.id]))}/año</p>}
               {isMonetaryBonus(c)&&typeof offer.annualBonusPercent==="number"&&<p className="mt-1 text-xs text-muted-foreground">{pointsText(offer.annualBonusPercent)} % del bruto fijo</p>}
             </div>
