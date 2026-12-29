@@ -9,6 +9,7 @@ import { isMonetaryBonus,isFixedSalaryConcept } from "./bonusAmount";
 import {isMealBenefit,mealBenefit,mealTypes} from "./offerBenefits";
 import {careerLevelForOffer} from "./careerRubric";
 import {Meter} from "./VisualControls";
+import {scoreBounds} from "./opportunity";
 import {isPendingScore,pendingScoreText} from "./PendingScore";
 import {DetailPages,useDetailPage} from "./DetailPages";
 import {DetailPath} from "./DetailPath";
@@ -22,8 +23,9 @@ export function scoreScale(result?:EvaluationResult) {
   const extraMax=round(groups.reduce((sum,g)=>sum+g.criteria.reduce((n,c)=>n+(c.isExtra?c.maxPoints:0),0),0));
   const totalMax=round(baseMax+extraMax);
   const fraction=(n:number)=>totalMax>0?Math.max(0,Math.min(100,n/totalMax*100)):0;
-  const baseFill=result?.finalScore==null?0:fraction(result.compositeScore??0);
-  const extraFill=result?.finalScore==null?0:Math.min(100-baseFill,fraction(result.extraPoints));
+  const incomplete=result&&(result.missingRequired>0||result.missingOptional>0);
+  const baseFill=result?fraction(incomplete?scoreBounds(result,"base").low:result.compositeScore??0):0;
+  const extraFill=result?Math.min(100-baseFill,fraction(incomplete?scoreBounds(result,"extras").low:result.extraPoints)):0;
   return {baseMax,extraMax,totalMax,baseFill,extraFill};
 }
 
@@ -44,7 +46,7 @@ export function ScoreLabel({result}:{result?:EvaluationResult}){
 export function TotalScoreBar({result,prominent=false}:{result?:EvaluationResult;prominent?:boolean}) {
   const {baseFill,extraFill}=scoreScale(result);
   return <div aria-hidden="true" className={`flex ${prominent?"h-2.5":"h-1.5"} overflow-hidden rounded-full bg-muted-foreground/15`}>
-    <span className={result?.missingRequired?"bg-primary/55":"bg-primary"} style={{width: baseFill+"%"}}/>
+    <span className={"bg-primary"} style={{width: baseFill+"%"}}/>
     <span className="bg-emerald-500" style={{width: extraFill+"%"}}/>
   </div>;
 }
@@ -68,7 +70,7 @@ export function PointsBreakdown({result,offer,concepts,fuel,mealSaving,formatVal
     const activeId=criterionId&&sorted.some(item=>item.conceptId===criterionId)?criterionId:"";
     // Every configured criterion remains accessible on a bounded page.
     const shown=activeId?sorted.filter(item=>item.conceptId===activeId):conceptPages.items;
-    const pointsLabel=(item:typeof sorted[number])=>isPendingScore(item)?"Pendiente":item.maxPoints===0?"Sin peso":item.score10===null?"Sin dato":item.isExtra?`+${pointsText(item.points)} extra`:`${pointsText(item.points)} / ${pointsText(item.maxPoints)} pt`;
+    const pointsLabel=(item:typeof sorted[number])=>isPendingScore(item)?item.knownPoints!==undefined?`${pointsText(item.knownPoints)} pt · parcial`:"Pendiente":item.maxPoints===0?"Sin peso":item.score10===null?"Sin dato":item.isExtra?`+${pointsText(item.points)} extra`:`${pointsText(item.points)} / ${pointsText(item.maxPoints)} pt`;
     return <section aria-label={selected.groupName} className="space-y-2.5">
       <header className="sticky top-0 z-10 bg-card">
         <DetailPath label="Ruta de puntos" items={[
@@ -117,8 +119,8 @@ export function PointsBreakdown({result,offer,concepts,fuel,mealSaving,formatVal
             <div className="rounded-xl border border-border p-3">
               <p className="text-xs font-semibold text-muted-foreground">Aportación a la puntuación</p>
               <strong className={`mt-1 block text-xl font-black tabular-nums ${scoreClass}`}>{pointsLabel(item)}</strong>
-              {item.maxPoints>0&&item.score10!==null&&<div className="mt-2"><Meter value={item.points??0} max={item.maxPoints} height="h-2"/></div>}
-              <p className="mt-2 text-xs leading-snug text-muted-foreground">{missing?"Falta confirmar esta condición.":item.maxPoints===0?"No cuenta en la nota":item.score10===null?item.isExtra?"Sin dato · no penaliza":"Pendiente":<>Nota: <span className="whitespace-nowrap tabular-nums">{pointsText(item.score10)}/10</span>{item.isExtra?` · máximo +${pointsText(item.maxPoints)} pt`:""}</>}</p>
+              {item.maxPoints>0&&(item.score10!==null||item.knownPoints!==undefined)&&<div className="mt-2"><Meter value={item.knownPoints??item.points??0} max={item.maxPoints} height="h-2"/></div>}
+              <p className="mt-2 text-xs leading-snug text-muted-foreground">{missing?item.knownPoints!==undefined?"Los puntos confirmados cuentan; falta una parte de esta condición.":"Falta confirmar esta condición.":item.maxPoints===0?"No cuenta en la nota":item.score10===null?item.isExtra?"Sin dato · no penaliza":"Pendiente":<>Nota: <span className="whitespace-nowrap tabular-nums">{pointsText(item.score10)}/10</span>{item.isExtra?` · máximo +${pointsText(item.maxPoints)} pt`:""}</>}</p>
             </div>
             {offer.conceptNotes?.[c.id]&&<details className="text-xs text-muted-foreground"><summary className="cursor-pointer font-semibold text-primary">Nota del concepto</summary><p className="mt-1 whitespace-pre-wrap break-words">{offer.conceptNotes[c.id]}</p></details>}
           </li>;

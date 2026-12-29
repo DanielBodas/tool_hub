@@ -22,12 +22,12 @@ export function SalaryEstimationEditor({percent,onClose,onSave}:{percent:number;
           <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center font-bold text-muted-foreground" aria-hidden="true">%</span>
         </span>
       </label>
-      <p className="text-xs text-muted-foreground">Solo se usa para calcular el salario objetivo cuando la oferta tiene criterios pendientes. Las notas confirmadas no cambian.</p>
+      <p className="text-xs text-muted-foreground">Solo se aplica a los datos que faltan en la oferta, incluso dentro de un criterio mixto. Lo confirmado cuenta al 100 %.</p>
       {valid&&<div className="flex flex-wrap items-baseline justify-between gap-2 rounded-lg bg-primary/10 px-3 py-2 text-xs">
         <span className="font-semibold">Ejemplo con una nota actual de 8/10</span>
         <strong className="whitespace-nowrap tabular-nums text-primary">{pointsText(8*next/100)}/10</strong>
       </div>}
-      <p className="text-xs text-muted-foreground">0 %: no suma puntos. 100 %: mismo nivel que el actual.</p>
+      <p className="text-xs text-muted-foreground">0 %: los pendientes no suman. 100 %: los pendientes igualan la referencia.</p>
     </form>
   </Editor>;
 }

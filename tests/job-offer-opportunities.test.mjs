@@ -451,3 +451,44 @@ test("Pending estimate defaults to 50% and validates a configurable whole percen
  assert.equal(pending.currentPoints/pending.maxPoints*10,5);
  assert.equal(pending.offerPoints/pending.maxPoints*10,2.5);
 });
+
+test("A mixed commute criterion keeps the entered time or opinion at 100%; only the missing share is estimated",()=>{
+ const ref={...current,workModality:"hibrido",officeDaysPerWeek:2,commuteMinutesRoundTrip:60,personalScores:{...current.personalScores,c_commute:8}};
+ // 2h/week in current: objective 8/10. 4h/week in offer: objective 5/10.
+ const objectiveOnly={...demo,workModality:"hibrido",officeDaysPerWeek:2,commuteMinutesRoundTrip:120,personalScores:{...demo.personalScores,c_commute:undefined}};
+ const opinionOnly={...objectiveOnly,commuteMinutesRoundTrip:undefined,personalScores:{...demo.personalScores,c_commute:10}};
+ const knownZero={...opinionOnly,personalScores:{...opinionOnly.personalScores,c_commute:0}};
+ const completelyKnown={...objectiveOnly,personalScores:{...demo.personalScores,c_commute:4}};
+ const original=structuredClone([objectiveOnly,opinionOnly,knownZero,completelyKnown]);
+ const rowAt=(offer,percent)=>salaryImprovement(offer,ref,{...model,pendingEstimationPercent:percent}).interviewComparisonAt(60000).criteria.find(r=>r.conceptId==="c_commute");
+ const close=(actual,expected)=>assert.ok(Math.abs(actual-expected)<1e-8,`${actual} ≠ ${expected}`);
+ for(const [offer,known,missing] of [[objectiveOnly,5*.75,8*.25],[opinionOnly,10*.25,8*.75],[knownZero,0,8*.75]]){
+   const evaluated=evaluateJobOffers([offer],model.concepts,model.groups,model.fuel,model.mealSaving)[0];
+   const item=evaluated.groupResults.flatMap(g=>g.criteria).find(c=>c.conceptId==="c_commute");
+   assert.equal(item.score10,null);
+   close(item.knownPoints,known/10*item.maxPoints);
+   for(const percent of [0,50,100]){
+     const row=rowAt(offer,percent);
+     assert.equal(row.offerPending,true);
+     close(row.offerKnownPoints,known/10*row.maxPoints);
+     close(row.offerPoints,(known+missing*percent/100)/10*row.maxPoints);
+   }
+ }
+ for(const percent of [0,50,100]){
+   const row=rowAt(completelyKnown,percent);
+   assert.equal(row.offerPending,false);
+   close(row.offerPoints,(5*.75+4*.25)/10*row.maxPoints);
+ }
+ assert.deepEqual([objectiveOnly,opinionOnly,knownZero,completelyKnown],original);
+ const partial=evaluateJobOffers([objectiveOnly],model.concepts,model.groups,model.fuel,model.mealSaving)[0];
+ const withoutRoute=evaluateJobOffers([{...objectiveOnly,commuteMinutesRoundTrip:undefined}],model.concepts,model.groups,model.fuel,model.mealSaving)[0];
+ assert.ok(scoreBounds(partial).low>scoreBounds(withoutRoute).low);
+ assert.ok(partial.groupResults.find(g=>g.groupId==="g_flexibility").basePoints>withoutRoute.groupResults.find(g=>g.groupId==="g_flexibility").basePoints);
+ assert.ok(scoreBounds(partial).coverage>scoreBounds(withoutRoute).coverage);
+ assert.ok(scoreBounds(partial).high<scoreBounds(withoutRoute).high);
+ const refIncomplete={...ref,personalScores:{...ref.personalScores,c_commute:undefined}};
+ const comparison=salaryImprovement(opinionOnly,refIncomplete,{...model,pendingEstimationPercent:50}).interviewComparisonAt(60000);
+ const row=comparison.criteria.find(r=>r.conceptId==="c_commute");
+ close(row.currentPoints,(8*.75+10*.25)/10*row.maxPoints);
+ close(row.offerPoints,(8*.75*.5+10*.25)/10*row.maxPoints);
+});

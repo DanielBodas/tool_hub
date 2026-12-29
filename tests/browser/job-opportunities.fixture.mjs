@@ -182,7 +182,7 @@ try{
  assert.equal(state.offers[1].application.advertisedSalary,undefined);
  assert.equal(state.offers[1].values.c_salary_base,undefined);
  await card.getByRole("button",{name:"Ver detalle"}).click();
- await page.getByRole("region",{name:"Estimación de puntos"}).waitFor();
+ await page.getByText("Puntos confirmados",{exact:true}).last().waitFor();
  await fits("Resumen iPhone");
  // Chromium has no physical notch or translucent iOS status-bar material.
  // Reproduce the shell's safe-area + standalone clearance for a 390px iPhone.
@@ -217,8 +217,10 @@ try{
  assert.ok(scoreBox.height>kpi.height,"La puntuación debe tener más protagonismo");
  const componentScores=page.locator('dl[aria-label="Puntuación base y extras"] dd');
  assert.equal(await componentScores.count(),2);
- assert.match(await componentScores.nth(0).innerText(),/\d[\d,]*–\d/);
- assert.match(await componentScores.nth(1).innerText(),/\+\d[\d,]*–\+\d/);
+ assert.match(await componentScores.nth(0).innerText(),/^\d+(,\d+)?$/);
+ assert.match(await componentScores.nth(1).innerText(),/^\d+(,\d+)?$/);
+ assert.doesNotMatch(await page.getByRole("region",{name:"Resumen de la oferta"}).innerText(),/pt posibles|\+0–\+5/);
+ await page.getByText("Solo datos confirmados",{exact:true}).waitFor();
  assert.match((await estimate.innerText()).replace(/\s+/g," "),/66\.000\s€.*72\.000\s€/);
  const lowSalary=await estimate.locator('[data-salary-endpoint="min"]').boundingBox();
  const highSalary=await estimate.locator('[data-salary-endpoint="target"]').boundingBox();
@@ -226,7 +228,7 @@ try{
  const highPoints=await estimate.locator('[data-salary-score="target"]').boundingBox();
  assert.ok(lowSalary.y<lowPoints.y&&highSalary.y<highPoints.y&&Math.abs(lowSalary.x-lowPoints.x)<2&&Math.abs(highSalary.x-highPoints.x)<2,"Cada sueldo debe estar alineado con sus puntos");
  await estimate.getByText(/Revisar mínimos:/).waitFor();
- await estimate.getByText(/Estimación: pendientes al 70% del actual/).waitFor();
+ await estimate.getByText(/Solo pendientes de la oferta al 70% del actual/).waitFor();
  assert.equal(await page.getByText("Mejor nota",{exact:true}).count(),0);
  if(process.env.JOB_DETAIL_SCREENSHOT)await page.screenshot({path:process.env.JOB_DETAIL_SCREENSHOT});
  await openSalary();
@@ -245,7 +247,7 @@ try{
  await fits("Cálculo salarial 320");
  await estimate.getByRole("button",{name:"Ver desglose de puntos",exact:true}).click();
  await estimate.getByRole("table",{name:"Desglose de puntos globales"}).waitFor();
- await estimate.getByText(/Pendientes de la oferta: 70% de la referencia/).waitFor();
+ await estimate.getByText(/Solo datos sin valorar de la oferta: 70% de la referencia/).waitFor();
  const environmentRow=estimate.getByRole("row",{name:/Entorno y estabilidad/});
  const actualEnvironment=Number((await environmentRow.getByRole("cell").nth(0).innerText()).replace(",","."));
  const projectedEnvironment=Number((await environmentRow.getByRole("cell").nth(1).innerText()).replace("*","").replace(",","."));
@@ -469,7 +471,7 @@ try{
  await demoCard.getByRole("button",{name:"Ver detalle"}).click();
  await openSalary();
  await salary.getByRole("button",{name:"Ver desglose de puntos"}).click();
- await salary.getByText(/Pendientes de la oferta: 50% de la referencia/).waitFor();
+ await salary.getByText(/Solo datos sin valorar de la oferta: 50% de la referencia/).waitFor();
  await salary.getByRole("button",{name:"Ver desglose de Entorno y estabilidad"}).click();
  assert.equal(await stabilityRow.getByRole("cell").nth(0).innerText(),"1,5");
  assert.equal(await stabilityRow.getByRole("cell").nth(1).innerText(),"0,75*");
@@ -477,6 +479,28 @@ try{
  await page.getByRole("button",{name:"Cerrar editor"}).click();
  await openEstimation();await factor.fill("70");await saveFactor.click();await persisted();
  await nav.getByRole("button",{name:"Mis ofertas",exact:true}).click();
+ // A mixed commute score still uses the entered travel time if the opinion is missing.
+ const previousState=state;
+ const partialOffer={...demo,title:"Trayecto parcialmente confirmado",workModality:"hibrido",officeDaysPerWeek:2,commuteMinutesRoundTrip:120,personalScores:{...demo.personalScores,c_commute:undefined}};
+ state={...state,offers:[partialOffer,...state.offers.filter(o=>o.isCurrent)],pendingEstimationPercent:50,revision:String(Number(state.revision)+1)};
+ await page.reload();
+ const partialCard=page.locator("article").filter({hasText:"Trayecto parcialmente confirmado"});
+ await partialCard.getByRole("button",{name:"Ver detalle"}).click();
+ const confirmed=page.getByRole("region",{name:"Resumen de la oferta"});
+ await confirmed.getByText("Solo datos confirmados",{exact:true}).waitFor();
+ assert.doesNotMatch(await confirmed.innerText(),/pt posibles|\+0–\+5/);
+ await openSalary();
+ await salary.getByRole("button",{name:"Ver desglose de puntos"}).click();
+ await salary.getByRole("button",{name:"Ver desglose de Tiempo y conciliación"}).click();
+ const commuteRow=salary.getByRole("row",{name:/Trayecto al trabajo/});
+ // 4h/week = 5/10 objective; 75% of the 10pt criterion = 3.75 confirmed,
+ // plus 50% of the current personal score 8/10 at 25% = 1 estimated.
+ await commuteRow.getByText("3,75 pt confirmados",{exact:true}).waitFor();
+ assert.equal(await commuteRow.getByRole("cell").nth(1).innerText(),"4,75*");
+ await page.setViewportSize({width:320,height:680});await fits("Desglose parcial 320");
+ await page.getByRole("button",{name:"Cerrar editor"}).click();
+ await page.setViewportSize({width:390,height:844});
+ state={...previousState,revision:String(Number(state.revision)+1)};
  // An explicit deep link opens the estimate and adds the missing sample pair only once.
  const existing={...createDecisionDemoOffers()[1],id:"existing-other-offer",title:"Candidatura existente",notes:"Condiciones para la entrevista. ".repeat(20)+"Última nota de prueba."};
  state={...state,offers:[existing],revision:String(Number(state.revision)+1)};

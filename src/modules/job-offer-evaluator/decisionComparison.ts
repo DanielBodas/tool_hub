@@ -12,7 +12,7 @@ export function baseScoreInterval(result:EvaluationResult|undefined) {
     earned+=group.basePoints;
     total+=group.baseMax;
     for(const criterion of group.criteria){
-      if(!criterion.isExtra&&criterion.points===null)pending+=criterion.maxPoints;
+      if(!criterion.isExtra&&criterion.points===null)pending+=criterion.pendingWeight??criterion.maxPoints;
     }
   }
   if(pending<=0)return null;

@@ -114,6 +114,9 @@ export interface ConceptPoints {
   score10: number | null;
   maxPoints: number;
   points: number | null;
+  // A mixed criterion may have known points even before its full score is available.
+  knownPoints?: number;
+  pendingWeight?: number;
 }
 
 export interface ConceptGroupResult {

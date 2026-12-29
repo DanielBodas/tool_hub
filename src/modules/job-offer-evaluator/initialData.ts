@@ -318,10 +318,13 @@ export function personalOpinion(concept:Concept,offer:JobOffer):number|null {
   return typeof personal==="number"&&Number.isFinite(personal)&&personal>=0&&personal<=10?personal:null;
 }
 
-export function conceptScore(concept: Concept, offer: JobOffer,fuel:FuelSettings=DEFAULT_FUEL_SETTINGS,concepts?:Concept[],mealSaving=DEFAULT_MEAL_SAVING): number | null {
+// Keep the objective and personal shares distinct so a partially entered
+// criterion never loses its confirmed contribution in a salary projection.
+export type ConceptScorePart={weight:number;score:number|null};
+export function conceptScoreParts(concept: Concept, offer: JobOffer,fuel:FuelSettings=DEFAULT_FUEL_SETTINGS,concepts?:Concept[],mealSaving=DEFAULT_MEAL_SAVING): ConceptScorePart[] {
   const mode = concept.scoreMode ?? "objective";
   const opinion = personalOpinion(concept,offer);
-  if (mode === "personal") return opinion;
+  if (mode === "personal") return [{weight:1,score:opinion}];
   const raw = objectiveValue(concept, offer,fuel,concepts,mealSaving);
   const x = typeof raw === "boolean" ? Number(raw) : raw;
   const [zero, ten] = scoreScale(concept);
@@ -330,10 +333,14 @@ export function conceptScore(concept: Concept, offer: JobOffer,fuel:FuelSettings
   const objective=typeof x!=="number"||!Number.isFinite(x)?null
     :curved?(validScorePoints(concept.scorePoints,...(concept.id==="c_telework"?[0,5] as const:[] as const))?scoreAt(x,concept.scorePoints,fit):null)
     :Number.isFinite(zero)&&Number.isFinite(ten)&&zero!==ten?Math.max(0,Math.min(10,(x-zero)/(ten-zero)*10)):null;
-  if (mode === "objective") return objective;
+  if (mode === "objective") return [{weight:1,score:objective}];
   const weight = Math.max(0, Math.min(100, concept.personalWeight ?? 50)) / 100;
-  if ((weight < 1 && objective === null) || (weight > 0 && opinion === null)) return null;
-  return (objective ?? 0)*(1-weight)+(opinion ?? 0)*weight;
+  return [{weight:1-weight,score:objective},{weight,score:opinion}].filter(p=>p.weight>0);
+}
+
+export function conceptScore(concept: Concept, offer: JobOffer,fuel:FuelSettings=DEFAULT_FUEL_SETTINGS,concepts?:Concept[],mealSaving=DEFAULT_MEAL_SAVING): number | null {
+  const parts=conceptScoreParts(concept,offer,fuel,concepts,mealSaving);
+  return parts.some(p=>p.score===null)?null:parts.reduce((sum,p)=>sum+(p.score??0)*p.weight,0);
 }
 
 const roundPoints = (x:number) => Math.round((x + Number.EPSILON) * 10) / 10;
@@ -367,17 +374,24 @@ export function evaluateJobOffers(offers: JobOffer[], concepts: Concept[], group
       let groupMoney=0,groupBase=0,groupExtra=0;
       const contributions=criteria.map(({concept:c,maxPoints}):ConceptPoints=>{
         if(conceptSource(c)==="value"&&c.scoreMode!=="personal")groupMoney+=calculateConceptMonetaryValue(c,objectiveValue(c,offer,fuel,concepts,mealSaving));
-        const score10=conceptScore(c,offer,fuel,concepts,mealSaving);
+        const parts=conceptScoreParts(c,offer,fuel,concepts,mealSaving);
+        const score10=parts.some(p=>p.score===null)?null:parts.reduce((sum,p)=>sum+(p.score??0)*p.weight,0);
+        const partial=score10===null&&maxPoints>0&&parts.some(p=>p.score!==null)?{
+          knownPoints:parts.reduce((sum,p)=>sum+(p.score??0)*p.weight*maxPoints/10,0),
+          pendingWeight:parts.reduce((sum,p)=>sum+(p.score===null?p.weight*maxPoints:0),0),
+        }:undefined;
         let points:number|null=maxPoints===0?0:score10===null?null:score10/10*maxPoints;
         if(c.optional){
           if(score10===null&&maxPoints>0)missingOptional++;
           points=points??0;
-          groupExtra+=points;
+          groupExtra+=partial?.knownPoints??points;
         }else if(maxPoints>0){
-          if(points===null)missingRequired++;
-          else {groupBase+=points;basePresent++;}
+          if(points===null){
+            missingRequired++;
+            if(partial){groupBase+=partial.knownPoints;basePresent++;}
+          }else {groupBase+=points;basePresent++;}
         }
-        return {conceptId:c.id,isExtra:!!c.optional,score10,maxPoints,points};
+        return {conceptId:c.id,isExtra:!!c.optional,score10,maxPoints,points,...partial};
       });
       if(group.id==="g_flexibility")groupMoney-=cost;
       money+=groupMoney;base+=groupBase;extra+=groupExtra;
