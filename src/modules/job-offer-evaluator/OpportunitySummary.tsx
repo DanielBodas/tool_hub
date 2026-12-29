@@ -21,7 +21,7 @@ export function StagePill({offer,onClick}:{offer:JobOffer;onClick?:()=>void}){
 export function ProvisionalScore({result}:{result:EvaluationResult}){
   const b=scoreBounds(result);
   return <div className="space-y-1">
-    <span className="block text-[11px] font-semibold text-muted-foreground">{b.coverage===100?"Nota total":"Puntos conocidos"}</span>
+    <span className="block text-[11px] font-semibold text-muted-foreground">{b.coverage===100?"Nota total":"Puntos confirmados"}</span>
     <strong className="text-xl tabular-nums text-primary">{pointsText(b.low)}</strong><span className="whitespace-nowrap text-xs text-muted-foreground"> / {pointsText(b.total)}</span>
     {b.coverage<100&&<p className="text-[10px] leading-tight text-muted-foreground">{b.coverage}% del peso evaluado</p>}
   </div>;

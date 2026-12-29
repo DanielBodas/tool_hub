@@ -1168,9 +1168,9 @@ function JobOffersWorkspace({sandbox,onExample,onFreshExample,onExit,previewExam
             <div id="offer-step-application" hidden={offerSection!=="application"} className="space-y-2">
               <OpportunityFields draft={applicationDraft} onChange={patch=>{setApplicationDraft(d=>({...d,...patch}));setOfferError("");}} isCurrent={offerIsCurrent}/>
               {offerSection==="application"&&!offerIsCurrent&&<div className="rounded-xl border border-border bg-card p-3 space-y-1">
-                <h3 className="text-sm font-bold">Estimación con los datos introducidos</h3>
-                <p className="text-xs font-semibold text-primary">{pointsText(draftBounds.low)}–{pointsText(draftBounds.high)} / {pointsText(draftBounds.total)} pt · {draftBounds.coverage}% evaluado</p>
-                <p className="text-[11px] text-muted-foreground">Los datos desconocidos no se inventan; cada criterio pendiente puede sumar desde cero hasta su máximo.</p>
+                <h3 className="text-sm font-bold">Puntos confirmados</h3>
+                <p className="text-xs font-semibold text-primary">{pointsText(draftBounds.low)} / {pointsText(draftBounds.total)} pt · {draftBounds.coverage}% evaluado</p>
+                <p className="text-[11px] text-muted-foreground">Los puntos pendientes no se incluyen en esta nota.</p>
               </div>}
             </div>
             <div id="offer-step-evaluation" hidden={offerSection!=="evaluation"} className="space-y-2">

@@ -9,12 +9,13 @@ import {Editor, Fold, compactButton, primaryButton} from "./OfferLayout";
 import {Meter} from "./VisualControls";
 import {isPendingScore,pendingScoreText} from "./PendingScore";
 import {DecisionBenefits, ComparedOfferGates, GatePill} from "./DecisionComparisonCards";
-import {baseScoreInterval,comparisonFuel,comparisonOneOffs,preventsConclusion} from "./decisionComparison";
+import {comparisonFuel,comparisonOneOffs,preventsConclusion} from "./decisionComparison";
 import {evaluateDecisionGates,type DecisionGates} from "./decisionGates";
-import {ScoreLabel, TotalScoreBar, pointsText, scoreScale} from "./PointsBreakdown";
+import {ScoreLabel, TotalScoreBar, pointsText} from "./PointsBreakdown";
 import {conceptSource, objectiveValue,personalOpinion, fuelSummary, calculateConceptMonetaryValue, templateWeights, type FuelSettings} from "./initialData";
 import {isMealBenefit,mealBenefit,mealTypes} from "./offerBenefits";
 import {careerLevelForOffer} from "./careerRubric";
+import {ProvisionalScore} from "./OpportunitySummary";
 import {getDecisionMetrics} from "./decisionMetrics";
 import type {Concept,ConceptGroup,EvaluationResult,JobOffer} from "./types";
 
@@ -146,7 +147,7 @@ export function OfferComparison({offers,results,groups,concepts,fuel,mealSaving,
       </div>
       <div className="grid grid-cols-2 items-start gap-2">
         {sides.map(({offer,result},i)=>{
-          const interval=baseScoreInterval(result);
+          const incomplete=!!result&&(result.missingRequired>0||result.missingOptional>0);
           return <article aria-label={shortName(i)} key={offer.id} className={`flex min-w-0 flex-col overflow-hidden rounded-xl border ${i?"border-primary/30 bg-primary/5":"border-border bg-muted/40"}`}>
           <button type="button" aria-label={`Cambiar ${offer.title}, ${offer.company}`} aria-haspopup="dialog"
             onClick={()=>setPicker(i===0?0:1)} className="flex min-h-11 min-w-0 items-start justify-between gap-1 px-2 py-2 text-left hover:bg-muted">
@@ -158,9 +159,9 @@ export function OfferComparison({offers,results,groups,concepts,fuel,mealSaving,
           </button>
           <div className="space-y-1 px-2 pb-2">
             <div className={`break-words leading-tight ${hasExtras?"min-h-12":""}`}>
-              {interval?<ProvisionalInterval result={result}/>:<ScoreLabel result={result}/>}
+              {incomplete&&result?<ProvisionalScore result={result}/>:<ScoreLabel result={result}/>}
             </div>
-            {!interval&&<TotalScoreBar result={result}/>}
+            <TotalScoreBar result={result}/>
             {!!result?.missingRequired&&<p className="text-[11px] leading-tight text-muted-foreground">{pendingScoreText(result.missingRequired)}</p>}
             <GatePill state={gates[i].state}/>
           </div>
@@ -250,18 +251,6 @@ export function OfferComparison({offers,results,groups,concepts,fuel,mealSaving,
   </div>;
 }
 
-function ProvisionalInterval({result}:{result?:EvaluationResult}){
-  const interval=baseScoreInterval(result);
-  if(!interval)return null;
-  const extras=result?.extraPoints??0;
-  const fmt=(n:number)=>pointsText(Number(n.toFixed(2)));
-  return <>
-    <span className="block text-[11px] font-semibold text-muted-foreground">Rango de nota total</span>
-    <strong className="block text-base font-black tabular-nums text-primary">{fmt(interval.low+extras)}–{fmt(interval.high+extras)} <span className="whitespace-nowrap text-[11px] font-medium text-muted-foreground">/ {pointsText(scoreScale(result).totalMax)}</span></strong>
-    {extras>0&&<p className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">Incluye +{pointsText(extras)} extra</p>}
-  </>;
-}
-
 const groupScore=(side:Side,id:string)=>side.result?.groupResults.find(g=>g.groupId===id);
 const comparisonTone=["bg-muted-foreground/75","bg-primary"] as const;
 const roundedPoints=(n:number)=>Number(n.toFixed(2));
@@ -317,7 +306,7 @@ function ScoreGroups({groups,sides,names,totalDelta,hasBase,onOpen}:{groups:Conc
       <h2 className="text-sm font-black">Puntos por grupo</h2>
       {(hasExtras||hasPending)&&<p className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
         {hasExtras&&<span>La nota incluye <span className="font-bold text-emerald-700 dark:text-emerald-400">extras en verde</span></span>}
-        {hasPending&&<span><span className="font-bold text-amber-800 dark:text-amber-400">Rayado</span> · puntos aún por confirmar</span>}
+        {hasPending&&<span>Solo puntos confirmados</span>}
       </p>}
     </div>
     <ul className="divide-y divide-border/70 border-t border-border/70">
@@ -327,10 +316,9 @@ function ScoreGroups({groups,sides,names,totalDelta,hasBase,onOpen}:{groups:Conc
         const leader=difference&&names[difference>0?1:0];
         const scores=values.map((result,i)=>{
           const base=result?.basePoints??0,extras=result?.extraPoints??0;
-          const unknown=pending[i].reduce((sum,c)=>sum+c.maxPoints,0);
-          const upper=roundedPoints(Math.min(baseCap,base+unknown)+extras);
+          const unknown=pending[i].reduce((sum,c)=>sum+(c.pendingWeight??c.maxPoints),0);
           const lower=roundedPoints(base+extras);
-          const label=result?`${pointsText(lower)}${unknown>0?`–${pointsText(upper)}`:""} pt`:"—";
+          const label=result?`${pointsText(lower)} pt`:"—";
           return {base,extras,unknown,label};
         });
         const accessibleScores=scale>0?scores.map(({label,unknown},i)=>
@@ -349,10 +337,9 @@ function ScoreGroups({groups,sides,names,totalDelta,hasBase,onOpen}:{groups:Conc
                   <span aria-hidden="true" className="flex h-2.5 overflow-hidden rounded-full bg-muted-foreground/15">
                     <span className={comparisonTone[i]} style={{width:percent(base)}}/>
                     <span className="bg-emerald-500" style={{width:percent(extras)}}/>
-                    <span className="bg-amber-500/15 text-amber-700/45 [background-image:repeating-linear-gradient(135deg,currentColor_0_1px,transparent_1px_4px)] dark:text-amber-400/45" style={{width:percent(unknown)}}/>
                   </span>
                   <span className="whitespace-nowrap text-right text-[11px] font-bold tabular-nums sm:text-xs">
-                    {label}
+                    {label}{unknown>0&&<span className="ml-1 inline-block align-middle text-amber-700 dark:text-amber-400" title={pendingScoreText(pending[i].length)}><Clock3 size={11} aria-hidden="true"/></span>}
                   </span>
                 </span>)}
             </span>}
@@ -391,8 +378,8 @@ function GroupBreakdown({group,items,concepts,sides,fuel,mealSaving,formatValue}
             const amount=conceptSource(c)!=="value"||c.scoreMode==="personal"?0:calculateConceptMonetaryValue(c,value);
             return <div key={offer.id} className={`min-w-0 space-y-0.5 rounded-lg border p-1.5 text-xs ${i?"border-primary/20 bg-primary/5":"border-border bg-muted/40"}`}>
               <span className="sr-only">{offer.title}: </span>
-              <strong className={`break-words tabular-nums ${score&&isPendingScore(score)?"text-amber-800 dark:text-amber-400":"text-primary"}`}>{score?.maxPoints===0?"Sin peso":score?.isExtra?`+${pointsText(score.points)} / ${pointsText(score.maxPoints)} pt`:score?.points===null?"Pendiente":`${pointsText(score?.points??null)} / ${pointsText(score?.maxPoints??null)} pt`}</strong>
-              {score&&score.maxPoints>0&&<div className="pb-0.5 pt-1"><Meter value={score.points} max={score.maxPoints} tone={i?"bg-primary":"bg-muted-foreground/65"} height="h-1"/></div>}
+              <strong className={`break-words tabular-nums ${score&&isPendingScore(score)?"text-amber-800 dark:text-amber-400":"text-primary"}`}>{score?.maxPoints===0?"Sin peso":score?.isExtra?`+${pointsText(score.points)} / ${pointsText(score.maxPoints)} pt`:score?.points===null?score.knownPoints!==undefined?`${pointsText(score.knownPoints)} pt · parcial`:"Pendiente":`${pointsText(score?.points??null)} / ${pointsText(score?.maxPoints??null)} pt`}</strong>
+              {score&&score.maxPoints>0&&<div className="pb-0.5 pt-1"><Meter value={score.knownPoints??score.points} max={score.maxPoints} tone={i?"bg-primary":"bg-muted-foreground/65"} height="h-1"/></div>}
               {c.scoreMode!=="personal"&&<p className="break-words"><span className="text-muted-foreground">Dato: </span><strong>{meal&&meal.kind!==null?`${mealTypes[meal.kind]}${meal.kind!==0?(meal.annual===null?" · valor por estimar":` · ${withUnit("€/año")(meal.annual)}`):""}`:c.objectiveSource==="fuel"&&typeof value==="number"?withUnit("€/año")(value):range?fixedSalaryRangeText(range,c.unit):formatValue(c,value)}</strong></p>}
               {isMonetaryBonus(c)&&typeof offer.annualBonusPercent==="number"&&<p className="break-words text-muted-foreground">{pointsText(offer.annualBonusPercent)} % del bruto fijo</p>}
               {(c.scoreMode==="personal"||c.scoreMode==="both")&&<p className="break-words">{careerLevelForOffer(c,offer)?.label??(c.id===TEAM_CLIMATE?(personal==null?"Valoración pendiente":<>{climateObservation(offer.isCurrent)}: <span className="whitespace-nowrap tabular-nums">{pointsText(personal)}/10</span></>):<>Valoración: <span className="whitespace-nowrap tabular-nums">{pointsText(personal??null)}/10</span></>)}</p>}

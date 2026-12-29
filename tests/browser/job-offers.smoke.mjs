@@ -432,7 +432,7 @@ try{
  assert.equal((await scores.innerText()).includes("+$"),false);
  assert.doesNotMatch(await scores.innerText(),/^return$/m);
  const flexScore=scores.getByRole('button',{name:/^Ver detalle de Tiempo y conciliación/});
- assert.match(await flexScore.getAttribute('aria-label'),/Empresa Norte: .*–.* pt, .*pendiente/);
+ assert.match(await flexScore.getAttribute('aria-label'),/Empresa Norte: [\d,]+ pt, .*pendiente/);
  await flexScore.getByText('Empresa Sur',{exact:true}).waitFor();
  await checkOverflow();
  await flexScore.click();

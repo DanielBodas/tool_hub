@@ -1,5 +1,5 @@
 import {annualizeGrossSalary,isMonetaryBonus} from "./bonusAmount.ts";
-import {conceptScore,evaluateJobOffers, type FuelSettings} from "./initialData.ts";
+import {conceptScore,conceptScoreParts,evaluateJobOffers, type FuelSettings} from "./initialData.ts";
 import {FIXED_GATE,evaluateDecisionGates,markedGateIds,type DecisionGates,type DecisionGateCheck} from "./decisionGates.ts";
 import {readPendingEstimationPercent} from "./salaryEstimation.ts";
 import type {ApplicationEvent, Concept, ConceptGroup, EvaluationResult, JobApplication, JobOffer, OfferStatus, SalaryRange} from "./types";
@@ -80,8 +80,10 @@ export function scoreBounds(result:EvaluationResult,scope:"all"|"base"|"extras"=
   for(const item of criteria(result)){
     if(scope==="base"&&item.isExtra||scope==="extras"&&!item.isExtra)continue;
     total+=item.maxPoints;
-    if(item.score10===null)pendingWeight+=item.maxPoints;
-    else low+=item.points??0;
+    if(item.score10===null){
+      pendingWeight+=item.pendingWeight??item.maxPoints;
+      low+=item.knownPoints??0;
+    }else low+=item.points??0;
   }
   return {low:round(low),high:round(low+pendingWeight),total:round(total),
     coverage:total?Math.min(pendingWeight>1e-9?99:100,Math.round((total-pendingWeight)/total*100)):0};
@@ -107,7 +109,7 @@ export type SalaryBand={min:number;max:number;minDelta:number;peakSalary:number;
 export type SalaryDecisionBand=SalaryBand&{targetSalary:number;targetDelta:number;pendingGates:DecisionGateCheck[]};
 export type InterviewBasis="complete"|"estimated";
 export type InterviewBand=SalaryDecisionBand&{failedGates:DecisionGateCheck[];anchored?:boolean;minScore:number;targetScore:number};
-export type InterviewEstimate={basis:InterviewBasis;pendingEstimationPercent:number;referenceScore:number|null;referenceComplete:boolean;bands:InterviewBand[];bestSalary:number|null;bestDelta:number|null;bestPossibleDelta:number|null};
+export type InterviewEstimate={basis:InterviewBasis;pendingEstimationPercent:number;referenceScore:number|null;referenceComplete:boolean;offerHasPending:boolean;bands:InterviewBand[];bestSalary:number|null;bestDelta:number|null;bestPossibleDelta:number|null};
 export type SalaryDecision={
   kind:"missing"|"target"|"not_worth"|"uncertain"|"blocked";
   bands:SalaryDecisionBand[];
@@ -115,7 +117,7 @@ export type SalaryDecision={
   conditionCount:number;
   blockers:DecisionGateCheck[];
 };
-export type SalaryCriterionComparison={conceptId:string;maxPoints:number;currentPoints:number;offerPoints:number;currentPending?:boolean;offerPending?:boolean};
+export type SalaryCriterionComparison={conceptId:string;maxPoints:number;currentPoints:number;offerPoints:number;currentPending?:boolean;offerPending?:boolean;offerKnownPoints?:number};
 export type SalaryPointComparison={
   salary:number;currentPoints:number;offerPoints:number;delta:number;maxPoints:number;criteria:SalaryCriterionComparison[];
   currentTotal:ReturnType<typeof scoreBounds>;offerTotal:ReturnType<typeof scoreBounds>;
@@ -148,7 +150,7 @@ export function salaryImprovement(offer:JobOffer,reference:JobOffer|undefined,mo
   const insufficient=!comparable.some(c=>c.conceptId===FIXED_GATE);
   const conditionCount=comparable.filter(c=>c.conceptId!==FIXED_GATE).length;
   const decision:SalaryDecision={kind:"missing",bands:[],bestSalary:null,bestDelta:null,bestPossibleDelta:null,conditionCount,blockers:[]};
-  const interview:InterviewEstimate={basis:"estimated",pendingEstimationPercent,referenceScore:null,referenceComplete:false,bands:[],bestSalary:null,bestDelta:null,bestPossibleDelta:null};
+  const interview:InterviewEstimate={basis:"estimated",pendingEstimationPercent,referenceScore:null,referenceComplete:false,offerHasPending:false,bands:[],bestSalary:null,bestDelta:null,bestPossibleDelta:null};
   if(insufficient)return {interview,bands,coverage,currentSalary,currentDelta:null,fixedDelta:null,limit,insufficient,comparableCount:comparable.length,comparisonAt:undefined,interviewComparisonAt:undefined,decision};
   // Only these criteria depend on the hypothetical salary. Reuse other contributions.
   const dependent=comparable.flatMap(c=>{
@@ -182,12 +184,11 @@ export function salaryImprovement(offer:JobOffer,reference:JobOffer|undefined,mo
   });
   const allDependentIds=new Set(allDependent.map(d=>d.concept.id));
   const otherCriteria=criteria(first).filter(c=>!allDependentIds.has(c.conceptId));
-  const otherUpper=otherCriteria.reduce((sum,c)=>sum+(c.score10===null?c.maxPoints:c.points??0),0);
+  const otherUpper=otherCriteria.reduce((sum,c)=>sum+(c.score10===null?(c.knownPoints??0)+(c.pendingWeight??c.maxPoints):c.points??0),0);
   const upperDeltaAt=(salary:number)=>{
     const scenario=withScenarioSalary(offer,concepts,salary)!;
     const high=allDependent.reduce((sum,{concept,maxPoints})=>{
-      const score=conceptScore(concept,scenario,fuel,concepts,mealSaving);
-      return sum+(score===null?maxPoints:score/10*maxPoints);
+      return sum+conceptScoreParts(concept,scenario,fuel,concepts,mealSaving).reduce((n,p)=>n+(p.score??10)/10*p.weight*maxPoints,0);
     },otherUpper);
     return round(high-currentTotal.low);
   };
@@ -217,18 +218,24 @@ export function salaryImprovement(offer:JobOffer,reference:JobOffer|undefined,mo
   // of whether the mathematical worst case can reach parity. Keep the actual
   // evaluation and the theoretical low/high bounds separate from projections.
   const globalCriteria=criteria(first);
-  const referenceAll=new Map(criteria(ref).map(row=>[row.conceptId,row]));
   const globalDependent=new Map(allDependent.map(row=>[row.concept.id,row]));
   const globalRows=globalCriteria.map(item=>{
-    const refItem=referenceAll.get(item.conceptId);
-    const currentPending=refItem?.score10==null;
-    const knownCurrent=currentPending?null:refItem?.points??0;
-    // When the current criterion is pending, use the known offer as a neutral
-    // reference (at the current fixed salary), or a midpoint for a base criterion
-    // if neither has evidence. Do not invent extra benefits when both are unknown.
-    const projectedCurrent=knownCurrent??(item.score10===null?item.isExtra?0:item.maxPoints*REFERENCE_UNKNOWN_FRACTION:item.points??0);
-    const projectedOffer=projectedCurrent*pendingEstimationPercent/100;
-    return {item,knownCurrent,projectedCurrent,projectedOffer,currentPending};
+    const concept=concepts.find(c=>c.id===item.conceptId)!;
+    const offerParts=conceptScoreParts(concept,base,fuel,concepts,mealSaving);
+    const refParts=conceptScoreParts(concept,reference,fuel,concepts,mealSaving);
+    // For a missing reference share, use corresponding offer evidence, or
+    // the neutral midpoint (zero for extras). Never estimate a known share.
+    const parts=offerParts.map((offerPart,i)=>{
+      const currentScore=refParts[i].score;
+      const projectedCurrent=currentScore??offerPart.score??(item.isExtra?0:10*REFERENCE_UNKNOWN_FRACTION);
+      return {maxPoints:offerPart.weight*item.maxPoints,currentScore,projectedCurrent,
+        projectedOfferPoints:projectedCurrent/10*offerPart.weight*item.maxPoints*pendingEstimationPercent/100,offerScore:offerPart.score};
+    });
+    const currentPending=parts.some(p=>p.currentScore===null);
+    const refLow=parts.reduce((n,p)=>n+(p.currentScore??0)/10*p.maxPoints,0);
+    const refHigh=parts.reduce((n,p)=>n+(p.currentScore??10)/10*p.maxPoints,0);
+    const projectedCurrent=parts.reduce((n,p)=>n+p.projectedCurrent/10*p.maxPoints,0);
+    return {item,parts,currentPending,refLow,refHigh,projectedCurrent};
   });
   const globalTotal=(value:(row:typeof globalRows[number])=>number)=>{
     let basePoints=0,extraPoints=0;
@@ -237,24 +244,29 @@ export function salaryImprovement(offer:JobOffer,reference:JobOffer|undefined,mo
     }
     return displayRound(displayRound(basePoints)+displayRound(extraPoints));
   };
-  const refLow=globalTotal(row=>row.knownCurrent??0);
-  const refHigh=globalTotal(row=>row.knownCurrent??row.item.maxPoints);
+  const refLow=globalTotal(row=>row.refLow);
+  const refHigh=globalTotal(row=>row.refHigh);
   const refProjected=globalTotal(row=>row.projectedCurrent);
   const referenceComplete=globalRows.every(row=>!row.currentPending);
   interview.referenceComplete=referenceComplete;
+  interview.offerHasPending=globalRows.some(row=>row.parts.some(p=>p.offerScore===null));
   const globalAt=(salary:number)=>{
     const scenario=withScenarioSalary(offer,concepts,salary)!;
     const rows=globalRows.map(row=>{
       const dep=globalDependent.get(row.item.conceptId);
-      const score=dep?conceptScore(dep.concept,scenario,fuel,concepts,mealSaving):row.item.score10;
-      const actual=score===null?null:score/10*row.item.maxPoints;
-      return {...row,actual,offerPending:score===null};
+      const scores=dep?conceptScoreParts(dep.concept,scenario,fuel,concepts,mealSaving):null;
+      let offerPoints=0,knownPoints=0,high=0,offerPending=false,hasKnown=false;
+      for(const [i,part] of row.parts.entries()){
+        const score=scores?scores[i].score:part.offerScore;
+        if(score===null){offerPending=true;offerPoints+=part.projectedOfferPoints;high+=part.maxPoints;}
+        else {hasKnown=true;const points=score/10*part.maxPoints;knownPoints+=points;high+=points;offerPoints+=points;}
+      }
+      return {...row,offerPoints,knownPoints,high,offerPending,hasKnown};
     });
     let lowBase=0,lowExtra=0,highBase=0,highExtra=0,projectedBase=0,projectedExtra=0;
     for(const row of rows){
-      const low=row.actual??0,high=row.actual??row.item.maxPoints,projected=row.actual??row.projectedOffer;
-      if(row.item.isExtra){lowExtra+=low;highExtra+=high;projectedExtra+=projected;}
-      else {lowBase+=low;highBase+=high;projectedBase+=projected;}
+      if(row.item.isExtra){lowExtra+=row.knownPoints;highExtra+=row.high;projectedExtra+=row.offerPoints;}
+      else {lowBase+=row.knownPoints;highBase+=row.high;projectedBase+=row.offerPoints;}
     }
     const total=(base:number,extra:number)=>displayRound(displayRound(base)+displayRound(extra));
     return {scenario,rows,low:total(lowBase,lowExtra),high:total(highBase,highExtra),projected:total(projectedBase,projectedExtra)};
@@ -336,7 +348,8 @@ export function salaryImprovement(offer:JobOffer,reference:JobOffer|undefined,mo
     if(!Number.isFinite(salary)||salary<0)return null;
     const global=globalAt(salary);
     const rows:SalaryCriterionComparison[]=global.rows.map(row=>({conceptId:row.item.conceptId,maxPoints:row.item.maxPoints,
-      currentPoints:row.projectedCurrent,offerPoints:row.actual??row.projectedOffer,currentPending:row.currentPending,offerPending:row.offerPending}));
+      currentPoints:row.projectedCurrent,offerPoints:row.offerPoints,currentPending:row.currentPending,offerPending:row.offerPending,
+      ...(row.offerPending&&row.hasKnown?{offerKnownPoints:row.knownPoints}:{})}));
     const offerPoints=rows.reduce((sum,row)=>sum+row.offerPoints,0),currentPoints=rows.reduce((sum,row)=>sum+row.currentPoints,0);
     const offerGlobal=global.projected;
     const delta=displayRound(offerGlobal-referenceScore);
