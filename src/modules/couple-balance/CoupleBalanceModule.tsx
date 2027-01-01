@@ -10,7 +10,7 @@ import "./workspace.css";
 const api = "/api/couple-balance";
 const PAGE_SIZE = 50;
 const searchable = (value: string) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("es").trim();
-type Draft = { id: string; kind: EntryKind; date: string; concept: string; amount: string; from: Account | ""; to: Account | ""; editing: boolean; expenseId?: string; max?: number; returnGlobal?: boolean; creditedTo?: "first" | "second"; chooseKind?: boolean };
+type Draft = { id: string; kind: EntryKind; date: string; concept: string; amount: string; from: Account | ""; to: Account | ""; editing: boolean; expenseId?: string; max?: number; returnGlobal?: boolean; creditedTo?: "first" | "second"; newEntry?: boolean };
 type Modal = { type: "entry"; draft: Draft } | { type: "detail"; id: string } | { type: "global" } | { type: "balance" } | { type: "names"; names: Names } | { type: "delete"; entry: Movement };
 function blank(kind: EntryKind, transfer?: Transfer, returnGlobal = false): Draft {
   return { id: crypto.randomUUID(), kind, date: today(), concept: kind === "transfer" ? "Liquidación" : "", amount: transfer ? inputAmount(transfer.cents) : "", from: transfer?.from ?? "", to: transfer?.to ?? "", editing: false, max: transfer?.cents, returnGlobal };
@@ -66,18 +66,17 @@ function AccountMark({ account, names, small = false }: { account: Account; name
   return <span className={"cd-avatar" + (small ? " cd-avatar-sm" : "")} data-account={account} aria-hidden="true">{account === "joint" ? <Users size={small ? 12 : 17}/> : initials}</span>;
 }
 
-function AccountChoice({ label, names, value, disabled, onChange }: { label: string; names: Names; value: Account | ""; disabled?: boolean; onChange: (value: Account) => void }) {
-  return <fieldset className="cd-choice">
-    <legend>{label}</legend>
-    <div className="cd-choice-row">
-      {accounts.map(account => <label key={account} className={value === account ? "cd-selected" : ""} title={accountName(names, account)}>
-        <input type="radio" name={label} value={account} checked={value === account} disabled={disabled} onChange={() => onChange(account)} required/>
-        <AccountMark account={account} names={names}/>
-        <span className="cd-choice-name">{accountName(names, account)}</span>
-        {value === account && <Check size={14} className="cd-choice-check"/>}
-      </label>)}
-    </div>
-  </fieldset>;
+function AccountSelect({ label, names, value, disabled, onChange }: { label: string; names: Names; value: Account | ""; disabled?: boolean; onChange: (value: Account) => void }) {
+  return <label className="cd-account-field">
+    <span>{label}</span>
+    <span className="cd-select-control">
+      <select aria-label={label} value={value} data-empty={!value} disabled={disabled} required onChange={event => onChange(event.target.value as Account)}>
+        <option value="" disabled>Seleccionar cuenta</option>
+        {accounts.map(account => <option key={account} value={account}>{accountName(names, account)}</option>)}
+      </select>
+      <ChevronDown size={17} aria-hidden="true"/>
+    </span>
+  </label>;
 }
 
 export function CoupleBalanceModule() {
@@ -214,7 +213,7 @@ export function CoupleBalanceModule() {
     if (max !== undefined && cents > max) { setModalError("El importe no puede superar " + money(max) + "."); return; }
     const common = { id: draft.id, date: draft.date, concept: draft.concept.trim(), cents, from: draft.from, to: draft.to };
     const entry: FinancialMovement = draft.kind === "expense" ? { ...common, kind: "expense" } : { ...common, kind: "transfer", ...(draft.expenseId ? { expenseId: draft.expenseId } : {}), ...(draft.creditedTo ? { creditedTo: draft.creditedTo } : {}) };
-    void mutate({ revision, op: "save", entry }, draft.returnGlobal ? { type: "global" } : null, draft.chooseKind ? draft.kind : undefined);
+    void mutate({ revision, op: "save", entry }, draft.returnGlobal ? { type: "global" } : null, draft.newEntry ? draft.kind : undefined);
   }
   const enabled = !readOnly && !refreshing && !error && reconciled.valid;
   const modalFeedback = <>{modalError && <p className="cd-error" role="alert">{modalError}</p>}{stale && <button className="cd-secondary" type="button" onClick={() => { close(); void refresh(); }}>Cerrar y actualizar saldo</button>}</>;
@@ -248,7 +247,7 @@ export function CoupleBalanceModule() {
         </nav>
         <div className="cd-ledger-actions">
           <button className={"cd-icon cd-filter-button" + (filterOpen ? " cd-filter-active" : "")} aria-label={filterOpen ? "Cerrar búsqueda y limpiar filtros" : "Buscar y filtrar"} aria-expanded={filterOpen} aria-controls={filterOpen ? "cd-filters" : undefined} title={filterOpen ? "Cerrar búsqueda y limpiar filtros" : "Buscar y filtrar"} onClick={toggleFilters}>{filterOpen ? <X size={19}/> : <Search size={19}/>}</button>
-          {!readOnly && <button className="cd-new" aria-label="Nuevo movimiento" disabled={!enabled} onClick={() => open({ type: "entry", draft: { ...blank("expense"), chooseKind: true } })}><Plus size={19}/><span>Nuevo</span></button>}
+          {!readOnly && <button className="cd-new" aria-label="Nuevo gasto" disabled={!enabled} onClick={() => open({ type: "entry", draft: { ...blank("expense"), newEntry: true } })}><Plus size={19}/><span>Nuevo</span></button>}
         </div>
       </div>
       {filterOpen && <div className="cd-filters" id="cd-filters">
@@ -290,7 +289,7 @@ export function CoupleBalanceModule() {
       {notice && <span className="cd-notice" role="status"><Check size={15}/>{notice}</span>}
     </div>
 
-    {modal && <Sheet title={modal.type === "names" ? "Configurar nombres" : modal.type === "balance" ? "Balance de cuentas" : modal.type === "global" ? "Liquidación global" : modal.type === "detail" ? "Detalle del movimiento" : modal.type === "delete" ? "Eliminar movimiento" : modal.draft.expenseId ? (modal.draft.editing ? "Editar pago individual" : "Liquidar gasto") : modal.draft.editing ? "Editar movimiento" : modal.draft.chooseKind ? "Nuevo movimiento" : modal.draft.kind === "transfer" ? "Registrar pago" : "Nuevo gasto"} busy={busy} onClose={close}>
+    {modal && <Sheet title={modal.type === "names" ? "Configurar nombres" : modal.type === "balance" ? "Balance de cuentas" : modal.type === "global" ? "Liquidación global" : modal.type === "detail" ? "Detalle del movimiento" : modal.type === "delete" ? "Eliminar movimiento" : modal.draft.expenseId ? (modal.draft.editing ? "Editar pago individual" : "Liquidar gasto") : modal.draft.editing ? "Editar movimiento" : modal.draft.kind === "transfer" ? (modal.draft.newEntry ? "Registrar devolución" : "Registrar pago") : "Nuevo gasto"} busy={busy} onClose={close}>
       {modal.type === "balance" && <div className="cd-form">
         <div className="cd-global-total"><span>Saldo neto por compensar</span><strong>{money(pending)}</strong></div>
         <div className="cd-balances" aria-label="Saldo de las cuentas">
@@ -318,7 +317,7 @@ export function CoupleBalanceModule() {
           </div>)}</> : <div className="cd-global-zero"><CircleCheck size={23}/><div><strong>{openCount ? "Sin transferencias necesarias" : "Todo compensado"}</strong><p>{openCount ? "Los gastos pendientes se contrarrestan. Puedes cerrarlos por compensación sin mover dinero." : "No hay importes pendientes."}</p></div></div>}
         {pending === 0 && openCount > 0 && !readOnly && <button className="cd-primary" disabled={!enabled || busy || stale} onClick={() => void mutate({ revision, op: "save", entry: { id: crypto.randomUUID(), kind: "offset", date: today(), concept: "Compensación de gastos" } }, { type: "global" })}>Compensar pendientes</button>}
         {modalFeedback}
-        {!readOnly && <button className="cd-secondary" disabled={!enabled} onClick={() => open({ type: "entry", draft: blank("transfer", undefined, true) })}><Plus size={16}/> Registrar otro pago</button>}
+        {!readOnly && <button className="cd-secondary" disabled={!enabled} onClick={() => open({ type: "entry", draft: { ...blank("transfer"), concept: "Devolución", newEntry: true } })}><Plus size={16}/> Registrar devolución</button>}
       </div>}
       {modal.type === "detail" && detail && <div className="cd-form">
         <div className="cd-detail-top"><strong>{detail.concept}</strong>{detail.kind !== "offset" && <span>{money(detail.cents)}</span>}</div>
@@ -339,32 +338,33 @@ export function CoupleBalanceModule() {
         {detail.kind === "expense" && movements.some(e => e.kind === "transfer" && e.expenseId === detail.id) && <p className="cd-hint">Para eliminar este gasto, elimina primero sus pagos individuales vinculados.</p>}
       </div>}
       {modal.type === "entry" && <form className="cd-form" onSubmit={event => submitEntry(event, modal.draft)}>
-        {modal.draft.chooseKind && <div className="cd-entry-tabs" role="group" aria-label="Tipo de movimiento">
-          <button type="button" aria-pressed={modal.draft.kind === "expense"} disabled={busy} onClick={() => { if (modal.draft.kind !== "expense") patchDraft({ kind: "expense", concept: "", from: "", to: "" }); }}><ShoppingBag size={16}/> Gasto</button>
-          <button type="button" aria-pressed={modal.draft.kind === "transfer"} disabled={busy} onClick={() => { if (modal.draft.kind !== "transfer") patchDraft({ kind: "transfer", concept: "Devolución", from: "", to: "" }); }}><ArrowLeftRight size={16}/> Devolución</button>
-        </div>}
-
         {(linked?.kind === "expense" || modal.draft.max !== undefined && modal.draft.kind === "transfer") && <div className="cd-pay-context">
           {linked?.kind === "expense" ? <><span>Gasto seleccionado</span><strong>{linked.concept}</strong></> : <span>Liquidación global</span>}
           {modal.draft.from && modal.draft.to && <div className="cd-detail-route"><span><AccountMark account={modal.draft.from} names={names}/>{name(modal.draft.from)}</span><ArrowRight size={17}/><span><AccountMark account={modal.draft.to} names={names}/>{name(modal.draft.to)}</span></div>}
         </div>}
-        {personalRepayment && <fieldset className="cd-destination">
-          <legend>¿Dónde se devuelve?</legend>
-          <label><input type="radio" name="payment-destination" checked={!modal.draft.creditedTo} disabled={busy} onChange={() => patchDraft({ to: personalRepayment.from, creditedTo: undefined })}/><span>A {name(personalRepayment.from)}</span></label>
-          <label><input type="radio" name="payment-destination" checked={!!modal.draft.creditedTo} disabled={busy} onChange={() => patchDraft({ to: "joint", creditedTo: personalRepayment.from as "first" | "second" })}/><span>En la conjunta, por acuerdo</span></label>
+        {personalRepayment && <div className="cd-destination">
+          <label>Destino del pago<span className="cd-select-control">
+            <select aria-label="Destino del pago" value={modal.draft.creditedTo ? "joint" : "personal"} disabled={busy} onChange={event => patchDraft(event.target.value === "joint" ? { to: "joint", creditedTo: personalRepayment.from as "first" | "second" } : { to: personalRepayment.from, creditedTo: undefined })}>
+              <option value="personal">A {name(personalRepayment.from)}</option>
+              <option value="joint">Conjunta, por acuerdo</option>
+            </select><ChevronDown size={17} aria-hidden="true"/>
+          </span></label>
           {modal.draft.creditedTo && <p className="cd-hint">Cuenta como devolución a {name(modal.draft.creditedTo)} y como su aportación a la conjunta. No genera una nueva deuda con la conjunta.</p>}
-        </fieldset>}
-        <div className="cd-entry-amount"><label>Importe (€)<span className="cd-amount-field"><input aria-label="Importe (€)" inputMode="decimal" value={modal.draft.amount} required placeholder="0,00" maxLength={10} style={{width: Math.max(4, Math.min(10, modal.draft.amount.length || 4)) + "ch"}} data-long={modal.draft.amount.length > 7} onChange={event => patchDraft({ amount: event.target.value })}/><span>€</span></span></label></div>
+        </div>}
+        {!modal.draft.expenseId && <label>Concepto<input value={modal.draft.concept} required maxLength={120} placeholder={modal.draft.kind === "expense" ? "Ej. Supermercado" : "Devolución"} disabled={busy} onChange={event => patchDraft({ concept: event.target.value })}/></label>}
         <div className="cd-entry-fields">
-          {!modal.draft.expenseId && <label>Concepto<input value={modal.draft.concept} required maxLength={120} placeholder={modal.draft.kind === "expense" ? "Ej. Supermercado" : "Liquidación"} onChange={event => patchDraft({ concept: event.target.value })}/></label>}
-          <label className="cd-date-field">Fecha<input type="date" value={modal.draft.date} min="1900-01-01" max="9999-12-31" required onChange={event => patchDraft({ date: event.target.value })}/></label>
+          <label className="cd-entry-amount">Importe<span className="cd-amount-control">
+            <input aria-label="Importe (€)" inputMode="decimal" value={modal.draft.amount} required placeholder="0,00" maxLength={10} disabled={busy} onChange={event => patchDraft({ amount: event.target.value })} onBlur={() => { const cents = parseCents(modal.draft.amount); if (cents !== null) patchDraft({ amount: inputAmount(cents) }); }}/>
+            <span aria-hidden="true">€</span>
+          </span></label>
+          <label className="cd-date-field">Fecha<input type="date" value={modal.draft.date} min="1900-01-01" max="9999-12-31" required disabled={busy} onChange={event => patchDraft({ date: event.target.value })}/></label>
         </div>
-        {!modal.draft.expenseId && modal.draft.max === undefined && <>
-          <AccountChoice label={modal.draft.kind === "expense" ? "¿Quién pagó?" : "¿Desde qué cuenta?"} names={names} value={modal.draft.from} disabled={busy} onChange={from => patchDraft({ from, ...(from === modal.draft.to ? { to: "" } : {}) })}/>
-          <AccountChoice label={modal.draft.kind === "expense" ? "¿A quién correspondía?" : "¿Quién recibió el dinero?"} names={names} value={modal.draft.to} disabled={busy} onChange={to => patchDraft({ to, ...(to === modal.draft.from ? { from: "" } : {}) })}/>
-        </>}
+        {!modal.draft.expenseId && modal.draft.max === undefined && <div className="cd-account-fields">
+          <AccountSelect label={modal.draft.kind === "expense" ? "¿Quién pagó?" : "¿Desde qué cuenta?"} names={names} value={modal.draft.from} disabled={busy} onChange={from => patchDraft({ from, ...(from === modal.draft.to ? { to: "" } : {}) })}/>
+          <AccountSelect label={modal.draft.kind === "expense" ? "¿A quién correspondía?" : "¿Quién recibió el dinero?"} names={names} value={modal.draft.to} disabled={busy} onChange={to => patchDraft({ to, ...(to === modal.draft.from ? { from: "" } : {}) })}/>
+        </div>}
         {modal.draft.kind === "expense" && modal.draft.from && modal.draft.to && <div className="cd-note">{name(modal.draft.to)} debe a {name(modal.draft.from)}{parseCents(modal.draft.amount) ? " " + money(parseCents(modal.draft.amount)!) : " el importe completo"}.</div>}
-        {modal.draft.kind === "transfer" && !modal.draft.creditedTo && <div className="cd-note">{modal.draft.from && modal.draft.to ? <>{name(modal.draft.from)} devuelve {parseCents(modal.draft.amount) ? money(parseCents(modal.draft.amount)!) : "el importe"} a {name(modal.draft.to)}. {modal.draft.expenseId ? "Registra solo lo que ya se ha devuelto." : "Se ajustan los saldos reales sin vincularlo a un gasto concreto."}</> : "Registra una devolución o ingreso que ya se haya realizado."}</div>}
+        {modal.draft.kind === "transfer" && !modal.draft.creditedTo && !modal.draft.expenseId && modal.draft.max === undefined && <div className="cd-note">{modal.draft.from && modal.draft.to ? <>{name(modal.draft.from)} devuelve {parseCents(modal.draft.amount) ? money(parseCents(modal.draft.amount)!) : "el importe"} a {name(modal.draft.to)}. Se ajustan los saldos de las cuentas indicadas.</> : "Registra una devolución o ingreso que ya se haya realizado."}</div>}
         {modalFeedback}
         <div className="cd-form-actions"><button type="submit" className="cd-primary" disabled={busy || stale}>{busy ? "Guardando…" : modal.draft.kind === "transfer" ? "Guardar pago" : "Guardar gasto"}</button></div>
       </form>}

@@ -43,7 +43,7 @@ try {
   const button = name => page.getByRole("button",{name,exact:true});
   const dialog = () => page.getByRole("dialog");
   await page.goto(origin);
-  await button("Nuevo movimiento").waitFor();
+  await button("Nuevo gasto").waitFor();
   await button("Ver balance de cuentas").click();
   await button("Configurar nombres").click();
   await dialog().getByLabel("Persona 1").fill("Alex");
@@ -54,7 +54,7 @@ try {
   const fits = async()=>{const g=await geometry();assert.ok(g.w<=g.vw+1&&g.h<=g.vh+1&&g.dialogs.every(d=>d.s<=d.w+1),JSON.stringify(g));};
   // The dialog must stay centered, inset from the viewport edges, and
   // scroll internally even in a short landscape or compact phone viewport.
-  await button("Nuevo movimiento").click();
+  await button("Nuevo gasto").click();
   for(const size of [{width:390,height:844},{width:320,height:568},{width:844,height:390},{width:1440,height:900}]) {
     await page.setViewportSize(size);
     await page.waitForFunction(()=>{
@@ -67,6 +67,22 @@ try {
   }
   await button("Cerrar").click();
   await page.setViewportSize({width:390,height:844});
+  // The expense form is dedicated to expenses; typing or normalizing an
+  // amount must not resize its input or displace the currency suffix.
+  await button("Nuevo gasto").click();
+  assert.equal(await dialog().getByRole("button",{name:"Devolución",exact:true}).count(),0);
+  const amount=dialog().getByLabel("Importe (€)");
+  const fieldBefore=await amount.boundingBox();
+  await amount.fill("1234.5");
+  await dialog().getByLabel("Concepto").click();
+  assert.equal(await amount.inputValue(),"1234,50");
+  const fieldAfter=await amount.boundingBox();
+  assert.ok(Math.abs(fieldAfter.width-fieldBefore.width)<1);
+  await dialog().getByLabel("¿Quién pagó?").selectOption("first");
+  await dialog().getByLabel("¿A quién correspondía?").selectOption("joint");
+  await dialog().getByLabel("¿Quién pagó?").selectOption("joint");
+  assert.equal(await dialog().getByLabel("¿A quién correspondía?").inputValue(),"");
+  await button("Cerrar").click();
   // PayPong uses the exact shared primary and surface tokens, not a bespoke palette.
   for(const scheme of ["light","dark"]) {
     await page.emulateMedia({colorScheme:scheme});
@@ -78,11 +94,11 @@ try {
   }
   await page.emulateMedia({colorScheme:"light"});
   const addExpense=async(concept,amount,from="Alex",to="Conjunta")=>{
-    await button("Nuevo movimiento").click();
+    await button("Nuevo gasto").click();
     await dialog().getByLabel("Concepto").fill(concept);
     await dialog().getByLabel("Importe (€)").fill(amount);
-    await dialog().getByRole("group",{name:"¿Quién pagó?"}).getByRole("radio",{name:from}).check();
-    await dialog().getByRole("group",{name:"¿A quién correspondía?"}).getByRole("radio",{name:to}).check();
+    await dialog().getByLabel("¿Quién pagó?").selectOption({label:from});
+    await dialog().getByLabel("¿A quién correspondía?").selectOption({label:to});
     await fits();
     if(process.env.COUPLE_FORM_SCREENSHOT)await page.screenshot({path:process.env.COUPLE_FORM_SCREENSHOT});
     await button("Guardar gasto").click();
@@ -169,10 +185,10 @@ try {
   // Test the three reimbursement situations on an isolated fresh ledger.
   snapshot={...empty(),names:snapshot.names,revision:randomUUID()};
   await page.reload();
-  await button("Nuevo movimiento").waitFor();
+  await button("Nuevo gasto").waitFor();
   await addExpense("Compra personal adelantada","30,00","Alex","Sam");
   await button("Liquidar Compra personal adelantada").click();
-  await dialog().getByRole("radio",{name:"En la conjunta, por acuerdo"}).check();
+  await dialog().getByLabel("Destino del pago").selectOption("joint");
   await dialog().getByLabel("Importe (€)").fill("12,00");
   await dialog().getByText(/como su aportación a la conjunta/).waitFor();
   await fits();
@@ -188,13 +204,14 @@ try {
   await page.getByText("Sin gastos pendientes").waitFor();
   assert.deepEqual(balances(snapshot.movements),{first:0,second:0,joint:0});
   await addExpense("Compra desde conjunta","22,00","Conjunta","Sam");
-  await button("Nuevo movimiento").click();
-  await button("Devolución").click();
+  await button("Liquidación global").click();
+  await button("Registrar devolución").click();
   await dialog().getByLabel("Concepto").fill("Reintegro de compra");
   await dialog().getByLabel("Importe (€)").fill("22,00");
-  await dialog().getByRole("group",{name:"¿Desde qué cuenta?"}).getByRole("radio",{name:"Sam"}).check();
-  await dialog().getByRole("group",{name:"¿Quién recibió el dinero?"}).getByRole("radio",{name:"Conjunta"}).check();
+  await dialog().getByLabel("¿Desde qué cuenta?").selectOption({label:"Sam"});
+  await dialog().getByLabel("¿Quién recibió el dinero?").selectOption({label:"Conjunta"});
   await fits();
+  if(process.env.COUPLE_FORM_SCREENSHOT)await page.screenshot({path:process.env.COUPLE_FORM_SCREENSHOT.replace("-form.png","-repayment.png")});
   await button("Guardar pago").click();
   await dialog().waitFor({state:"hidden"});
   assert.deepEqual(balances(snapshot.movements),{first:0,second:0,joint:0});
@@ -211,10 +228,10 @@ try {
   await button("Guardar nombres").click();
   await dialog().waitFor({state:"hidden"});
   await page.setViewportSize({width:320,height:568});
-  await button("Nuevo movimiento").click();
+  await button("Nuevo gasto").click();
   await dialog().getByLabel("Importe (€)").fill("1000000,00");
-  await dialog().getByRole("group",{name:"¿Quién pagó?"}).getByRole("radio",{name:"Alejandro de la Fuente"}).check();
-  await dialog().getByRole("group",{name:"¿A quién correspondía?"}).getByRole("radio",{name:"Samantha Fernández"}).check();
+  await dialog().getByLabel("¿Quién pagó?").selectOption({label:"Alejandro de la Fuente"});
+  await dialog().getByLabel("¿A quién correspondía?").selectOption({label:"Samantha Fernández"});
   await fits();
   await button("Cerrar").click();
   // Restore short names for the dense synthetic fixture.
@@ -279,7 +296,7 @@ try {
   await button("Cerrar").click();
   await page.goto(origin+"/individual");
   await page.getByText("Un espacio para los dos").waitFor();
-  assert.equal(await button("Nuevo movimiento").count(),0);
+  assert.equal(await button("Nuevo gasto").count(),0);
   assert.deepEqual(errors,[]);
   console.log("PayPong: names, shared-only, selected expense, partial/full individual and global settlement, reload, linked deletion, 4 viewport sizes, 135-entry list, pagination, search, account filters and joint-account reimbursement passed.");
 } finally {
