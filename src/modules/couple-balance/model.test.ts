@@ -152,3 +152,37 @@ test("settling a random three-account ledger globally leaves no open expenses", 
     assert.ok([...result.expenses.values()].every(s=>s.remaining===0));
   }
 });
+
+test("returning a personal expense paid from the joint account is a normal linked reimbursement", () => {
+  const purchase=entry("joint","second",3000);
+  const payment: Payment={...entry("second","joint",3000,"transfer"),expenseId:purchase.id};
+  assert.deepEqual(balances([purchase,payment]),{first:0,second:0,joint:0});
+  assert.equal(reconcile([purchase,payment]).expenses.get(purchase.id)?.remaining,0);
+});
+
+test("by agreement, a joint deposit can be credited as a personal creditor's contribution", () => {
+  const expense=entry("first","second",3000);
+  const payment: Payment={...entry("second","joint",1200,"transfer"),expenseId:expense.id,creditedTo:"first"};
+  assert.deepEqual(validateEntry(payment),payment);
+  assert.deepEqual(balances([expense,payment]),{first:1800,second:-1800,joint:0});
+  const first=reconcile([expense,payment]);
+  assert.equal(first.valid,true);
+  assert.equal(first.expenses.get(expense.id)?.remaining,1800);
+  const direct: Payment={...entry("second","first",1800,"transfer"),expenseId:expense.id};
+  assert.deepEqual(balances([expense,payment,direct]),{first:0,second:0,joint:0});
+  assert.equal(reconcile([expense,payment,direct]).expenses.get(expense.id)?.remaining,0);
+  const snapshot={...empty(),movements:[expense,payment],revision:uuid()};
+  const restored=applyMutation(snapshot,{revision:snapshot.revision,op:"delete",id:payment.id},uuid())!;
+  assert.equal(reconcile(restored.movements).expenses.get(expense.id)?.remaining,3000);
+  assert.equal(applyMutation(snapshot,{revision:snapshot.revision,op:"save",entry:{...payment,cents:3001}},uuid()),null);
+  for (const bad of [{...payment,expenseId:undefined},{...payment,to:"first"},{...payment,creditedTo:"second"},{...expense,creditedTo:"second"},{...payment,from:"joint"}]) assert.equal(validateEntry(bad),null);
+  assert.equal(reconcile([expense,{...payment,creditedTo:undefined}]).valid,false);
+});
+
+test("an ordinary deposit in the joint account does not silently waive personal debt", () => {
+  const expense=entry("first","second",3000);
+  const deposit=entry("second","joint",3000,"transfer");
+  assert.deepEqual(balances([expense,deposit]),{first:3000,second:0,joint:-3000});
+  assert.equal(reconcile([expense,deposit]).expenses.get(expense.id)?.remaining,3000);
+  assert.deepEqual(suggestedTransfers([expense,deposit]),[{from:"joint",to:"first",cents:3000}]);
+});

@@ -7,7 +7,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { applyMutation, empty, today, validateMutation } from "../../src/modules/couple-balance/model.ts";
+import { applyMutation, balances, empty, today, validateMutation } from "../../src/modules/couple-balance/model.ts";
 
 const out = await mkdtemp(join(tmpdir(), "couple-balance-qa-"));
 await build({ stdin: { contents: `import {createRoot} from "react-dom/client"; import {CoupleBalanceModule} from "./src/modules/couple-balance/CoupleBalanceModule";
@@ -43,18 +43,18 @@ try {
   const button = name => page.getByRole("button",{name,exact:true});
   const dialog = () => page.getByRole("dialog");
   await page.goto(origin);
-  await button("Nuevo gasto").waitFor();
+  await button("Nuevo movimiento").waitFor();
   await button("Ver balance de cuentas").click();
   await button("Configurar nombres").click();
   await dialog().getByLabel("Persona 1").fill("Alex");
   await dialog().getByLabel("Persona 2").fill("Sam");
   await button("Guardar nombres").click();
   await dialog().waitFor({state:"hidden"});
-  const geometry = async()=>page.evaluate(()=>({w:document.documentElement.scrollWidth,vw:innerWidth,h:document.documentElement.scrollHeight,vh:innerHeight,dialogs:[...document.querySelectorAll("dialog[open]")].map(d=>({w:d.clientWidth,s:d.scrollWidth}))}));
+  const geometry = async()=>page.evaluate(()=>({w:document.documentElement.scrollWidth,vw:innerWidth,h:document.documentElement.scrollHeight,vh:innerHeight,dialogs:[...document.querySelectorAll("dialog[open],dialog[open] .cd-sheet-body")].map(d=>({w:d.clientWidth,s:d.scrollWidth}))}));
   const fits = async()=>{const g=await geometry();assert.ok(g.w<=g.vw+1&&g.h<=g.vh+1&&g.dialogs.every(d=>d.s<=d.w+1),JSON.stringify(g));};
   // The dialog must stay centered, inset from the viewport edges, and
   // scroll internally even in a short landscape or compact phone viewport.
-  await button("Nuevo gasto").click();
+  await button("Nuevo movimiento").click();
   for(const size of [{width:390,height:844},{width:320,height:568},{width:844,height:390},{width:1440,height:900}]) {
     await page.setViewportSize(size);
     await page.waitForFunction(()=>{
@@ -78,7 +78,7 @@ try {
   }
   await page.emulateMedia({colorScheme:"light"});
   const addExpense=async(concept,amount,from="Alex",to="Conjunta")=>{
-    await button("Nuevo gasto").click();
+    await button("Nuevo movimiento").click();
     await dialog().getByLabel("Concepto").fill(concept);
     await dialog().getByLabel("Importe (€)").fill(amount);
     await dialog().getByRole("group",{name:"¿Quién pagó?"}).getByRole("radio",{name:from}).check();
@@ -166,6 +166,60 @@ try {
   await page.getByRole("button",{name:/^Pendientes/}).click();
   await button("Liquidar Farmacia").waitFor();
   assert.equal(await button("Liquidar Supermercado").count(),0);
+  // Test the three reimbursement situations on an isolated fresh ledger.
+  snapshot={...empty(),names:snapshot.names,revision:randomUUID()};
+  await page.reload();
+  await button("Nuevo movimiento").waitFor();
+  await addExpense("Compra personal adelantada","30,00","Alex","Sam");
+  await button("Liquidar Compra personal adelantada").click();
+  await dialog().getByRole("radio",{name:"En la conjunta, por acuerdo"}).check();
+  await dialog().getByLabel("Importe (€)").fill("12,00");
+  await dialog().getByText(/como su aportación a la conjunta/).waitFor();
+  await fits();
+  if(process.env.COUPLE_FORM_SCREENSHOT)await page.screenshot({path:process.env.COUPLE_FORM_SCREENSHOT.replace("-form.png","-joint-payment.png")});
+  await button("Guardar pago").click();
+  await dialog().waitFor({state:"hidden"});
+  assert.equal(snapshot.movements.at(-1).to,"joint");
+  assert.equal(snapshot.movements.at(-1).creditedTo,"first");
+  assert.deepEqual(balances(snapshot.movements),{first:1800,second:-1800,joint:0});
+  await button("Liquidar Compra personal adelantada").click();
+  assert.equal(await dialog().getByLabel("Importe (€)").inputValue(),"18,00");
+  await button("Guardar pago").click();
+  await page.getByText("Sin gastos pendientes").waitFor();
+  assert.deepEqual(balances(snapshot.movements),{first:0,second:0,joint:0});
+  await addExpense("Compra desde conjunta","22,00","Conjunta","Sam");
+  await button("Nuevo movimiento").click();
+  await button("Devolución").click();
+  await dialog().getByLabel("Concepto").fill("Reintegro de compra");
+  await dialog().getByLabel("Importe (€)").fill("22,00");
+  await dialog().getByRole("group",{name:"¿Desde qué cuenta?"}).getByRole("radio",{name:"Sam"}).check();
+  await dialog().getByRole("group",{name:"¿Quién recibió el dinero?"}).getByRole("radio",{name:"Conjunta"}).check();
+  await fits();
+  await button("Guardar pago").click();
+  await dialog().waitFor({state:"hidden"});
+  assert.deepEqual(balances(snapshot.movements),{first:0,second:0,joint:0});
+  assert.equal(snapshot.movements.at(-1).to,"joint");
+  assert.equal(snapshot.movements.at(-1).creditedTo,undefined);
+  await button("Ver Reintegro de compra").waitFor();
+  await button("Pendientes").click();
+  await page.getByText("Sin gastos pendientes").waitFor();
+  // Long names and amounts must not create horizontal scroll in forms.
+  await button("Ver balance de cuentas").click();
+  await button("Configurar nombres").click();
+  await dialog().getByLabel("Persona 1").fill("Alejandro de la Fuente");
+  await dialog().getByLabel("Persona 2").fill("Samantha Fernández");
+  await button("Guardar nombres").click();
+  await dialog().waitFor({state:"hidden"});
+  await page.setViewportSize({width:320,height:568});
+  await button("Nuevo movimiento").click();
+  await dialog().getByLabel("Importe (€)").fill("1000000,00");
+  await dialog().getByRole("group",{name:"¿Quién pagó?"}).getByRole("radio",{name:"Alejandro de la Fuente"}).check();
+  await dialog().getByRole("group",{name:"¿A quién correspondía?"}).getByRole("radio",{name:"Samantha Fernández"}).check();
+  await fits();
+  await button("Cerrar").click();
+  // Restore short names for the dense synthetic fixture.
+  await page.setViewportSize({width:390,height:844});
+  snapshot={...snapshot,names:{first:"Alex",second:"Sam"}};
   // Scale check: more than two pages, varied directions, names and dates, and a
   // matching item outside the first page. All entries use disposable fixture data.
   const concepts = ["Supermercado","Gasolina","Farmacia","Panadería","Restaurante","Regalo","Parking","Material infantil","Café","Compra hogar"];
@@ -225,9 +279,9 @@ try {
   await button("Cerrar").click();
   await page.goto(origin+"/individual");
   await page.getByText("Un espacio para los dos").waitFor();
-  assert.equal(await button("Nuevo gasto").count(),0);
+  assert.equal(await button("Nuevo movimiento").count(),0);
   assert.deepEqual(errors,[]);
-  console.log("PayPong: names, shared-only, selected expense, partial/full individual and global settlement, reload, linked deletion, 4 viewport sizes, 135-entry list, pagination, search and account filters passed.");
+  console.log("PayPong: names, shared-only, selected expense, partial/full individual and global settlement, reload, linked deletion, 4 viewport sizes, 135-entry list, pagination, search, account filters and joint-account reimbursement passed.");
 } finally {
   await browser.close(); await new Promise(r=>server.close(r)); await rm(out,{recursive:true,force:true});
 }

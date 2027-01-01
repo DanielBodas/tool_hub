@@ -97,7 +97,6 @@ body:has(.cd-workspace) { height:100dvh;min-height:0;overflow:hidden; }
 .cd-empty strong { font-size:17px;font-weight:700;color:var(--cd-text);letter-spacing:-.02em; }
 .cd-empty > span { font-size:13px;max-width:260px;line-height:1.45; }
 .cd-new { display:flex;align-items:center;justify-content:center;gap:5px;min-height:40px;padding:7px 12px;background:var(--cd-cta);color:var(--cd-cta-text);border-radius:10px;font-size:13px!important;font-weight:700!important;white-space:nowrap; }
-.cd-new-short { display:none; }
 .cd-load-more { display:flex;justify-content:center;align-items:center;gap:8px;flex:none;min-height:45px;padding:8px 10px;margin:6px 0;color:var(--cd-accent);background:var(--cd-soft);border-radius:9px;font-size:13px!important;font-weight:650!important; }
 .cd-load-more span { color:var(--cd-muted);font-size:11px;font-weight:400; }
 .cd-notice { position:absolute;z-index:2;bottom:15px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:9px 13px;background:var(--cd-surface);color:var(--cd-green);border:1px solid var(--cd-line);border-radius:10px;box-shadow:0 4px 20px #0002;white-space:nowrap;font-size:12px;pointer-events:none; }
@@ -115,27 +114,29 @@ body:has(.cd-workspace) { height:100dvh;min-height:0;overflow:hidden; }
 .cd-config a { color:var(--cd-accent);text-decoration:underline; }
 /* Native sheet: same visual system, with a large amount entry instead of
    dense, nested boxes. */
-.cd-sheet { position:fixed;inset:var(--cd-dialog-center,50%) 0 auto;margin:0 auto;transform:translateY(-50%);padding:0;width:min(448px,calc(100% - 24px));max-width:calc(100% - 24px);max-height:var(--cd-dialog-height,calc(100dvh - 24px));overflow-y:auto;overscroll-behavior:contain;background:var(--cd-surface);color:var(--cd-text);border:1px solid var(--cd-line);border-radius:16px;box-shadow:0 24px 70px #0005; }
+.cd-sheet { position:fixed;inset:var(--cd-dialog-center,50%) 0 auto;margin:0 auto;transform:translateY(-50%);padding:0;width:min(448px,calc(100% - 24px));max-width:calc(100% - 24px);max-height:var(--cd-dialog-height,calc(100dvh - 24px));overflow:hidden;overscroll-behavior:contain;background:var(--cd-surface);color:var(--cd-text);border:1px solid var(--cd-line);border-radius:16px;box-shadow:0 24px 70px #0005; }
 .cd-sheet::backdrop { background:#0008; }
-.cd-sheet-inner { padding:21px; }
-.cd-sheet-head { display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:18px; }
+.cd-sheet-inner { display:flex;flex-direction:column;max-height:calc(var(--cd-dialog-height,calc(100dvh - 24px)) - 2px);min-height:0; }
+.cd-sheet-body { min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:13px 18px 18px; }
+.cd-sheet-head { display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;padding:7px 18px;border-bottom:1px solid var(--border); }
 .cd-sheet-head h2 { font-size:18px;font-weight:700;letter-spacing:-.025em;margin:0;line-height:1.2;outline:none; }
-.cd-form { display:grid;gap:14px;min-width:0; }
+.cd-form { display:grid;gap:12px;min-width:0; }
 .cd-form > label,.cd-entry-fields > label,.cd-entry-amount > label { display:grid;gap:6px;font-size:12px;font-weight:650;min-width:0;color:var(--cd-muted); }
 .cd-form input:not([type=radio]) { min-width:0;width:100%;max-width:100%;min-height:42px;border-radius:11px;border:1px solid var(--cd-line);padding:10px 12px;font-size:16px;font-weight:500;color:var(--cd-text);background:var(--cd-bg); }
 .cd-form input[type=date] { appearance:none; padding-inline:12px; }
-.cd-entry-amount { background:var(--cd-soft);border-radius:16px;padding:13px 16px;text-align:center; }
+.cd-entry-amount { background:var(--cd-soft);border-radius:16px;padding:9px 12px;text-align:center; }
 .cd-entry-amount > label { color:var(--cd-accent); }
 .cd-amount-field { display:flex;align-items:baseline;justify-content:center;gap:7px;min-width:0; }
 .cd-amount-field > span { font-size:28px;font-weight:600;color:var(--cd-accent); }
-.cd-amount-field input:not([type=radio]) { border:0;background:transparent;padding:0 2px;min-height:48px;width:min(78%,200px);text-align:right;color:var(--cd-accent);font-size:40px;font-weight:750;letter-spacing:-.055em;font-variant-numeric:tabular-nums; }
+.cd-amount-field input:not([type=radio]) { border:0;background:transparent;padding:0 2px;min-height:43px;max-width:82%;text-align:right;color:var(--cd-accent);font-size:40px;font-weight:750;letter-spacing:-.055em;font-variant-numeric:tabular-nums; }
+.cd-amount-field input[data-long=true]:not([type=radio]) { font-size:30px; }
 .cd-amount-field input::placeholder { color:var(--cd-muted);opacity:.65; }
 .cd-choice { min-width:0;border:0;margin:0;padding:0; }
 .cd-choice legend { font-size:12px;font-weight:680;margin-bottom:7px;color:var(--cd-muted); }
 .cd-choice-row { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px; }
-.cd-choice-row label { display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:59px;padding:7px 4px;border:1px solid var(--cd-line);border-radius:11px;color:var(--cd-text);font-size:12px;font-weight:650;position:relative;cursor:pointer;background:var(--cd-bg); }
-.cd-choice-row .cd-avatar { width:29px;height:29px;font-size:11px; }
-.cd-choice-name { max-width:100%;text-overflow:ellipsis;overflow:hidden;white-space:nowrap; }
+.cd-choice-row label { display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:53px;padding:5px 4px;border:1px solid var(--cd-line);border-radius:11px;color:var(--cd-text);font-size:12px;font-weight:650;position:relative;cursor:pointer;background:var(--cd-bg); }
+.cd-choice-row .cd-avatar { width:25px;height:25px;font-size:11px; }
+.cd-choice-name { max-width:100%;overflow-wrap:anywhere;line-height:1.15;text-align:center; }
 .cd-choice-row input { position:absolute;inset:0;opacity:0;cursor:pointer;width:100%;height:100%; }
 .cd-choice-row label:has(input:disabled) { opacity:.4;cursor:default; }
 .cd-choice-row label:has(input:focus-visible) { outline:2px solid var(--cd-focus);outline-offset:2px; }
@@ -196,8 +197,6 @@ body:has(.cd-workspace) { height:100dvh;min-height:0;overflow:hidden; }
   .cd-nav-item { flex:1;padding:6px 9px;font-size:12px!important; }
   .cd-ledger-actions { gap:5px; }
   .cd-new { padding:7px 9px; }
-  .cd-new-long { display:none; }
-  .cd-new-short { display:inline; }
   .cd-movement { gap:7px;padding:6px 0;min-height:48px; }
   .cd-movement-main { gap:7px; }
   .cd-movement-symbol { width:31px;height:31px;border-radius:10px; }
@@ -206,10 +205,10 @@ body:has(.cd-workspace) { height:100dvh;min-height:0;overflow:hidden; }
   .cd-row-pay { width:62px;min-height:38px;padding:6px 5px;font-size:11px!important; }
   .cd-row-pay svg { display:none; }
   .cd-row-detail { width:62px;padding-right:6px; }
-  .cd-sheet-inner { padding:17px 16px; }
-  .cd-sheet-head { margin-bottom:13px; }
-  .cd-form { gap:12px; }
-  .cd-entry-amount { padding:11px 12px; }
+  .cd-sheet-body { padding:10px 13px 13px; }
+  .cd-sheet-head { padding:6px 13px; }
+  .cd-form { gap:10px; }
+  .cd-entry-amount { padding:8px 10px; }
 }
 @media (max-width:365px) {
   .cd-balance-panel { padding:0 8px;gap:6px; }
@@ -241,3 +240,12 @@ body:has(.cd-workspace) { height:100dvh;min-height:0;overflow:hidden; }
   .cd-ledger { padding:5px 10px 0;gap:3px; }
 }
 @media (prefers-reduced-motion:reduce) { .cd-spin { animation:none; }.cd-progress span { transition:none; } }
+
+.cd-entry-tabs { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:3px;background:var(--muted);border-radius:10px; }
+.cd-entry-tabs button { display:flex;align-items:center;justify-content:center;gap:6px;min-height:37px;padding:5px;color:var(--muted-foreground);background:transparent;border-radius:8px;font-size:13px!important;font-weight:650!important; }
+.cd-entry-tabs button[aria-pressed=true] { color:var(--primary);background:var(--card);box-shadow:0 1px 5px #0001; }
+.cd-destination { display:grid;gap:6px;padding:0;border:0;min-width:0; }
+.cd-destination legend { font-size:12px;font-weight:650;color:var(--muted-foreground);margin-bottom:5px; }
+.cd-destination label { display:flex;align-items:center;gap:8px;min-height:36px;border:1px solid var(--border);padding:6px 9px;border-radius:9px;font-size:12px;font-weight:600;cursor:pointer; }
+.cd-destination label:has(input:checked) { background:var(--cd-soft);border-color:var(--primary);color:var(--primary); }
+.cd-destination input { accent-color:var(--primary);flex:none;width:16px;height:16px; }

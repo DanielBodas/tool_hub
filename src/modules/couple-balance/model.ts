@@ -4,7 +4,10 @@ export type Names = Record<"first" | "second", string>;
 export type EntryKind = "expense" | "transfer";
 type Base = { id: string; date: string; concept: string };
 export type Expense = Base & { kind: "expense"; cents: number; from: Account; to: Account };
-export type Payment = Base & { kind: "transfer"; cents: number; from: Account; to: Account; expenseId?: string };
+// A linked reimbursement can be deposited into the joint account by agreement.
+// creditedTo is the personal creditor whose contribution the deposit represents;
+// "to" always retains the actual bank destination for the audit trail.
+export type Payment = Base & { kind: "transfer"; cents: number; from: Account; to: Account; expenseId?: string; creditedTo?: "first" | "second" };
 export type Offset = Base & { kind: "offset" };
 export type FinancialMovement = Expense | Payment;
 export type Movement = FinancialMovement | Offset;
@@ -67,17 +70,20 @@ export function validateEntry(value: unknown): Movement | null {
   if (!object(value) || !id(value.id) || !isDate(value.date) || !label(value.concept, 120)) return null;
   const base = { id: value.id, date: value.date, concept: value.concept.trim() };
   if (value.kind === "offset") {
-    return value.expenseId === undefined && value.cents === undefined && value.from === undefined && value.to === undefined
+    return value.expenseId === undefined && value.creditedTo === undefined && value.cents === undefined && value.from === undefined && value.to === undefined
       ? { ...base, kind: "offset" } : null;
   }
   if ((value.kind !== "expense" && value.kind !== "transfer") ||
       typeof value.cents !== "number" || !Number.isSafeInteger(value.cents) ||
       value.cents <= 0 || value.cents > MAX_CENTS || !isAccount(value.from) ||
       !isAccount(value.to) || value.from === value.to ||
-      (value.expenseId !== undefined && (value.kind !== "transfer" || !id(value.expenseId)))) return null;
+      (value.expenseId !== undefined && (value.kind !== "transfer" || !id(value.expenseId))) ||
+      (value.creditedTo !== undefined && (value.kind !== "transfer" || !id(value.expenseId) || value.to !== "joint" ||
+        value.from === "joint" || (value.creditedTo !== "first" && value.creditedTo !== "second") || value.creditedTo === value.from))) return null;
   const financial = { ...base, cents: value.cents, from: value.from, to: value.to };
   return value.kind === "expense" ? { ...financial, kind: "expense" }
-    : { ...financial, kind: "transfer", ...(typeof value.expenseId === "string" ? { expenseId: value.expenseId } : {}) };
+    : { ...financial, kind: "transfer", ...(typeof value.expenseId === "string" ? { expenseId: value.expenseId } : {}),
+      ...(value.creditedTo === "first" || value.creditedTo === "second" ? { creditedTo: value.creditedTo } : {}) };
 }
 export function validateMutation(value: unknown): Mutation | null {
   if (!object(value) || (value.revision !== null && !id(value.revision))) return null;
@@ -94,6 +100,10 @@ export function validateMutation(value: unknown): Mutation | null {
   return null;
 }
 
+export function accountingRecipient(entry: FinancialMovement): Account {
+  return entry.kind === "transfer" && entry.creditedTo ? entry.creditedTo : entry.to;
+}
+
 // Positive balance means this account should receive money. Both paying an
 // expense on someone else's behalf and making a reimbursement credit the payer.
 export function balances(movements: Movement[]): Record<Account, number> {
@@ -101,7 +111,7 @@ export function balances(movements: Movement[]): Record<Account, number> {
   for (const movement of movements) {
     if (movement.kind === "offset") continue;
     result[movement.from] += movement.cents;
-    result[movement.to] -= movement.cents;
+    result[accountingRecipient(movement)] -= movement.cents;
   }
   return result;
 }
@@ -193,7 +203,7 @@ export function reconcile(movements: Movement[]): Reconciliation {
   for (const entry of movements) {
     if (entry.kind === "offset") { clearCycles(entry.id); continue; }
     net[entry.from] += entry.cents;
-    net[entry.to] -= entry.cents;
+    net[accountingRecipient(entry)] -= entry.cents;
     if (entry.kind === "expense") {
       const state: ExpenseState = { remaining: entry.cents, allocations: [] };
       expenses.set(entry.id, state);
@@ -212,10 +222,12 @@ export function reconcile(movements: Movement[]): Reconciliation {
       add(edge);
     } else if (entry.expenseId) {
       const edge = expenseEdges.get(entry.expenseId);
-      if (!edge || edge.from !== entry.from || edge.to !== entry.to || edge.remaining < entry.cents)
+      if (!edge || edge.from !== entry.from || edge.to !== accountingRecipient(entry) || edge.remaining < entry.cents ||
+          (entry.creditedTo && (entry.to !== "joint" || entry.from === "joint" || entry.creditedTo === entry.from)))
         return { valid: false, expenses };
       take(edge, entry.cents, entry.id, "individual");
     } else {
+      if (entry.creditedTo) return { valid: false, expenses };
       let remaining = entry.cents;
       while (remaining > 0) {
         const edges = path(entry.from, entry.to);
@@ -268,7 +280,7 @@ export function applyMutation(snapshot: Snapshot, mutation: Mutation, revision: 
 }
 export function expenseType(entry: Movement) {
   if (entry.kind === "offset") return "Compensación";
-  if (entry.kind === "transfer") return entry.expenseId ? "Pago individual" : "Pago global";
+  if (entry.kind === "transfer") return entry.creditedTo ? "Pago individual en conjunta" : entry.expenseId ? "Pago individual" : "Pago global";
   if (entry.to === "joint") return "Gasto conjunto";
   if (entry.from === "joint") return "Gasto personal desde conjunta";
   return "Adelanto personal";
