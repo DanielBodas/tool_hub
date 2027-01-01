@@ -3,7 +3,7 @@ import type { ToolMeta } from "@/config/tools";
 
 export const metadata: ToolMeta = {
   id: "couple-balance",
-  name: "EntreDos",
+  name: "PayPong",
   icon: ArrowLeftRight,
   category: "Finanzas",
   description: "Compensa adelantos personales y de la cuenta conjunta.",

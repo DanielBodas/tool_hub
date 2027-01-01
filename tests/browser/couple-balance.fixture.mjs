@@ -11,10 +11,10 @@ import { applyMutation, empty, validateMutation } from "../../src/modules/couple
 
 const out = await mkdtemp(join(tmpdir(), "couple-balance-qa-"));
 await build({ stdin: { contents: `import {createRoot} from "react-dom/client"; import {CoupleBalanceModule} from "./src/modules/couple-balance/CoupleBalanceModule";
-createRoot(document.getElementById("root")).render(<><header className="fixture-header">ToolHub · EntreDos</header><main id="app-workspace"><div className="tool-opening-content"><CoupleBalanceModule/></div></main></>);`, resolveDir: process.cwd(), loader:"tsx" }, bundle: true, jsx:"automatic", outfile:join(out,"app.js"),
+createRoot(document.getElementById("root")).render(<><header className="fixture-header">ToolHub · PayPong</header><main id="app-workspace"><div className="tool-opening-content"><CoupleBalanceModule/></div></main></>);`, resolveDir: process.cwd(), loader:"tsx" }, bundle: true, jsx:"automatic", outfile:join(out,"app.js"),
 plugins:[{name:"isolated-workspace",setup(b){b.onResolve({filter:/^@\/components\/WorkspaceProvider$/},()=>({path:"workspace",namespace:"fixture"}));b.onLoad({filter:/.*/,namespace:"fixture"},()=>({contents:'export function useWorkspace(){return {scopedFetch:fetch,readOnly:false,mode:location.pathname==="/individual"?"individual":"shared"}}',loader:"js"}));}}] });
 const globalCSS = (await readFile("src/app/globals.css","utf8")).replace(/@import "tailwindcss";/,"");
-const baseCSS = `*{box-sizing:border-box}body{margin:0}button,input{font:inherit}button{border:0;background:none;color:inherit}p,h2,fieldset,legend{margin:0}input{border:0;background:none;color:inherit}.fixture-header{flex:none;height:var(--app-header-height);padding:.5rem;background:var(--card)}#root,#app-workspace,.tool-opening-content{display:flex;flex-direction:column;flex:1;min-height:0}#root{height:100dvh}`;
+const baseCSS = `*{box-sizing:border-box}body{margin:0;--font-geist-sans:system-ui}button,input{font:inherit}button{border:0;background:none;color:inherit}p,h2,fieldset,legend{margin:0}input{border:0;background:none;color:inherit}.fixture-header{flex:none;height:var(--app-header-height);padding:.5rem;background:var(--card)}#root,#app-workspace,.tool-opening-content{display:flex;flex-direction:column;flex:1;min-height:0}#root{height:100dvh}`;
 const server = createServer(async (req,res)=>{
   if (req.url === "/app.js" || req.url === "/app.css") {
     res.setHeader("Content-Type",req.url.endsWith(".js")?"text/javascript":"text/css");
@@ -78,7 +78,9 @@ try {
   await dialog().waitFor({state:"hidden"});
   assert.equal(snapshot.movements[2].expenseId,target);
   assert.equal(snapshot.movements[2].cents,500);
-  await page.getByText("15,00 € pendientes",{exact:true}).waitFor();
+  await page.getByRole("progressbar",{name:"Importe liquidado"}).waitFor();
+  assert.equal(await page.getByRole("progressbar").getAttribute("aria-valuenow"),"500");
+  assert.equal(await page.locator('.cd-movement[data-status="partial"] .cd-movement-amount').textContent(),"15,00 €");
   // Visual review at the actual iPhone-sized viewport with active expenses,
   // not just an empty or completed ledger.
   for(const size of [{width:320,height:568},{width:390,height:844},{width:844,height:390},{width:1440,height:900}]) {
@@ -142,7 +144,7 @@ try {
   await page.getByText("Un espacio para los dos").waitFor();
   assert.equal(await button("Nuevo gasto").count(),0);
   assert.deepEqual(errors,[]);
-  console.log("EntreDos: names, shared-only, selected expense, partial/full individual and global settlement, reload, linked deletion and 3 viewport sizes passed.");
+  console.log("PayPong: names, shared-only, selected expense, partial/full individual and global settlement, reload, linked deletion and 4 viewport sizes passed.");
 } finally {
   await browser.close(); await new Promise(r=>server.close(r)); await rm(out,{recursive:true,force:true});
 }
