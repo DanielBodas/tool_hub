@@ -79,7 +79,11 @@ export function CoupleBalanceModule() {
       if (epoch === generation.current) { setLoading(false); setRefreshing(false); }
     }
   }, [scopedFetch]);
-  useEffect(() => { if (mode === "shared") void refresh(); return () => { generation.current++; }; }, [mode, refresh]);
+  const invalidate = useCallback(() => { generation.current++; }, []);
+  useEffect(() => {
+    const timer = mode === "shared" ? window.setTimeout(() => void refresh(), 0) : undefined;
+    return () => { window.clearTimeout(timer); invalidate(); };
+  }, [mode, refresh, invalidate]);
   useEffect(() => {
     if (modal || busy || mode !== "shared") return;
     const onFocus = () => { if (document.visibilityState === "visible") void refresh(); };
