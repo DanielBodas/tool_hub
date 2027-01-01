@@ -1,15 +1,17 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowRight, ArrowLeftRight, Check, ChevronRight, CircleCheck, Plus, RefreshCw, Search, Settings2, Trash2, Users, X, PencilLine, Wallet, ShoppingBag } from "lucide-react";
+import { ArrowRight, ArrowLeftRight, Check, ChevronDown, ChevronRight, CircleCheck, Plus, RefreshCw, Search, Settings2, Trash2, Users, X, PencilLine, Wallet, ShoppingBag } from "lucide-react";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import { ToolOpening } from "@/components/ToolOpening";
 import { accounts, accountName, balances, dateLabel, expenseStatus, expenseType, inputAmount, money, parseCents, reconcile, suggestedTransfers, today, validateNames, type Account, type EntryKind, type Expense, type FinancialMovement, type Movement, type Mutation, type Names, type Snapshot, type Transfer } from "./model";
 import "./workspace.css";
 
 const api = "/api/couple-balance";
+const PAGE_SIZE = 50;
+const searchable = (value: string) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("es").trim();
 type Draft = { id: string; kind: EntryKind; date: string; concept: string; amount: string; from: Account | ""; to: Account | ""; editing: boolean; expenseId?: string; max?: number; returnGlobal?: boolean };
-type Modal = { type: "entry"; draft: Draft } | { type: "detail"; id: string } | { type: "global" } | { type: "names"; names: Names } | { type: "delete"; entry: Movement };
+type Modal = { type: "entry"; draft: Draft } | { type: "detail"; id: string } | { type: "global" } | { type: "balance" } | { type: "names"; names: Names } | { type: "delete"; entry: Movement };
 function blank(kind: EntryKind, transfer?: Transfer, returnGlobal = false): Draft {
   return { id: crypto.randomUUID(), kind, date: today(), concept: kind === "transfer" ? "Liquidación" : "", amount: transfer ? inputAmount(transfer.cents) : "", from: transfer?.from ?? "", to: transfer?.to ?? "", editing: false, max: transfer?.cents, returnGlobal };
 }
@@ -70,8 +72,25 @@ export function CoupleBalanceModule() {
   const [modal, setModal] = useState<Modal | null>(null);
   const [tab, setTab] = useState<"pending" | "history">("pending");
   const [query, setQuery] = useState("");
+  const [accountFilter, setAccountFilter] = useState<Account | "all">("all");
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
+  const ledgerRef = useRef<HTMLDivElement>(null);
   const [notice, setNotice] = useState("");
   const reconciled = useMemo(() => reconcile(snapshot?.movements ?? []), [snapshot]);
+  const summary = useMemo(() => {
+    const movements = snapshot?.movements ?? [];
+    const net = balances(movements);
+    const transfers = suggestedTransfers(movements);
+    return {
+      net, transfers,
+      pending: transfers.reduce((sum, transfer) => sum + transfer.cents, 0),
+      ordered: movements.map((movement, index) => ({ movement, index }))
+        .sort((a, b) => b.movement.date.localeCompare(a.movement.date) || b.index - a.index)
+        .map(({ movement }) => movement),
+      byId: new Map(movements.map(m => [m.id, m])),
+    };
+  }, [snapshot]);
 
   const refresh = useCallback(async () => {
     const epoch = ++generation.current;
@@ -136,16 +155,23 @@ export function CoupleBalanceModule() {
 
   const { names, movements, revision } = snapshot;
   const name = (account: Account) => accountName(names, account);
-  const net = balances(movements);
-  const transfers = suggestedTransfers(movements);
-  const pending = transfers.reduce((sum, transfer) => sum + transfer.cents, 0);
+  const { net, transfers, pending, ordered, byId } = summary;
   const isPending = (entry: Movement) => entry.kind === "expense" && (reconciled.expenses.get(entry.id)?.remaining ?? entry.cents) > 0;
   const openCount = movements.filter(isPending).length;
-  const byId = new Map(movements.map(m => [m.id, m]));
-  const rows = movements.map((movement, index) => ({ movement, index }))
-    .filter(({ movement }) => (tab === "history" || isPending(movement)) && (!query.trim() || [movement.concept, ...(movement.kind === "offset" ? [] : [name(movement.from), name(movement.to)]), expenseType(movement)].join(" ").toLocaleLowerCase("es").includes(query.trim().toLocaleLowerCase("es"))))
-    .sort((a, b) => b.movement.date.localeCompare(a.movement.date) || b.index - a.index)
-    .map(({ movement }) => movement);
+  const normalizedQuery = searchable(query);
+  const rows = ordered.filter(movement => (tab === "history" || isPending(movement))
+    && (accountFilter === "all" || (movement.kind !== "offset" && (movement.from === accountFilter || movement.to === accountFilter)))
+    && (!normalizedQuery || searchable([movement.concept, ...(movement.kind === "offset" ? [] : [name(movement.from), name(movement.to)]), expenseType(movement), dateLabel(movement.date), movement.date].join(" ")).includes(normalizedQuery)));
+  const filtered = !!normalizedQuery || accountFilter !== "all";
+  function resetList() {
+    setVisibleLimit(PAGE_SIZE);
+    ledgerRef.current?.scrollTo({ top: 0 });
+  }
+  function changeTab(next: "pending" | "history") { setTab(next); resetList(); }
+  function toggleFilters() {
+    if (filterOpen) { setQuery(""); setAccountFilter("all"); resetList(); }
+    setFilterOpen(!filterOpen);
+  }
   function patchDraft(patch: Partial<Draft>) {
     setModal(current => current?.type === "entry" ? { ...current, draft: { ...current.draft, ...patch } } : current);
     setModalError("");
@@ -171,51 +197,37 @@ export function CoupleBalanceModule() {
 
   // Keep the summary and controls fixed; only movement groups scroll.
   const groups = new Map<string, Movement[]>();
-  for (const entry of rows) {
+  for (const entry of rows.slice(0, visibleLimit)) {
     const group = groups.get(entry.date) ?? [];
     group.push(entry);
     groups.set(entry.date, group);
   }
   return <section className="cd-workspace" aria-label="PayPong">
     <section className="cd-balance-panel" aria-label="Balance">
-      <div className="cd-overview">
-        <div className="cd-overview-head">
-          <h2>Balance</h2>
-          <div className="cd-actions">
-            <button className="cd-icon" aria-label="Actualizar saldo" disabled={refreshing} onClick={() => void refresh()}><RefreshCw size={17} className={refreshing ? "cd-spin" : ""}/></button>
-            {!readOnly && <button className="cd-icon" aria-label="Configurar nombres" disabled={!enabled} onClick={() => open({ type: "names", names: { ...names } })}><Settings2 size={20}/></button>}
-          </div>
-        </div>
-        <div className="cd-overview-total">
-          <div className="cd-total">
-            <span>Saldo por compensar</span>
-            <strong className="cd-pending">{money(pending)}</strong>
-          </div>
-          <button className="cd-global-link" onClick={() => open({ type: "global" })}><ArrowLeftRight size={17}/><span>Liquidación global</span></button>
-        </div>
-      </div>
-      <div className="cd-balances" aria-label="Saldo de las cuentas">
-        {accounts.map(account => <div className="cd-account" key={account} data-account={account}>
-          <div className="cd-account-identity"><AccountMark account={account} names={names}/><span className="cd-account-name" title={name(account)}>{name(account)}</span></div>
-          <div className="cd-account-value">
-            <span className="cd-account-status">{net[account] > 0 ? "Por recibir" : net[account] < 0 ? "Por devolver" : "Al día"}</span>
-            <strong className={net[account] > 0 ? "cd-positive" : net[account] < 0 ? "cd-negative" : ""}>{money(Math.abs(net[account]))}</strong>
-          </div>
-        </div>)}
-      </div>
+      <button className="cd-balance-trigger" aria-label="Ver balance de cuentas" aria-haspopup="dialog" onClick={() => open({ type: "balance" })}>
+        <span className="cd-total"><span>Por compensar</span><strong className="cd-pending">{money(pending)}</strong></span>
+        <ChevronDown size={17} className="cd-balance-chevron"/>
+      </button>
+      <button className="cd-global-link" onClick={() => open({ type: "global" })}><ArrowLeftRight size={17}/><span>Liquidación global</span></button>
     </section>
     <div className="cd-ledger">
       {error && <p className="cd-error" role="alert">{error} <button onClick={() => void refresh()}>Reintentar</button></p>}
       {!reconciled.valid && <p className="cd-error" role="alert">Hay movimientos incompatibles. No se pueden registrar pagos hasta revisarlos.</p>}
       <div className="cd-ledger-head">
-        <div className="cd-ledger-heading"><h2>Movimientos</h2></div>
         <nav className="cd-tabs" aria-label="Navegación de gastos">
-          <button className="cd-nav-item" aria-pressed={tab === "pending"} aria-label="Pendientes" onClick={() => { setTab("pending"); setQuery(""); }}>Pendientes <span className="cd-count">{openCount}</span></button>
-          <button className="cd-nav-item" aria-pressed={tab === "history"} onClick={() => { setTab("history"); setQuery(""); }}>Historial</button>
+          <button className="cd-nav-item" aria-pressed={tab === "pending"} aria-label="Pendientes" onClick={() => changeTab("pending")}>Pendientes <span className="cd-count">{openCount}</span></button>
+          <button className="cd-nav-item" aria-pressed={tab === "history"} onClick={() => changeTab("history")}>Historial</button>
         </nav>
+        <div className="cd-ledger-actions">
+          <button className={"cd-icon cd-filter-button" + (filterOpen ? " cd-filter-active" : "")} aria-label={filterOpen ? "Cerrar búsqueda y limpiar filtros" : "Buscar y filtrar"} aria-expanded={filterOpen} aria-controls="cd-filters" title={filterOpen ? "Cerrar búsqueda y limpiar filtros" : "Buscar y filtrar"} onClick={toggleFilters}>{filterOpen ? <X size={19}/> : <Search size={19}/>}</button>
+          {!readOnly && <button className="cd-new" aria-label="Nuevo gasto" disabled={!enabled} onClick={() => open({ type: "entry", draft: blank("expense") })}><Plus size={19}/><span className="cd-new-long">Nuevo gasto</span><span className="cd-new-short">Nuevo</span></button>}
+        </div>
       </div>
-      {tab === "history" && <label className="cd-search"><Search size={17}/><input aria-label="Buscar movimientos" placeholder="Buscar por concepto o cuenta" value={query} onChange={event => setQuery(event.target.value)}/></label>}
-      <div className="cd-scroll cd-history">
+      {filterOpen && <div className="cd-filters" id="cd-filters">
+        <label className="cd-search"><Search size={16}/><input aria-label="Buscar movimientos" placeholder="Concepto, fecha…" value={query} onChange={event => { setQuery(event.target.value); resetList(); }}/></label>
+        <select className="cd-filter-account" aria-label="Filtrar por cuenta" value={accountFilter} onChange={event => { setAccountFilter(event.target.value as Account | "all"); resetList(); }}><option value="all">Todas las cuentas</option>{accounts.map(account => <option key={account} value={account}>{name(account)}</option>)}</select>
+      </div>}
+      <div ref={ledgerRef} className="cd-scroll cd-history">
         {rows.length ? [...groups.entries()].map(([date, entries]) => <section key={date} className="cd-date-group" aria-label={dateLabel(date)}>
           <div className="cd-date-label">{date === today() ? "Hoy" : dateLabel(date)} <span>{date === today() ? dateLabel(date) : ""}</span></div>
           <div className="cd-date-rows">{entries.map(entry => {
@@ -228,12 +240,12 @@ export function CoupleBalanceModule() {
             const category = entry.kind === "expense" ? entry.to === "joint" ? "joint" : "personal" : "payment";
             return <article className="cd-movement" key={entry.id} data-movement-id={entry.id} data-kind={entry.kind} data-status={entry.kind === "expense" ? remaining === 0 ? "done" : partial ? "partial" : "pending" : "recorded"}>
               <button className="cd-movement-main" aria-label={"Ver " + entry.concept} onClick={() => open({ type: "detail", id: entry.id })}>
-                <span className="cd-movement-symbol" data-category={category}>{entry.kind === "offset" ? <CircleCheck size={21}/> : entry.kind === "transfer" ? <ArrowLeftRight size={21}/> : entry.to === "joint" ? <ShoppingBag size={21}/> : <Wallet size={21}/>}</span>
+                <span className="cd-movement-symbol" data-category={category}>{entry.kind === "offset" ? <CircleCheck size={18}/> : entry.kind === "transfer" ? <ArrowLeftRight size={18}/> : entry.to === "joint" ? <ShoppingBag size={18}/> : <Wallet size={18}/>}</span>
                 <span className="cd-movement-body">
                   <strong className="cd-movement-concept" title={entry.concept}>{entry.concept}</strong>
                   <span className="cd-movement-parties" title={direction}>{entry.kind === "expense" && remaining === 0 ? name(entry.from) + " pagó por " + name(entry.to) : direction}</span>
                   {partial && <span className="cd-progress" role="progressbar" aria-label="Importe liquidado" aria-valuenow={entry.cents - remaining} aria-valuemax={entry.cents} aria-valuemin={0}><span style={{ width: (100 * (entry.cents - remaining) / entry.cents) + "%" }}/></span>}
-                  {tab === "history" && <span className="cd-movement-type">{expenseType(entry)}</span>}
+                  {tab === "history" && entry.kind !== "expense" && <span className="cd-movement-type">{expenseType(entry)}</span>}
                 </span>
                 <span className="cd-movement-value">
                   {entry.kind !== "offset" && <strong className="cd-movement-amount">{money(entry.kind === "expense" && remaining > 0 ? remaining : entry.cents)}</strong>}
@@ -244,13 +256,31 @@ export function CoupleBalanceModule() {
               {!canPay && <button className="cd-row-detail" aria-label={"Detalle de " + entry.concept} onClick={() => open({ type: "detail", id: entry.id })}><ChevronRight size={17}/></button>}
             </article>;
           })}</div>
-        </section>) : <div className="cd-empty"><div className="cd-empty-symbol"><Check size={28}/></div><strong>{query ? "No hay coincidencias" : tab === "pending" ? "Sin gastos pendientes" : "Aún no hay movimientos"}</strong><span>{query ? "Prueba con otro concepto." : tab === "pending" && movements.length ? "Consulta los movimientos anteriores en Historial." : "Añadid un gasto cuando paguéis por otra cuenta."}</span></div>}
+        </section>) : <div className="cd-empty"><div className="cd-empty-symbol"><Check size={28}/></div><strong>{filtered ? "No hay coincidencias" : tab === "pending" ? "Sin gastos pendientes" : "Aún no hay movimientos"}</strong><span>{filtered ? "Prueba con otra búsqueda o cuenta." : tab === "pending" && movements.length ? "Consulta los movimientos anteriores en Historial." : "Añadid un gasto cuando paguéis por otra cuenta."}</span></div>}
+        {rows.length > visibleLimit && <button className="cd-load-more" onClick={() => setVisibleLimit(limit => limit + PAGE_SIZE)}>Mostrar {Math.min(PAGE_SIZE, rows.length - visibleLimit)} más <span>{visibleLimit} de {rows.length}</span></button>}
       </div>
-      {!readOnly && <div className="cd-dock"><button className="cd-new" disabled={!enabled} onClick={() => open({ type: "entry", draft: blank("expense") })}><Plus size={23}/><span>Nuevo gasto</span></button></div>}
       {notice && <span className="cd-notice" role="status"><Check size={15}/>{notice}</span>}
     </div>
 
-    {modal && <Sheet title={modal.type === "names" ? "Configurar nombres" : modal.type === "global" ? "Liquidación global" : modal.type === "detail" ? "Detalle del movimiento" : modal.type === "delete" ? "Eliminar movimiento" : modal.draft.expenseId ? (modal.draft.editing ? "Editar pago individual" : "Liquidar gasto") : modal.draft.editing ? "Editar movimiento" : modal.draft.kind === "transfer" ? "Registrar pago" : "Nuevo gasto"} busy={busy} onClose={close}>
+    {modal && <Sheet title={modal.type === "names" ? "Configurar nombres" : modal.type === "balance" ? "Balance de cuentas" : modal.type === "global" ? "Liquidación global" : modal.type === "detail" ? "Detalle del movimiento" : modal.type === "delete" ? "Eliminar movimiento" : modal.draft.expenseId ? (modal.draft.editing ? "Editar pago individual" : "Liquidar gasto") : modal.draft.editing ? "Editar movimiento" : modal.draft.kind === "transfer" ? "Registrar pago" : "Nuevo gasto"} busy={busy} onClose={close}>
+      {modal.type === "balance" && <div className="cd-form">
+        <div className="cd-global-total"><span>Saldo neto por compensar</span><strong>{money(pending)}</strong></div>
+        <div className="cd-balances" aria-label="Saldo de las cuentas">
+          {accounts.map(account => <div className="cd-account" key={account} data-account={account}>
+            <div className="cd-account-identity"><AccountMark account={account} names={names}/><span className="cd-account-name">{name(account)}</span></div>
+            <div className="cd-account-value">
+              <span className="cd-account-status">{net[account] > 0 ? "Por recibir" : net[account] < 0 ? "Por devolver" : "Al día"}</span>
+              <strong className={net[account] > 0 ? "cd-positive" : net[account] < 0 ? "cd-negative" : ""}>{money(Math.abs(net[account]))}</strong>
+            </div>
+          </div>)}
+        </div>
+        <button className="cd-primary" onClick={() => open({ type: "global" })}><ArrowLeftRight size={17}/> Liquidación global</button>
+        <div className="cd-form-actions">
+          <button className="cd-secondary" disabled={refreshing} onClick={() => void refresh()}><RefreshCw size={17} className={refreshing ? "cd-spin" : ""}/> Actualizar saldo</button>
+          {!readOnly && <button className="cd-secondary" disabled={!enabled} onClick={() => open({ type: "names", names: { ...names } })}><Settings2 size={17}/> Configurar nombres</button>}
+        </div>
+        {error && <p className="cd-error" role="alert">{error}</p>}
+      </div>}
       {modal.type === "global" && <div className="cd-form">
         <div className="cd-global-total"><span>Saldo neto por compensar</span><strong>{money(pending)}</strong></div>
         {transfers.length ? <><p className="cd-hint">Propuesta mínima entre las tres cuentas. Registra cada transferencia únicamente cuando esté hecha; puedes pagar una parte.</p>

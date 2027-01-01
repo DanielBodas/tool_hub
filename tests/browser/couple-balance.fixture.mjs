@@ -7,7 +7,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import assert from "node:assert/strict";
-import { applyMutation, empty, validateMutation } from "../../src/modules/couple-balance/model.ts";
+import { applyMutation, empty, today, validateMutation } from "../../src/modules/couple-balance/model.ts";
 
 const out = await mkdtemp(join(tmpdir(), "couple-balance-qa-"));
 await build({ stdin: { contents: `import {createRoot} from "react-dom/client"; import {CoupleBalanceModule} from "./src/modules/couple-balance/CoupleBalanceModule";
@@ -44,6 +44,7 @@ try {
   const dialog = () => page.getByRole("dialog");
   await page.goto(origin);
   await button("Nuevo gasto").waitFor();
+  await button("Ver balance de cuentas").click();
   await button("Configurar nombres").click();
   await dialog().getByLabel("Persona 1").fill("Alex");
   await dialog().getByLabel("Persona 2").fill("Sam");
@@ -86,7 +87,7 @@ try {
   for(const size of [{width:320,height:568},{width:390,height:844},{width:844,height:390},{width:1440,height:900}]) {
     await page.setViewportSize(size);await fits();
     const usable=await page.locator(".cd-history").boundingBox();
-    assert.ok(usable && usable.height>70, "No usable activity viewport: "+JSON.stringify(size));
+    assert.ok(usable && usable.height>=size.height*.60, "Ledger must use at least 60% of the viewport: "+JSON.stringify(size));
   }
   if(process.env.COUPLE_DESKTOP_SCREENSHOT)await page.screenshot({path:process.env.COUPLE_DESKTOP_SCREENSHOT});
   await page.setViewportSize({width:390,height:844});
@@ -140,11 +141,68 @@ try {
   await page.getByRole("button",{name:/^Pendientes/}).click();
   await button("Liquidar Farmacia").waitFor();
   assert.equal(await button("Liquidar Supermercado").count(),0);
+  // Scale check: more than two pages, varied directions, names and dates, and a
+  // matching item outside the first page. All entries use disposable fixture data.
+  const concepts = ["Supermercado","Gasolina","Farmacia","Panadería","Restaurante","Regalo","Parking","Material infantil","Café","Compra hogar"];
+  const date = today();
+  const synthetic = Array.from({length:135}, (_, i) => {
+    const pair = [["first","joint"],["second","first"],["joint","second"]][i%3];
+    return {id:randomUUID(),kind:"expense",concept:i===0?"Óptica antigua":concepts[i%concepts.length]+" "+(i+1),
+      date:new Date(Date.parse(date+"T12:00:00Z")-Math.floor((134-i)/12)*86400000).toISOString().slice(0,10),
+      cents:500+i*43,from:pair[0],to:pair[1]};
+  });
+  snapshot={...empty(),names:snapshot.names,revision:randomUUID(),movements:synthetic};
+  await page.reload();
+  await button("Ver balance de cuentas").waitFor();
+  await page.locator(".cd-movement").first().waitFor();
+  assert.equal(await page.locator(".cd-movement").count(),50);
+  await page.setViewportSize({width:390,height:844});
+  await fits();
+  const dense = await page.evaluate(()=>{
+    const list=document.querySelector(".cd-history").getBoundingClientRect();
+    const header=document.querySelector(".cd-balance-panel").getBoundingClientRect();
+    return {listHeight:list.height,headerHeight:header.height,visible:[...document.querySelectorAll(".cd-movement")].filter(e=>{const r=e.getBoundingClientRect();return r.top>=list.top&&r.bottom<=list.bottom}).length};
+  });
+  assert.ok(dense.headerHeight<65&&dense.listHeight>=650&&dense.visible>=10, JSON.stringify(dense));
+  if(process.env.COUPLE_SCREENSHOT)await page.screenshot({path:process.env.COUPLE_SCREENSHOT});
+  if(process.env.COUPLE_DARK_SCREENSHOT){await page.emulateMedia({colorScheme:"dark"});await page.screenshot({path:process.env.COUPLE_DARK_SCREENSHOT});await page.emulateMedia({colorScheme:"light"});}
+  await page.setViewportSize({width:1440,height:900});await fits();
+  if(process.env.COUPLE_DESKTOP_SCREENSHOT)await page.screenshot({path:process.env.COUPLE_DESKTOP_SCREENSHOT});
+  await page.setViewportSize({width:390,height:844});
+  await page.getByRole("button",{name:/^Mostrar 50 más/}).click();
+  assert.equal(await page.locator(".cd-movement").count(),100);
+  await page.getByRole("button",{name:/^Mostrar 35 más/}).click();
+  assert.equal(await page.locator(".cd-movement").count(),135);
+  // Search and account filter operate on every movement, not the current page.
+  await button("Buscar y filtrar").click();
+  await page.getByLabel("Buscar movimientos").fill("optica antigua");
+  await button("Ver Óptica antigua").waitFor();
+  assert.equal(await page.locator(".cd-movement").count(),1);
+  await page.getByLabel("Filtrar por cuenta").selectOption("second");
+  await page.getByText("No hay coincidencias").waitFor();
+  await page.getByLabel("Filtrar por cuenta").selectOption("joint");
+  await button("Ver Óptica antigua").waitFor();
+  await button("Liquidar Óptica antigua").click();
+  assert.equal(await dialog().getByLabel("Importe (€)").inputValue(),"5,00");
+  await button("Guardar pago").click();
+  await dialog().waitFor({state:"hidden"});
+  await page.getByText("No hay coincidencias").waitFor();
+  await button("Historial").click();
+  await button("Ver Óptica antigua").waitFor();
+  assert.equal(await page.locator(".cd-movement").count(),2);
+  await button("Cerrar búsqueda y limpiar filtros").click();
+  assert.equal(await page.locator(".cd-movement").count(),50);
+  if(process.env.COUPLE_HISTORY_SCREENSHOT)await page.screenshot({path:process.env.COUPLE_HISTORY_SCREENSHOT});
+  await button("Ver balance de cuentas").click();
+  await dialog().getByRole("heading",{name:"Balance de cuentas"}).waitFor();
+  await dialog().getByText("Conjunta",{exact:true}).waitFor();
+  await fits();
+  await button("Cerrar").click();
   await page.goto(origin+"/individual");
   await page.getByText("Un espacio para los dos").waitFor();
   assert.equal(await button("Nuevo gasto").count(),0);
   assert.deepEqual(errors,[]);
-  console.log("PayPong: names, shared-only, selected expense, partial/full individual and global settlement, reload, linked deletion and 4 viewport sizes passed.");
+  console.log("PayPong: names, shared-only, selected expense, partial/full individual and global settlement, reload, linked deletion, 4 viewport sizes, 135-entry list, pagination, search and account filters passed.");
 } finally {
   await browser.close(); await new Promise(r=>server.close(r)); await rm(out,{recursive:true,force:true});
 }
