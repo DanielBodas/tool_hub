@@ -79,6 +79,17 @@ try {
   assert.equal(snapshot.movements[2].expenseId,target);
   assert.equal(snapshot.movements[2].cents,500);
   await page.getByText("15,00 € pendientes",{exact:true}).waitFor();
+  // Visual review at the actual iPhone-sized viewport with active expenses,
+  // not just an empty or completed ledger.
+  for(const size of [{width:320,height:568},{width:390,height:844},{width:844,height:390},{width:1440,height:900}]) {
+    await page.setViewportSize(size);await fits();
+    const usable=await page.locator(".cd-history").boundingBox();
+    assert.ok(usable && usable.height>70, "No usable activity viewport: "+JSON.stringify(size));
+  }
+  if(process.env.COUPLE_DESKTOP_SCREENSHOT)await page.screenshot({path:process.env.COUPLE_DESKTOP_SCREENSHOT});
+  await page.setViewportSize({width:390,height:844});
+  if(process.env.COUPLE_SCREENSHOT)await page.screenshot({path:process.env.COUPLE_SCREENSHOT});
+  if(process.env.COUPLE_DARK_SCREENSHOT){await page.emulateMedia({colorScheme:"dark"});await page.screenshot({path:process.env.COUPLE_DARK_SCREENSHOT});await page.emulateMedia({colorScheme:"light"});}
   await button("Liquidar Farmacia").click();
   assert.equal(await dialog().getByLabel("Importe (€)").inputValue(),"15,00");
   await button("Guardar pago").click();
@@ -90,8 +101,8 @@ try {
   // linked payments remain in the history and its detail.
   await button("Historial").click();
   await button("Ver Farmacia").click();
-  await dialog().getByText("Pago individual",{exact:true}).first().waitFor();
-  assert.equal(await dialog().getByText("Pago individual",{exact:true}).count(),2);
+  await dialog().getByRole("button",{name:/Pago individual/}).first().waitFor();
+  assert.equal(await dialog().getByRole("button",{name:/Pago individual/}).count(),2);
   await button("Cerrar").click();
   await page.getByRole("button",{name:/^Pendientes/}).click();
   await button("Liquidación global").click();
@@ -115,7 +126,7 @@ try {
   await button("Ver Supermercado").waitFor();
   for(const size of [{width:320,height:568},{width:390,height:844},{width:1440,height:900}]) {await page.setViewportSize(size);await fits();}
   await page.setViewportSize({width:390,height:844});
-  if(process.env.COUPLE_SCREENSHOT)await page.screenshot({path:process.env.COUPLE_SCREENSHOT});
+  if(process.env.COUPLE_HISTORY_SCREENSHOT)await page.screenshot({path:process.env.COUPLE_HISTORY_SCREENSHOT});
   // Deleting an actual linked payment reopens only its original expense.
   await button("Ver Farmacia").click();
   assert.equal(await dialog().getByRole("button",{name:"Eliminar",exact:true}).isEnabled(),false);

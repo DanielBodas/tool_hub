@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowLeftRight, ArrowRight, Check, ChevronRight, CircleCheck, CreditCard, Plus, RefreshCw, Search, Settings2, Trash2, Users, Wallet, X, PencilLine } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Check, ChevronRight, CircleCheck, Clock3, History, Plus, RefreshCw, Search, Settings2, Trash2, Users, X, PencilLine } from "lucide-react";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import { ToolOpening } from "@/components/ToolOpening";
 import { accounts, accountName, balances, dateLabel, expenseStatus, expenseType, inputAmount, money, parseCents, reconcile, suggestedTransfers, today, validateNames, type Account, type EntryKind, type Expense, type FinancialMovement, type Movement, type Mutation, type Names, type Snapshot, type Transfer } from "./model";
@@ -37,14 +37,19 @@ function Sheet({ title, children, onClose, busy }: { title: string; children: Re
   </dialog>;
 }
 
+function AccountMark({ account, names, small = false }: { account: Account; names: Names; small?: boolean }) {
+  const initials = account === "joint" ? null : accountName(names, account).trim().split(/\s+/).slice(0, 2).map(part => part[0]?.toLocaleUpperCase("es") ?? "").join("");
+  return <span className={"cd-avatar" + (small ? " cd-avatar-sm" : "")} data-account={account} aria-hidden="true">{account === "joint" ? <Users size={small ? 12 : 17}/> : initials}</span>;
+}
+
 function AccountChoice({ label, names, value, disabledAccount, onChange }: { label: string; names: Names; value: Account | ""; disabledAccount?: Account | ""; onChange: (value: Account) => void }) {
   return <fieldset className="cd-choice">
     <legend>{label}</legend>
     <div className="cd-choice-row">
       {accounts.map(account => <label key={account} className={value === account ? "cd-selected" : ""} title={accountName(names, account)}>
         <input type="radio" name={label} value={account} checked={value === account} disabled={disabledAccount === account} onChange={() => onChange(account)} required/>
-        {account === "joint" ? <Users size={17}/> : <Wallet size={17}/>}
-        <span>{accountName(names, account)}</span>
+        <AccountMark account={account} names={names}/>
+        <span className="cd-choice-name">{accountName(names, account)}</span>
         {value === account && <Check size={14} className="cd-choice-check"/>}
       </label>)}
     </div>
@@ -164,70 +169,93 @@ export function CoupleBalanceModule() {
   const detail = modal?.type === "detail" ? byId.get(modal.id) : undefined;
   const linked = modal?.type === "entry" && modal.draft.expenseId ? byId.get(modal.draft.expenseId) : undefined;
 
+  // Keep the summary and controls fixed; only movement groups scroll.
+  const groups = new Map<string, Movement[]>();
+  for (const entry of rows) {
+    const group = groups.get(entry.date) ?? [];
+    group.push(entry);
+    groups.set(entry.date, group);
+  }
   return <section className="cd-workspace" aria-label="EntreDos">
-    <div className="cd-overview">
-      <div className="cd-overview-top">
-        <div className="cd-overview-title"><span>Saldo neto pendiente</span><strong className="cd-pending">{money(pending)}</strong></div>
-        <div className="cd-overview-controls">
+    <aside className="cd-balance-panel" aria-label="Balance">
+      <div className="cd-balance-hero">
+        <div className="cd-hero-top">
+          <span className="cd-balance-label"><span className="cd-balance-dot"/> Saldo neto pendiente</span>
           <div className="cd-actions">
-            <button className="cd-icon cd-plain-icon" aria-label="Actualizar saldo" disabled={refreshing} onClick={() => void refresh()}><RefreshCw size={17} className={refreshing ? "cd-spin" : ""}/></button>
-            {!readOnly && <button className="cd-icon cd-plain-icon" aria-label="Configurar nombres" disabled={!enabled} onClick={() => open({ type: "names", names: { ...names } })}><Settings2 size={19}/></button>}
+            <button className="cd-icon cd-hero-icon" aria-label="Actualizar saldo" disabled={refreshing} onClick={() => void refresh()}><RefreshCw size={17} className={refreshing ? "cd-spin" : ""}/></button>
+            {!readOnly && <button className="cd-icon cd-hero-icon" aria-label="Configurar nombres" disabled={!enabled} onClick={() => open({ type: "names", names: { ...names } })}><Settings2 size={19}/></button>}
           </div>
-          <button className="cd-global-link" onClick={() => open({ type: "global" })}>Liquidación global <ChevronRight size={15}/></button>
+        </div>
+        <div className="cd-hero-bottom">
+          <strong className="cd-pending">{money(pending)}</strong>
+          <button className="cd-global-link" onClick={() => open({ type: "global" })}>Liquidación global <ArrowUpRight size={15}/></button>
         </div>
       </div>
       <div className="cd-balances">
         {accounts.map(account => <div className="cd-account" key={account}>
-          <div className="cd-account-name" title={name(account)}><span className="cd-account-dot" data-account={account}/><span>{name(account)}</span></div>
-          <strong className={net[account] > 0 ? "cd-positive" : net[account] < 0 ? "cd-negative" : ""}>{net[account] > 0 ? "+" : net[account] < 0 ? "−" : ""}{money(Math.abs(net[account]))}</strong>
-          <span className="cd-account-status">{net[account] > 0 ? "Recibe" : net[account] < 0 ? "Debe" : "Al día"}</span>
+          <div className="cd-account-identity"><AccountMark account={account} names={names}/><span className="cd-account-name" title={name(account)}>{name(account)}</span></div>
+          <div className="cd-account-value">
+            <strong className={net[account] > 0 ? "cd-positive" : net[account] < 0 ? "cd-negative" : ""}>{net[account] > 0 ? "+" : net[account] < 0 ? "−" : ""}{money(Math.abs(net[account]))}</strong>
+            <span className="cd-account-status">{net[account] > 0 ? "Recibe" : net[account] < 0 ? "Debe" : "Al día"}</span>
+          </div>
         </div>)}
       </div>
-    </div>
-    {error && <p className="cd-error" role="alert">{error} <button onClick={() => void refresh()}>Reintentar</button></p>}
-    {!reconciled.valid && <p className="cd-error" role="alert">Hay movimientos incompatibles. No se pueden registrar pagos hasta revisarlos.</p>}
-    <div className="cd-toolbar">
-      <div className="cd-tabs" aria-label="Vistas">
-        <button aria-pressed={tab === "pending"} onClick={() => { setTab("pending"); setQuery(""); }}>Pendientes <span>{openCount}</span></button>
-        <button aria-pressed={tab === "history"} onClick={() => { setTab("history"); setQuery(""); }}>Historial</button>
+    </aside>
+    <div className="cd-ledger">
+      {error && <p className="cd-error" role="alert">{error} <button onClick={() => void refresh()}>Reintentar</button></p>}
+      {!reconciled.valid && <p className="cd-error" role="alert">Hay movimientos incompatibles. No se pueden registrar pagos hasta revisarlos.</p>}
+      <div className="cd-ledger-head">
+        <div className="cd-ledger-title"><h2>{tab === "pending" ? "Pendientes" : "Historial"}</h2><span className="cd-count">{tab === "pending" ? openCount : movements.length}</span></div>
+        {tab === "history" && <label className="cd-search"><Search size={16}/><input aria-label="Buscar movimientos" placeholder="Buscar" value={query} onChange={event => setQuery(event.target.value)}/></label>}
       </div>
-      {tab === "history" && <label className="cd-search"><Search size={16}/><input aria-label="Buscar movimientos" placeholder="Buscar" value={query} onChange={event => setQuery(event.target.value)}/></label>}
+      <div className="cd-scroll cd-history">
+        {rows.length ? [...groups.entries()].map(([date, entries]) => <section key={date} className="cd-date-group" aria-label={dateLabel(date)}>
+          <div className="cd-date-label">{date === today() ? "Hoy" : dateLabel(date)} <span>{date === today() ? dateLabel(date) : ""}</span></div>
+          <div className="cd-date-rows">{entries.map(entry => {
+            const state = entry.kind === "expense" ? reconciled.expenses.get(entry.id) : undefined;
+            const remaining = state?.remaining ?? (entry.kind === "expense" ? entry.cents : 0);
+            const status = entry.kind === "expense" && state ? expenseStatus(entry, state) : expenseType(entry);
+            const partial = entry.kind === "expense" && remaining > 0 && remaining < entry.cents;
+            const canPay = entry.kind === "expense" && remaining > 0 && !readOnly;
+            return <article className="cd-movement" key={entry.id} data-movement-id={entry.id} data-kind={entry.kind} data-status={entry.kind === "expense" ? remaining === 0 ? "done" : partial ? "partial" : "pending" : "recorded"}>
+              <button className="cd-movement-main" aria-label={"Ver " + entry.concept} onClick={() => open({ type: "detail", id: entry.id })}>
+                <span className="cd-movement-body">
+                  <strong className="cd-movement-concept">{entry.concept}</strong>
+                  {entry.kind !== "offset" ? <span className="cd-movement-parties">
+                    <span className="cd-party"><AccountMark account={entry.from} names={names} small/><span>{name(entry.from)}</span></span>
+                    <ArrowRight size={13}/>
+                    <span className="cd-party"><AccountMark account={entry.to} names={names} small/><span>{name(entry.to)}</span></span>
+                  </span> : <span className="cd-movement-parties"><CircleCheck size={15}/> Sin transferencia</span>}
+                  <span className="cd-movement-type">{expenseType(entry)}</span>
+                </span>
+                <span className="cd-movement-value">
+                  {entry.kind !== "offset" && <strong className="cd-movement-amount">{money(entry.kind === "expense" && remaining > 0 ? remaining : entry.cents)}</strong>}
+                  {entry.kind === "expense" ? <span className={"cd-movement-status " + (remaining === 0 ? "cd-done" : partial ? "cd-partial" : "")}>{remaining === 0 ? <><Check size={13}/>{status}</> : partial ? "de " + money(entry.cents) : "Pendiente"}</span> : <span className="cd-movement-status cd-done"><Check size={13}/> Registrado</span>}
+                </span>
+              </button>
+              {partial && <div className="cd-progress" role="progressbar" aria-label="Importe liquidado" aria-valuenow={entry.cents - remaining} aria-valuemax={entry.cents} aria-valuemin={0}><span style={{ width: (100 * (entry.cents - remaining) / entry.cents) + "%" }}/></div>}
+              {canPay && <div className="cd-movement-paybar">
+                <span className="cd-paybar-description">{partial ? money(remaining) + " pendientes" : name(entry.to) + " debe a " + name(entry.from)}</span>
+                <button className="cd-row-pay" aria-label={"Liquidar " + entry.concept} disabled={!enabled} onClick={() => open({ type: "entry", draft: paymentFor(entry, remaining) })}>Liquidar <ArrowUpRight size={14}/></button>
+              </div>}
+            </article>;
+          })}</div>
+        </section>) : <div className="cd-empty"><div className="cd-empty-symbol"><Check size={32}/></div><strong>{query ? "No hay coincidencias" : tab === "pending" ? "Sin gastos pendientes" : "Aún no hay movimientos"}</strong><span>{query ? "Prueba con otro concepto." : tab === "pending" && movements.length ? "Consulta los movimientos anteriores en Historial." : "Añadid un gasto cuando paguéis por otra cuenta."}</span></div>}
+      </div>
+      <nav className="cd-dock" aria-label="Navegación de gastos">
+        {notice && <span className="cd-notice" role="status"><Check size={15}/>{notice}</span>}
+        <button className="cd-nav-item" aria-pressed={tab === "pending"} onClick={() => { setTab("pending"); setQuery(""); }}><Clock3 size={21}/><span>Pendientes</span></button>
+        <button className="cd-nav-item" aria-pressed={tab === "history"} onClick={() => { setTab("history"); setQuery(""); }}><History size={21}/><span>Historial</span></button>
+        {!readOnly && <button className="cd-new" disabled={!enabled} onClick={() => open({ type: "entry", draft: blank("expense") })}><Plus size={22}/><span>Nuevo gasto</span></button>}
+      </nav>
     </div>
-    <div className="cd-scroll cd-history">
-      {rows.length ? rows.map(entry => {
-        const state = entry.kind === "expense" ? reconciled.expenses.get(entry.id) : undefined;
-        const remaining = state?.remaining ?? (entry.kind === "expense" ? entry.cents : 0);
-        const status = entry.kind === "expense" && state ? expenseStatus(entry, state) : expenseType(entry);
-        return <article className="cd-movement" key={entry.id} data-movement-id={entry.id}>
-          <button className="cd-movement-main" aria-label={"Ver " + entry.concept} onClick={() => open({ type: "detail", id: entry.id })}>
-            <span className="cd-movement-icon" data-kind={entry.kind} data-account={entry.kind === "offset" ? "offset" : entry.from}>{entry.kind === "offset" ? <CircleCheck size={19}/> : entry.kind === "transfer" ? <ArrowLeftRight size={19}/> : <CreditCard size={19}/>}</span>
-            <span className="cd-movement-body"><strong>{entry.concept}</strong>
-              {entry.kind === "expense" ? <span className="cd-route">{name(entry.from)} pagó · Para {name(entry.to)}</span> : entry.kind === "transfer" ? <span className="cd-route">{name(entry.from)} <ArrowRight size={12}/> {name(entry.to)}</span> : null}
-              <small>{dateLabel(entry.date)} · {entry.kind === "expense" ? expenseType(entry) : status}</small>
-            </span>
-          </button>
-          <div className="cd-movement-value">
-            {entry.kind !== "offset" && <strong className="cd-movement-amount">{money(entry.cents)}</strong>}
-            {entry.kind === "expense" && <span className={"cd-movement-status " + (remaining === 0 ? "cd-done" : remaining < entry.cents ? "cd-partial" : "")}>{remaining === 0 ? <><Check size={12}/>{status}</> : remaining < entry.cents ? money(remaining) + " pendientes" : "Pendiente"}</span>}
-            {entry.kind === "offset" && <span className="cd-movement-status cd-done">Sin transferencia</span>}
-          </div>
-          {entry.kind === "expense" && remaining > 0 && !readOnly
-            ? <button className="cd-row-pay" aria-label={"Liquidar " + entry.concept} disabled={!enabled} onClick={() => open({ type: "entry", draft: paymentFor(entry, remaining) })}>Liquidar <ArrowRight size={13}/></button>
-            : <ChevronRight className="cd-chevron" size={15}/>}
-        </article>;
-      }) : <div className="cd-empty"><CircleCheck size={30}/><strong>{query ? "No hay coincidencias" : tab === "pending" ? "Sin gastos pendientes" : "Aún no hay movimientos"}</strong><span>{query ? "Prueba con otro concepto." : tab === "pending" && movements.length ? "Consulta los movimientos anteriores en Historial." : "Añadid un gasto cuando paguéis por otra cuenta."}</span></div>}
-    </div>
-    {!readOnly && <div className="cd-bottom">
-      {notice && <span className="cd-notice" role="status"><Check size={15}/>{notice}</span>}
-      <button className="cd-primary cd-add" disabled={!enabled} onClick={() => open({ type: "entry", draft: blank("expense") })}><Plus size={20}/> Nuevo gasto</button>
-    </div>}
 
     {modal && <Sheet title={modal.type === "names" ? "Configurar nombres" : modal.type === "global" ? "Liquidación global" : modal.type === "detail" ? "Detalle del movimiento" : modal.type === "delete" ? "Eliminar movimiento" : modal.draft.expenseId ? (modal.draft.editing ? "Editar pago individual" : "Liquidar gasto") : modal.draft.editing ? "Editar movimiento" : modal.draft.kind === "transfer" ? "Registrar pago" : "Nuevo gasto"} busy={busy} onClose={close}>
       {modal.type === "global" && <div className="cd-form">
         <div className="cd-global-total"><span>Saldo neto por compensar</span><strong>{money(pending)}</strong></div>
         {transfers.length ? <><p className="cd-hint">Propuesta mínima entre las tres cuentas. Registra cada transferencia únicamente cuando esté hecha; puedes pagar una parte.</p>
           {transfers.map(transfer => <div className="cd-transfer" key={transfer.from + transfer.to}>
-            <div className="cd-transfer-line"><span>{name(transfer.from)} <ArrowRight size={16}/> {name(transfer.to)}</span><strong>{money(transfer.cents)}</strong></div>
+            <div className="cd-transfer-line"><div className="cd-transfer-parties"><span><AccountMark account={transfer.from} names={names}/>{name(transfer.from)}</span><ArrowRight size={16}/><span><AccountMark account={transfer.to} names={names}/>{name(transfer.to)}</span></div><strong>{money(transfer.cents)}</strong></div>
             {!readOnly && <button className="cd-secondary" disabled={!enabled} onClick={() => open({ type: "entry", draft: blank("transfer", transfer, true) })}>Registrar pago</button>}
           </div>)}</> : <div className="cd-global-zero"><CircleCheck size={23}/><div><strong>{openCount ? "Sin transferencias necesarias" : "Todo compensado"}</strong><p>{openCount ? "Los gastos pendientes se contrarrestan. Puedes cerrarlos por compensación sin mover dinero." : "No hay importes pendientes."}</p></div></div>}
         {pending === 0 && openCount > 0 && !readOnly && <button className="cd-primary" disabled={!enabled || busy || stale} onClick={() => void mutate({ revision, op: "save", entry: { id: crypto.randomUUID(), kind: "offset", date: today(), concept: "Compensación de gastos" } }, { type: "global" })}>Compensar pendientes</button>}
@@ -254,10 +282,11 @@ export function CoupleBalanceModule() {
       {modal.type === "entry" && <form className="cd-form" onSubmit={event => submitEntry(event, modal.draft)}>
         {(linked?.kind === "expense" || modal.draft.max !== undefined && modal.draft.kind === "transfer") && <div className="cd-pay-context">
           {linked?.kind === "expense" ? <><span>Gasto seleccionado</span><strong>{linked.concept}</strong></> : <span>Liquidación global</span>}
-          {modal.draft.from && modal.draft.to && <div className="cd-detail-route"><span>{name(modal.draft.from)}</span><ArrowRight size={17}/><span>{name(modal.draft.to)}</span></div>}
+          {modal.draft.from && modal.draft.to && <div className="cd-detail-route"><span><AccountMark account={modal.draft.from} names={names}/>{name(modal.draft.from)}</span><ArrowRight size={17}/><span><AccountMark account={modal.draft.to} names={names}/>{name(modal.draft.to)}</span></div>}
         </div>}
         {!modal.draft.expenseId && <label>Concepto<input value={modal.draft.concept} required maxLength={120} placeholder={modal.draft.kind === "expense" ? "Ej. Compra supermercado" : "Liquidación"} onChange={event => patchDraft({ concept: event.target.value })}/></label>}
-        <div className="cd-form-pair"><label>Importe (€)<input inputMode="decimal" value={modal.draft.amount} required placeholder="0,00" onChange={event => patchDraft({ amount: event.target.value })}/></label><label>Fecha<input type="date" value={modal.draft.date} min="1900-01-01" max="9999-12-31" required onChange={event => patchDraft({ date: event.target.value })}/></label></div>
+        <div className="cd-entry-amount"><label>Importe (€)<span className="cd-amount-field"><span>€</span><input aria-label="Importe (€)" inputMode="decimal" value={modal.draft.amount} required placeholder="0,00" onChange={event => patchDraft({ amount: event.target.value })}/></span></label></div>
+        <label className="cd-date-field">Fecha<input type="date" value={modal.draft.date} min="1900-01-01" max="9999-12-31" required onChange={event => patchDraft({ date: event.target.value })}/></label>
         {!modal.draft.expenseId && modal.draft.max === undefined && <>
           <AccountChoice label={modal.draft.kind === "expense" ? "¿Quién pagó?" : "¿Desde qué cuenta?"} names={names} value={modal.draft.from} disabledAccount={modal.draft.to} onChange={from => patchDraft({ from })}/>
           <AccountChoice label={modal.draft.kind === "expense" ? "¿A quién correspondía?" : "¿Quién recibió el dinero?"} names={names} value={modal.draft.to} disabledAccount={modal.draft.from} onChange={to => patchDraft({ to })}/>
