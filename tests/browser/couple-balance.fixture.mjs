@@ -1,0 +1,97 @@
+// Isolated UI test. All requests are intercepted; no MongoDB or production data.
+import { chromium } from "@playwright/test";
+import { build } from "esbuild";
+import { createServer } from "node:http";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import assert from "node:assert/strict";
+import { applyMutation, empty, validateMutation } from "../../src/modules/couple-balance/model.ts";
+
+const out = await mkdtemp(join(tmpdir(), "couple-balance-qa-"));
+await build({ stdin: { contents: `import {createRoot} from "react-dom/client"; import {CoupleBalanceModule} from "./src/modules/couple-balance/CoupleBalanceModule";
+createRoot(document.getElementById("root")).render(<><header className="fixture-header">ToolHub · EntreDos</header><main id="app-workspace"><div className="tool-opening-content"><CoupleBalanceModule/></div></main></>);`, resolveDir: process.cwd(), loader:"tsx" }, bundle: true, jsx:"automatic", outfile:join(out,"app.js"),
+plugins:[{name:"isolated-workspace",setup(b){b.onResolve({filter:/^@\/components\/WorkspaceProvider$/},()=>({path:"workspace",namespace:"fixture"}));b.onLoad({filter:/.*/,namespace:"fixture"},()=>({contents:'export function useWorkspace(){return {scopedFetch:fetch,readOnly:false,mode:location.pathname==="/individual"?"individual":"shared"}}',loader:"js"}));}}] });
+const globalCSS = (await readFile("src/app/globals.css","utf8")).replace(/@import "tailwindcss";/,"");
+const baseCSS = `*{box-sizing:border-box}body{margin:0}button,input{font:inherit}button{border:0;background:none;color:inherit}p,h2,fieldset,legend{margin:0}input{border:0;background:none;color:inherit}.fixture-header{flex:none;height:var(--app-header-height);padding:.5rem;background:var(--card)}#root,#app-workspace,.tool-opening-content{display:flex;flex-direction:column;flex:1;min-height:0}#root{height:100dvh}`;
+const server = createServer(async (req,res)=>{
+  if (req.url === "/app.js" || req.url === "/app.css") {
+    res.setHeader("Content-Type",req.url.endsWith(".js")?"text/javascript":"text/css");
+    res.end(await readFile(join(out,req.url.slice(1))));return;
+  }
+  res.setHeader("Content-Type","text/html");
+  res.end(`<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><style>${globalCSS}${baseCSS}</style><link rel="stylesheet" href="/app.css"><div id="root"></div><script src="/app.js"></script>`);
+});
+await new Promise(r=>server.listen(0,"127.0.0.1",r));
+const origin = `http://127.0.0.1:${server.address().port}`;
+const browser = await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined});
+let snapshot = empty();
+try {
+  const page = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+  const errors = [];
+  page.on("pageerror",error=>errors.push(error.message));
+  await page.route("**/api/couple-balance", async route=>{
+    if(route.request().method()==="GET") return route.fulfill({json:snapshot});
+    const mutation = validateMutation(route.request().postDataJSON());
+    assert.ok(mutation);
+    const next = applyMutation(snapshot,mutation,randomUUID());
+    if(!next) return route.fulfill({status:409,json:{error:"Los movimientos han cambiado."}});
+    snapshot=next;
+    await route.fulfill({json:snapshot});
+  });
+  const button = name => page.getByRole("button",{name,exact:true});
+  const dialog = () => page.getByRole("dialog");
+  await page.goto(origin);
+  await button("Nuevo gasto").waitFor();
+  await button("Configurar nombres").click();
+  await dialog().getByLabel("Persona 1").fill("Alex");
+  await dialog().getByLabel("Persona 2").fill("Sam");
+  await button("Guardar nombres").click();
+  await dialog().waitFor({state:"hidden"});
+  await button("Nuevo gasto").click();
+  await dialog().getByLabel("Concepto").fill("Supermercado");
+  await dialog().getByLabel("Importe (€)").fill("60,00");
+  await dialog().getByRole("group",{name:"¿Quién pagó?"}).getByRole("radio",{name:"Alex"}).check();
+  await dialog().getByRole("group",{name:"¿A quién correspondía?"}).getByRole("radio",{name:"Conjunta"}).check();
+  await dialog().getByText(/Conjunta debe a Alex/).waitFor();
+  const geometry = async()=>page.evaluate(()=>({w:document.documentElement.scrollWidth,vw:innerWidth,h:document.documentElement.scrollHeight,vh:innerHeight,dialogs:[...document.querySelectorAll("dialog[open]")].map(d=>({w:d.clientWidth,s:d.scrollWidth}))}));
+  const fits = async()=>{const g=await geometry();assert.ok(g.w<=g.vw+1&&g.h<=g.vh+1&&g.dialogs.every(d=>d.s<=d.w+1),JSON.stringify(g));};
+  await fits();
+  if(process.env.COUPLE_FORM_SCREENSHOT)await page.screenshot({path:process.env.COUPLE_FORM_SCREENSHOT});
+  await button("Guardar gasto").click();
+  await dialog().waitFor({state:"hidden"});
+  await page.getByText("Supermercado",{exact:true}).waitFor();
+  assert.equal(snapshot.movements[0].cents,6000);
+  await button("Liquidar").click();
+  await page.getByText(/Conjunta.*Alex/).last().waitFor();
+  await button("Registrar pago").click();
+  assert.equal(await dialog().getByLabel("Importe (€)").inputValue(),"60,00");
+  await dialog().getByLabel("Importe (€)").fill("25,00");
+  await button("Guardar pago").click();
+  await dialog().waitFor({state:"hidden"});
+  assert.equal(snapshot.movements[1].cents,2500);
+  await page.getByText("35,00 €",{exact:true}).first().waitFor();
+  await button("Registrar pago").click();
+  await button("Guardar pago").click();
+  await dialog().waitFor({state:"hidden"});
+  await page.getByText("Todo compensado").waitFor();
+  await page.reload();
+  await page.getByText("Supermercado",{exact:true}).waitFor();
+  assert.equal(snapshot.movements.length,3);
+  for(const size of [{width:320,height:568},{width:390,height:844},{width:1440,height:900}]) {await page.setViewportSize(size);await fits();}
+  await page.setViewportSize({width:390,height:844});
+  if(process.env.COUPLE_SCREENSHOT)await page.screenshot({path:process.env.COUPLE_SCREENSHOT});
+  await page.getByRole("button",{name:/Supermercado/}).click();
+  await button("Eliminar movimiento").click();
+  await button("Eliminar").click();
+  await dialog().waitFor({state:"hidden"});
+  assert.equal(snapshot.movements.length,2);
+  await page.goto(origin+"/individual");
+  await page.getByText("Un espacio para los dos").waitFor();
+  assert.equal(await button("Nuevo gasto").count(),0);
+  assert.deepEqual(errors,[]);
+  console.log("EntreDos: names, shared-only, expense, partial/full settlement, reload, delete and 3 viewport sizes passed.");
+} finally {
+  await browser.close(); await new Promise(r=>server.close(r)); await rm(out,{recursive:true,force:true});
+}
