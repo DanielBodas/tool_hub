@@ -1,11 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyMutation, balances, empty, parseCents, suggestedTransfers, validateEntry, validateMutation, validateNames, type Account, type Movement } from "./model.ts";
+import { applyMutation, balances, empty, parseCents, suggestedTransfers, validateEntry, validateMutation, validateNames, reconcile, expenseStatus, type Account, type Expense, type Payment, type FinancialMovement, type EntryKind, type Movement } from "./model.ts";
 
 let count = 0;
 const uuid = () => "00000000-0000-4000-8000-" + String(++count).padStart(12, "0");
-function entry(from: Account, to: Account, cents: number, kind: Movement["kind"] = "expense"): Movement {
-  return { id: uuid(), date: "2027-01-01", concept: "Compra", from, to, cents, kind };
+function entry(from: Account, to: Account, cents: number, kind?: "expense"): Expense;
+function entry(from: Account, to: Account, cents: number, kind: "transfer"): Payment;
+function entry(from: Account, to: Account, cents: number, kind: EntryKind = "expense"): FinancialMovement {
+  const common = { id: uuid(), date: "2027-01-01", concept: "Compra", from, to, cents };
+  return kind === "expense" ? { ...common, kind } : { ...common, kind };
 }
 test("a personal advance for the joint account is reimbursed in full", () => {
   const entries = [entry("first", "joint", 6200)];
@@ -13,7 +16,7 @@ test("a personal advance for the joint account is reimbursed in full", () => {
   assert.deepEqual(suggestedTransfers(entries), [{ from: "joint", to: "first", cents: 6200 }]);
 });
 test("personal advances compensate one another and support partial settlement", () => {
-  const entries = [entry("first", "second", 3500), entry("second", "first", 1200)];
+  const entries: Movement[] = [entry("first", "second", 3500), entry("second", "first", 1200)];
   assert.deepEqual(suggestedTransfers(entries), [{ from: "second", to: "first", cents: 2300 }]);
   entries.push(entry("second", "first", 1000, "transfer"));
   assert.deepEqual(suggestedTransfers(entries), [{ from: "second", to: "first", cents: 1300 }]);
@@ -57,4 +60,95 @@ test("revision checks prevent stale overwrites; edits and deletions recompute th
   const c = applyMutation(b, { revision: b.revision, op: "delete", id: movement.id }, uuid())!;
   assert.deepEqual(c.movements, []);
   assert.equal(balances(c.movements).first, 0);
+});
+
+test("individual payment applies to the selected expense, not the oldest", () => {
+  const a = entry("first", "joint", 6000), b = entry("first", "joint", 2000);
+  const payment: Payment = { ...entry("joint", "first", 700, "transfer"), expenseId: b.id };
+  const full: Payment = { ...entry("joint", "first", 1300, "transfer"), expenseId: b.id };
+  let result = reconcile([a, b, payment]);
+  assert.equal(result.valid, true);
+  assert.equal(result.expenses.get(a.id)?.remaining, 6000);
+  assert.equal(result.expenses.get(b.id)?.remaining, 1300);
+  assert.equal(expenseStatus(b, result.expenses.get(b.id)!), "Parcial");
+  result = reconcile([a, b, payment, full]);
+  assert.equal(expenseStatus(b, result.expenses.get(b.id)!), "Liquidado");
+  assert.equal(result.expenses.get(a.id)?.remaining, 6000);
+  assert.deepEqual(suggestedTransfers([a,b,payment,full]), [{from:"joint",to:"first",cents:6000}]);
+});
+test("individual payments reject overpayment, reversed direction, missing target and linked deletion", () => {
+  const a = entry("first", "second", 1500);
+  const p: Payment = { ...entry("second", "first", 1000, "transfer"), expenseId: a.id };
+  const snapshot = { ...empty(), movements: [a,p], revision: uuid() };
+  const save = (next: Movement) => applyMutation(snapshot, { revision: snapshot.revision, op:"save", entry: next }, uuid());
+  assert.equal(save({ ...p, id: uuid(), cents: 501 }), null);
+  assert.equal(save({ ...p, id: uuid(), from:"joint" }), null);
+  assert.equal(save({ ...p, id: uuid(), expenseId:uuid() }), null);
+  assert.equal(save({ ...a, cents:999 }), null);
+  assert.equal(applyMutation(snapshot, { revision: snapshot.revision, op:"delete", id:a.id }, uuid()), null);
+  const restored = applyMutation(snapshot, {revision:snapshot.revision,op:"delete",id:p.id},uuid())!;
+  assert.equal(reconcile(restored.movements).expenses.get(a.id)?.remaining,1500);
+});
+test("unlinked global reimbursement uses oldest matching debts and allows partial payment", () => {
+  const a=entry("first","joint",6000), b=entry("first","joint",2000);
+  const p=entry("joint","first",6500,"transfer");
+  const result=reconcile([a,b,p]);
+  assert.equal(result.expenses.get(a.id)?.remaining,0);
+  assert.equal(result.expenses.get(b.id)?.remaining,1500);
+  assert.deepEqual(result.expenses.get(b.id)?.allocations,[{movementId:p.id,cents:500,source:"global"}]);
+});
+test("global payment through a third account reduces both original expenses", () => {
+  const a=entry("first","joint",6000), b=entry("second","first",2500);
+  const first=entry("joint","second",1200,"transfer");
+  const result=reconcile([a,b,first]);
+  assert.equal(result.expenses.get(a.id)?.remaining,4800);
+  assert.equal(result.expenses.get(b.id)?.remaining,1300);
+  const remaining=suggestedTransfers([a,b,first]).map(t=>entry(t.from,t.to,t.cents,"transfer"));
+  const final=reconcile([a,b,first,...remaining]);
+  assert.equal(final.valid,true);
+  assert.ok([...final.expenses.values()].every(s=>s.remaining===0));
+});
+test("reciprocal expenses remain individually selectable until explicitly compensated or a final global payment", () => {
+  const a=entry("first","second",1000), b=entry("second","first",1000);
+  let result=reconcile([a,b]);
+  assert.equal(result.expenses.get(a.id)?.remaining,1000);
+  const offset: Movement={id:uuid(),kind:"offset",date:a.date,concept:"Compensación"};
+  const snapshot={...empty(),movements:[a,b]};
+  const next=applyMutation(snapshot,{revision:null,op:"save",entry:offset},uuid())!;
+  assert.equal(next.movements.length,3);
+  assert.deepEqual(balances(next.movements),{first:0,second:0,joint:0});
+  result=reconcile(next.movements);
+  assert.equal(expenseStatus(a,result.expenses.get(a.id)!),"Compensado");
+  assert.equal(result.expenses.get(b.id)?.remaining,0);
+  const later=entry("first","second",900);
+  assert.equal(reconcile([...next.movements,later]).expenses.get(later.id)?.remaining,900);
+  // A transfer that settles the global residual closes the reciprocal cycle.
+  const c=entry("first","second",300);
+  const paid=entry("second","first",300,"transfer");
+  assert.ok([...reconcile([a,b,c,paid]).expenses.values()].every(s=>s.remaining===0));
+});
+test("an earlier real advance can be matched against a later-entered expense", () => {
+  const p=entry("joint","first",1500,"transfer"), a=entry("first","joint",2000);
+  const result=reconcile([p,a]);
+  assert.equal(result.expenses.get(a.id)?.remaining,500);
+  assert.deepEqual(result.expenses.get(a.id)?.allocations,[{movementId:p.id,cents:1500,source:"global"}]);
+});
+test("settling a random three-account ledger globally leaves no open expenses", () => {
+  let seed=1234;
+  const rand=(n:number)=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed%n;};
+  const accounts: Account[]=["first","second","joint"];
+  for(let i=0;i<100;i++){
+    const ledger: Movement[]=[];
+    for(let j=0;j<20;j++){
+      const from=accounts[rand(3)], to=accounts.filter(a=>a!==from)[rand(2)];
+      ledger.push(entry(from,to,rand(10000)+1));
+    }
+    const suggestions=suggestedTransfers(ledger);
+    for(const t of suggestions) ledger.push(entry(t.from,t.to,t.cents,"transfer"));
+    if(!suggestions.length) ledger.push({id:uuid(),kind:"offset",date:"2027-01-01",concept:"Compensación"});
+    assert.deepEqual(balances(ledger),{first:0,second:0,joint:0});
+    const result=reconcile(ledger);
+    assert.ok(result.valid);
+    assert.ok([...result.expenses.values()].every(s=>s.remaining===0));
+  }
 });

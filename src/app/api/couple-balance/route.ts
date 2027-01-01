@@ -39,7 +39,7 @@ export async function POST(request: Request) {
     const current = await read(collection);
     if (current.revision !== mutation.revision) return conflict();
     const next = applyMutation(current, mutation, randomUUID());
-    if (!next) return error("Movimiento no disponible o límite de registros alcanzado.", 400);
+    if (!next) return error("No se pudo aplicar. Revisa el importe pendiente y los pagos vinculados antes de editar o eliminar.", 400);
     const result = await collection.updateOne(
       { _id: key, revision: current.revision },
       { $set: next }, { upsert: current.revision === null },

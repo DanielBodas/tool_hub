@@ -2,17 +2,17 @@ export const accounts = ["first", "second", "joint"] as const;
 export type Account = (typeof accounts)[number];
 export type Names = Record<"first" | "second", string>;
 export type EntryKind = "expense" | "transfer";
-export type Movement = {
-  id: string;
-  kind: EntryKind;
-  date: string;
-  concept: string;
-  cents: number;
-  from: Account;
-  to: Account;
-};
+type Base = { id: string; date: string; concept: string };
+export type Expense = Base & { kind: "expense"; cents: number; from: Account; to: Account };
+export type Payment = Base & { kind: "transfer"; cents: number; from: Account; to: Account; expenseId?: string };
+export type Offset = Base & { kind: "offset" };
+export type FinancialMovement = Expense | Payment;
+export type Movement = FinancialMovement | Offset;
 export type Snapshot = { revision: string | null; names: Names; movements: Movement[] };
-export type Transfer = Pick<Movement, "from" | "to" | "cents">;
+export type Transfer = { from: Account; to: Account; cents: number };
+export type Allocation = { movementId: string; cents: number; source: "individual" | "global" | "offset" };
+export type ExpenseState = { remaining: number; allocations: Allocation[] };
+export type Reconciliation = { valid: boolean; expenses: Map<string, ExpenseState> };
 export type Mutation =
   | { revision: string | null; op: "save"; entry: Movement }
   | { revision: string | null; op: "delete"; id: string }
@@ -64,13 +64,20 @@ export function validateNames(value: unknown): Names | null {
   return { first, second };
 }
 export function validateEntry(value: unknown): Movement | null {
-  if (!object(value) || !id(value.id) || !isDate(value.date) ||
-      !label(value.concept, 120) || (value.kind !== "expense" && value.kind !== "transfer") ||
+  if (!object(value) || !id(value.id) || !isDate(value.date) || !label(value.concept, 120)) return null;
+  const base = { id: value.id, date: value.date, concept: value.concept.trim() };
+  if (value.kind === "offset") {
+    return value.expenseId === undefined && value.cents === undefined && value.from === undefined && value.to === undefined
+      ? { ...base, kind: "offset" } : null;
+  }
+  if ((value.kind !== "expense" && value.kind !== "transfer") ||
       typeof value.cents !== "number" || !Number.isSafeInteger(value.cents) ||
       value.cents <= 0 || value.cents > MAX_CENTS || !isAccount(value.from) ||
-      !isAccount(value.to) || value.from === value.to) return null;
-  return { id: value.id, kind: value.kind, date: value.date, concept: value.concept.trim(),
-    cents: value.cents, from: value.from, to: value.to };
+      !isAccount(value.to) || value.from === value.to ||
+      (value.expenseId !== undefined && (value.kind !== "transfer" || !id(value.expenseId)))) return null;
+  const financial = { ...base, cents: value.cents, from: value.from, to: value.to };
+  return value.kind === "expense" ? { ...financial, kind: "expense" }
+    : { ...financial, kind: "transfer", ...(typeof value.expenseId === "string" ? { expenseId: value.expenseId } : {}) };
 }
 export function validateMutation(value: unknown): Mutation | null {
   if (!object(value) || (value.revision !== null && !id(value.revision))) return null;
@@ -91,9 +98,10 @@ export function validateMutation(value: unknown): Mutation | null {
 // expense on someone else's behalf and making a reimbursement credit the payer.
 export function balances(movements: Movement[]): Record<Account, number> {
   const result = { first: 0, second: 0, joint: 0 };
-  for (const { from, to, cents } of movements) {
-    result[from] += cents;
-    result[to] -= cents;
+  for (const movement of movements) {
+    if (movement.kind === "offset") continue;
+    result[movement.from] += movement.cents;
+    result[movement.to] -= movement.cents;
   }
   return result;
 }
@@ -113,8 +121,126 @@ export function suggestedTransfers(movements: Movement[]): Transfer[] {
   return transfers;
 }
 
-// The API persists a whole small ledger under an optimistic revision. Edits
-// and real transfers are separate movements and all totals are derived.
+// A debt edge runs from the account that owes money to the account that
+// should receive it. Unallocated real transfers become reverse credit edges.
+// Only real payments or explicit compensation events consume expense edges;
+// merely showing a net balance must not prevent settling a specific expense.
+type Edge = { from: Account; to: Account; remaining: number; entryId: string; expense?: ExpenseState };
+export function reconcile(movements: Movement[]): Reconciliation {
+  const expenses = new Map<string, ExpenseState>();
+  const expenseEdges = new Map<string, Edge>();
+  const buckets = new Map<string, { edges: Edge[]; head: number }>();
+  const net: Record<Account, number> = { first: 0, second: 0, joint: 0 };
+  const bucket = (from: Account, to: Account) => {
+    const key = from + ":" + to;
+    let value = buckets.get(key);
+    if (!value) { value = { edges: [], head: 0 }; buckets.set(key, value); }
+    return value;
+  };
+  function add(edge: Edge) { bucket(edge.from, edge.to).edges.push(edge); }
+  function first(from: Account, to: Account, creditOnly = false) {
+    const b = bucket(from, to);
+    while (b.head < b.edges.length && b.edges[b.head].remaining === 0) b.head++;
+    if (!creditOnly) return b.edges[b.head];
+    return b.edges.slice(b.head).find(e => e.remaining > 0 && !e.expense);
+  }
+  function take(edge: Edge, cents: number, movementId: string, source: Allocation["source"]) {
+    edge.remaining -= cents;
+    if (edge.expense) {
+      edge.expense.remaining = edge.remaining;
+      const allocations = edge.expense.allocations;
+      const last = allocations.at(-1);
+      if (last?.movementId === movementId && last.source === source) last.cents += cents;
+      else allocations.push({ movementId, cents, source });
+    }
+  }
+  // With three accounts, a path is either direct or goes through the third
+  // account. A transfer can therefore reimburse several actual expenses with
+  // one bank operation. Oldest outstanding edge is consumed first.
+  function path(from: Account, to: Account, requireCredit = false): Edge[] | undefined {
+    const direct = first(from, to, requireCredit);
+    if (direct) return [direct];
+    const via = accounts.find(a => a !== from && a !== to)!;
+    const a = first(from, via), b = first(via, to);
+    if (!a || !b) return;
+    if (!requireCredit || !a.expense || !b.expense) return [a, b];
+    const creditA = first(from, via, true), creditB = first(via, to, true);
+    if (creditA) return [creditA, b];
+    if (creditB) return [a, creditB];
+  }
+  function clearCycles(eventId: string) {
+    // Cancel bilateral reciprocal debts, then either possible three-way cycle.
+    // These are accounting offsets, not bank transfers; net balances stay put.
+    for (let i = 0; i < accounts.length; i++) for (let j = i + 1; j < accounts.length; j++) {
+      const a = accounts[i], b = accounts[j];
+      for (;;) {
+        const one = first(a, b), two = first(b, a);
+        if (!one || !two) break;
+        const cents = Math.min(one.remaining, two.remaining);
+        take(one, cents, eventId, "offset");
+        take(two, cents, eventId, "offset");
+      }
+    }
+    for (const [a,b,c] of [accounts, [accounts[0], accounts[2], accounts[1]]] as const) {
+      for (;;) {
+        const one = first(a,b), two = first(b,c), three = first(c,a);
+        if (!one || !two || !three) break;
+        const cents = Math.min(one.remaining, two.remaining, three.remaining);
+        for (const edge of [one,two,three]) take(edge,cents,eventId,"offset");
+      }
+    }
+  }
+  for (const entry of movements) {
+    if (entry.kind === "offset") { clearCycles(entry.id); continue; }
+    net[entry.from] += entry.cents;
+    net[entry.to] -= entry.cents;
+    if (entry.kind === "expense") {
+      const state: ExpenseState = { remaining: entry.cents, allocations: [] };
+      expenses.set(entry.id, state);
+      const edge: Edge = { from: entry.to, to: entry.from, remaining: entry.cents, entryId: entry.id, expense: state };
+      expenseEdges.set(entry.id, edge);
+      // A real transfer entered ahead of its expense is an advance, not a
+      // second payment. Consume only reverse paths containing that credit.
+      while (edge.remaining > 0) {
+        const reverse = path(edge.to, edge.from, true);
+        if (!reverse) break;
+        const cents = Math.min(edge.remaining, ...reverse.map(e => e.remaining));
+        const paymentId = reverse.find(e => !e.expense)!.entryId;
+        take(edge,cents,paymentId,"global");
+        for (const other of reverse) take(other,cents,paymentId,"global");
+      }
+      add(edge);
+    } else if (entry.expenseId) {
+      const edge = expenseEdges.get(entry.expenseId);
+      if (!edge || edge.from !== entry.from || edge.to !== entry.to || edge.remaining < entry.cents)
+        return { valid: false, expenses };
+      take(edge, entry.cents, entry.id, "individual");
+    } else {
+      let remaining = entry.cents;
+      while (remaining > 0) {
+        const edges = path(entry.from, entry.to);
+        if (!edges) break;
+        const cents = Math.min(remaining, ...edges.map(e => e.remaining));
+        for (const edge of edges) take(edge,cents,entry.id,"global");
+        remaining -= cents;
+      }
+      if (remaining > 0) add({ from: entry.to, to: entry.from, remaining, entryId: entry.id });
+      // Recording the final global payment also closes mutually offset debts.
+      if (accounts.every(a => net[a] === 0)) clearCycles(entry.id);
+    }
+  }
+  return { valid: true, expenses };
+}
+
+export function expenseStatus(expense: Expense, state: ExpenseState) {
+  if (state.remaining === expense.cents) return "Pendiente";
+  if (state.remaining > 0) return "Parcial";
+  return state.allocations.some(a => a.source === "offset") ? "Compensado" : "Liquidado";
+}
+
+// The API persists a whole small ledger under an optimistic revision. Linked
+// payments are immutable in direction and cannot exceed their specific debt.
+// Replaying all history makes edits/deletions safe and keeps legacy records.
 export function applyMutation(snapshot: Snapshot, mutation: Mutation, revision: string): Snapshot | null {
   if (mutation.revision !== snapshot.revision) return null;
   let { names, movements } = snapshot;
@@ -123,16 +249,26 @@ export function applyMutation(snapshot: Snapshot, mutation: Mutation, revision: 
     if (!movements.some(m => m.id === mutation.id)) return null;
     movements = movements.filter(m => m.id !== mutation.id);
   } else {
-    const exists = movements.some(m => m.id === mutation.entry.id);
-    if (!exists && movements.length >= MAX_MOVEMENTS) return null;
-    movements = exists
-      ? movements.map(m => m.id === mutation.entry.id ? mutation.entry : m)
-      : [...movements, mutation.entry];
+    const existing = movements.find(m => m.id === mutation.entry.id);
+    const next = mutation.entry;
+    if (!existing && movements.length >= MAX_MOVEMENTS) return null;
+    if (existing && (existing.kind !== next.kind ||
+      (existing.kind === "transfer" && next.kind === "transfer" && existing.expenseId !== next.expenseId))) return null;
+    if (!existing && next.kind === "offset") {
+      const net = balances(movements);
+      if (accounts.some(a => net[a] !== 0) ||
+          ![...reconcile(movements).expenses.values()].some(e => e.remaining > 0)) return null;
+    }
+    movements = existing
+      ? movements.map(m => m.id === next.id ? next : m)
+      : [...movements, next];
   }
+  if (!reconcile(movements).valid) return null;
   return { revision, names, movements };
 }
 export function expenseType(entry: Movement) {
-  if (entry.kind === "transfer") return "Liquidación";
+  if (entry.kind === "offset") return "Compensación";
+  if (entry.kind === "transfer") return entry.expenseId ? "Pago individual" : "Pago global";
   if (entry.to === "joint") return "Gasto conjunto";
   if (entry.from === "joint") return "Gasto personal desde conjunta";
   return "Adelanto personal";
