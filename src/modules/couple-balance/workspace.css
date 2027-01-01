@@ -2,25 +2,25 @@
    entry action. The ToolHub shell owns the header and device safe areas. */
 body:has(.cd-workspace) { height:100dvh;min-height:0;overflow:hidden; }
 #app-workspace:has(.cd-workspace),#app-workspace:has(.cd-workspace) > .tool-opening-content { min-height:0;overflow:hidden; }
+/* Use the ToolHub theme tokens, so PayPong follows the rest of the catalog
+   automatically in either color scheme. Accent colors only convey account
+   identity or payment state. */
 .cd-workspace,.cd-config {
-  --cd-bg:#f5f4fa; --cd-surface:#fff; --cd-text:#1e1b31; --cd-muted:#696579;
-  --cd-line:#e8e5ee; --cd-soft:#eeebff; --cd-accent:#6543d5; --cd-accent-hover:#5232bd;
-  --cd-green:#266d60; --cd-red:#a74732; --cd-amber:#926322; --cd-hero:#f0ecff; --cd-hero-label:#6555a3;
-  --cd-focus:#9b84fd; --cd-cta:#6543d5; --cd-cta-text:#fff;
-  --cd-account-first:#e8e0ff; --cd-account-first-text:#6243bb;
-  --cd-account-second:#ffe6d8; --cd-account-second-text:#9b512e;
-  --cd-account-joint:#daf1ef; --cd-account-joint-text:#26786d;
+  --cd-bg:var(--background); --cd-surface:var(--card); --cd-text:var(--foreground); --cd-muted:var(--muted-foreground);
+  --cd-line:var(--border); --cd-soft:color-mix(in srgb,var(--primary) 8%,var(--card)); --cd-accent:var(--primary);
+  --cd-green:#047857; --cd-red:#be123c; --cd-amber:#92400e;
+  --cd-hero:var(--cd-soft); --cd-hero-label:var(--muted-foreground);
+  --cd-focus:var(--primary); --cd-cta:var(--primary); --cd-cta-text:var(--primary-foreground);
+  --cd-account-first:var(--cd-soft); --cd-account-first-text:var(--primary);
+  --cd-account-second:var(--muted); --cd-account-second-text:var(--muted-foreground);
+  --cd-account-joint:#e6f4f1; --cd-account-joint-text:#0f766e;
   color:var(--cd-text);font-family:var(--font-geist-sans,system-ui),-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:14px;
 }
 @media (prefers-color-scheme:dark) {
   .cd-workspace,.cd-config {
-    --cd-bg:#191723; --cd-surface:#211f2d; --cd-text:#f6f3ff; --cd-muted:#b2adc6;
-    --cd-line:#373344; --cd-soft:#38304f; --cd-accent:#c2b0ff; --cd-accent-hover:#b8a7f8;
-    --cd-green:#8cd8c5; --cd-red:#ffa991; --cd-amber:#ebc17d; --cd-hero:#312646; --cd-hero-label:#c4b8ed;
-    --cd-cta:#ac91ff; --cd-cta-text:#201632;
-    --cd-account-first:#433661; --cd-account-first-text:#d9caff;
-    --cd-account-second:#55382f; --cd-account-second-text:#ffc6a5;
-    --cd-account-joint:#254843; --cd-account-joint-text:#a2e3d6;
+    --cd-green:#6ee7b7; --cd-red:#fda4af; --cd-amber:#fcd34d;
+    --cd-account-joint:#153832; --cd-account-joint-text:#5eead4;
+    --cd-cta-text:var(--background);
   }
 }
 .cd-workspace *, .cd-workspace *::after,.cd-workspace *::before { box-sizing:border-box; }
@@ -74,9 +74,9 @@ body:has(.cd-workspace) { height:100dvh;min-height:0;overflow:hidden; }
 .cd-date-rows { display:flex;flex-direction:column; }
 .cd-movement { display:flex;align-items:center;gap:10px;min-width:0;min-height:49px;padding:6px 0;border-bottom:1px solid var(--cd-line); }
 .cd-movement-main { display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;text-align:left;flex:1;min-width:0;min-height:40px;background:transparent;padding:0;color:var(--cd-text); }
-.cd-movement-symbol { width:32px;height:32px;display:grid;place-items:center;border-radius:10px;background:var(--cd-account-first);color:var(--cd-account-first-text); }
-.cd-movement-symbol[data-category=joint] { background:var(--cd-account-joint);color:var(--cd-account-joint-text); }
-.cd-movement-symbol[data-category=payment] { background:var(--cd-account-second);color:var(--cd-account-second-text); }
+.cd-movement-symbol { width:32px;height:32px;display:grid;place-items:center;border-radius:10px;background:var(--muted);color:var(--muted-foreground); }
+.cd-movement-symbol[data-category=joint] { background:var(--cd-soft);color:var(--cd-accent); }
+.cd-movement-symbol[data-category=payment] { background:var(--cd-account-joint);color:var(--cd-account-joint-text); }
 .cd-movement-body { display:grid;gap:2px;min-width:0; }
 .cd-movement-concept { font-size:14px;font-weight:680;letter-spacing:-.015em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.3; }
 .cd-movement-parties { color:var(--cd-muted);font-size:11px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
@@ -115,11 +115,11 @@ body:has(.cd-workspace) { height:100dvh;min-height:0;overflow:hidden; }
 .cd-config a { color:var(--cd-accent);text-decoration:underline; }
 /* Native sheet: same visual system, with a large amount entry instead of
    dense, nested boxes. */
-.cd-sheet { position:fixed;inset:0;margin:auto;padding:0;max-width:calc(100vw - 24px);width:480px;max-height:90dvh;overflow-y:auto;overscroll-behavior:contain;background:var(--cd-surface);color:var(--cd-text);border:1px solid var(--cd-line);border-radius:20px;box-shadow:0 18px 80px #1d153b45; }
-.cd-sheet::backdrop { background:#201a4077;backdrop-filter:blur(3px); }
+.cd-sheet { position:fixed;inset:var(--cd-dialog-center,50%) 0 auto;margin:0 auto;transform:translateY(-50%);padding:0;width:min(448px,calc(100% - 24px));max-width:calc(100% - 24px);max-height:var(--cd-dialog-height,calc(100dvh - 24px));overflow-y:auto;overscroll-behavior:contain;background:var(--cd-surface);color:var(--cd-text);border:1px solid var(--cd-line);border-radius:16px;box-shadow:0 24px 70px #0005; }
+.cd-sheet::backdrop { background:#0008; }
 .cd-sheet-inner { padding:21px; }
 .cd-sheet-head { display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:18px; }
-.cd-sheet-head h2 { font-size:22px;font-weight:720;letter-spacing:-.045em;margin:0;line-height:1.15; }
+.cd-sheet-head h2 { font-size:18px;font-weight:700;letter-spacing:-.025em;margin:0;line-height:1.2;outline:none; }
 .cd-form { display:grid;gap:14px;min-width:0; }
 .cd-form > label,.cd-entry-fields > label,.cd-entry-amount > label { display:grid;gap:6px;font-size:12px;font-weight:650;min-width:0;color:var(--cd-muted); }
 .cd-form input:not([type=radio]) { min-width:0;width:100%;max-width:100%;min-height:42px;border-radius:11px;border:1px solid var(--cd-line);padding:10px 12px;font-size:16px;font-weight:500;color:var(--cd-text);background:var(--cd-bg); }
@@ -206,7 +206,6 @@ body:has(.cd-workspace) { height:100dvh;min-height:0;overflow:hidden; }
   .cd-row-pay { width:62px;min-height:38px;padding:6px 5px;font-size:11px!important; }
   .cd-row-pay svg { display:none; }
   .cd-row-detail { width:62px;padding-right:6px; }
-  .cd-sheet { inset:auto 0 0;margin:0;width:100%;max-width:100%;max-height:calc(100dvh - env(safe-area-inset-top,0px) - 12px);border-radius:23px 23px 0 0;padding-bottom:env(safe-area-inset-bottom,0px); }
   .cd-sheet-inner { padding:17px 16px; }
   .cd-sheet-head { margin-bottom:13px; }
   .cd-form { gap:12px; }

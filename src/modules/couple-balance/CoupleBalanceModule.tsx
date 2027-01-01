@@ -24,16 +24,38 @@ function paymentFor(expense: Expense, remaining: number): Draft {
 
 function Sheet({ title, children, onClose, busy }: { title: string; children: ReactNode; onClose: () => void; busy: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     const dialog = ref.current;
-    dialog?.showModal();
-    return () => { dialog?.close(); };
+    if (!dialog) return;
+    if (!dialog.open) dialog.showModal();
+    // Align with ToolHub's other centered dialogs, including when a mobile
+    // software keyboard reduces the visual viewport.
+    const viewport = window.visualViewport;
+    const sync = () => {
+      if (!viewport || viewport.scale > 1.05) {
+        dialog.style.removeProperty("--cd-dialog-height");
+        dialog.style.removeProperty("--cd-dialog-center");
+        return;
+      }
+      dialog.style.setProperty("--cd-dialog-height", `${Math.max(1, viewport.height - 24)}px`);
+      dialog.style.setProperty("--cd-dialog-center", `${viewport.offsetTop + viewport.height / 2}px`);
+    };
+    sync();
+    viewport?.addEventListener("resize", sync);
+    viewport?.addEventListener("scroll", sync);
+    return () => {
+      viewport?.removeEventListener("resize", sync);
+      viewport?.removeEventListener("scroll", sync);
+      if (dialog.open) dialog.close();
+    };
   }, []);
+  useEffect(() => { heading.current?.focus({ preventScroll: true }); ref.current?.scrollTo({ top: 0 }); }, [title]);
   return <dialog ref={ref} className="cd-sheet" aria-labelledby="cd-dialog-title"
     onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}
     onClick={event => { if (event.target === event.currentTarget && !busy) onClose(); }}>
     <div className="cd-sheet-inner">
-      <div className="cd-sheet-head"><h2 id="cd-dialog-title">{title}</h2><button className="cd-icon" type="button" aria-label="Cerrar" onClick={onClose} disabled={busy}><X size={20}/></button></div>
+      <div className="cd-sheet-head"><h2 id="cd-dialog-title" ref={heading} tabIndex={-1}>{title}</h2><button className="cd-icon" type="button" aria-label="Cerrar" onClick={onClose} disabled={busy}><X size={20}/></button></div>
       {children}
     </div>
   </dialog>;

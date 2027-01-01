@@ -52,6 +52,31 @@ try {
   await dialog().waitFor({state:"hidden"});
   const geometry = async()=>page.evaluate(()=>({w:document.documentElement.scrollWidth,vw:innerWidth,h:document.documentElement.scrollHeight,vh:innerHeight,dialogs:[...document.querySelectorAll("dialog[open]")].map(d=>({w:d.clientWidth,s:d.scrollWidth}))}));
   const fits = async()=>{const g=await geometry();assert.ok(g.w<=g.vw+1&&g.h<=g.vh+1&&g.dialogs.every(d=>d.s<=d.w+1),JSON.stringify(g));};
+  // The dialog must stay centered, inset from the viewport edges, and
+  // scroll internally even in a short landscape or compact phone viewport.
+  await button("Nuevo gasto").click();
+  for(const size of [{width:390,height:844},{width:320,height:568},{width:844,height:390},{width:1440,height:900}]) {
+    await page.setViewportSize(size);
+    await page.waitForFunction(()=>{
+      const r=document.querySelector("dialog[open]").getBoundingClientRect();
+      return Math.abs(r.x+r.width/2-innerWidth/2)<3 && Math.abs(r.y+r.height/2-innerHeight/2)<3 && r.top>=10 && r.bottom<=innerHeight-10 && r.left>=10 && r.right<=innerWidth-10;
+    });
+    await fits();
+    await button("Guardar gasto").scrollIntoViewIfNeeded();
+    assert.ok(await button("Guardar gasto").isVisible());
+  }
+  await button("Cerrar").click();
+  await page.setViewportSize({width:390,height:844});
+  // PayPong uses the exact shared primary and surface tokens, not a bespoke palette.
+  for(const scheme of ["light","dark"]) {
+    await page.emulateMedia({colorScheme:scheme});
+    const colors=await page.locator(".cd-workspace").evaluate(el=>{
+      const style=getComputedStyle(el);
+      return ["--cd-cta","--primary","--cd-surface","--card"].map(key=>style.getPropertyValue(key).trim());
+    });
+    assert.equal(colors[0],colors[1]);assert.equal(colors[2],colors[3]);
+  }
+  await page.emulateMedia({colorScheme:"light"});
   const addExpense=async(concept,amount,from="Alex",to="Conjunta")=>{
     await button("Nuevo gasto").click();
     await dialog().getByLabel("Concepto").fill(concept);
