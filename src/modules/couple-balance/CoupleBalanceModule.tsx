@@ -93,12 +93,12 @@ function methodFor(draft: Draft): PaymentMethod { return draft.jointMode ?? (dra
 
 function PaymentMethodChoice({ value, legacy, disabled, onChange }: { value: PaymentMethod; legacy: boolean; disabled: boolean; onChange: (value: PaymentMethod) => void }) {
   const options: { value: PaymentMethod; label: string }[] = [
-    { value: "direct", label: "Directo" },
+    { value: "direct", label: "Pago directo" },
     { value: "joint-contributions", label: "Cuenta conjunta" },
   ];
   if (legacy) options.push({ value: "legacy", label: "Anterior" });
   return <fieldset className="cd-choice" disabled={disabled}>
-    <legend>Cómo liquidar</legend>
+    <legend>Forma de pago</legend>
     <div className="cd-method-options" data-options={options.length}>
       {options.map(option => <label key={option.value} className="cd-method-option" data-selected={value === option.value}>
         <input type="radio" name="Método de liquidación" value={option.value} checked={value === option.value} onChange={() => onChange(option.value)} required/>
@@ -119,34 +119,43 @@ function SettlementAmount({ label, ariaLabel, value, disabled, maxCents = MAX_CE
   </span></label>;
 }
 
-function SettlementResult({ method, names, debtor, creditor, credit, entered, limit, plan, amount, onAmountChange, disabled, error }: {
+function SettlementResult({ method, names, debtor, creditor, credit, entered, limit, plan, total, amount, onAmountChange, disabled, error }: {
   method: PaymentMethod; names: Names; debtor: Account; creditor: Account;
-  credit: number | null; entered: number | null; limit?: number; plan: ReturnType<typeof planJointSettlement>;
+  credit: number | null; entered: number | null; limit?: number; plan: ReturnType<typeof planJointSettlement>; total: number | null;
   amount: string; onAmountChange: (value: string) => void; disabled: boolean; error: string;
 }) {
   const withinLimit = credit !== null && (limit === undefined || entered !== null && entered <= limit);
   const joint = method === "joint-contributions";
   const values = joint && withinLimit ? plan : null;
+  const remaining = withinLimit && limit !== undefined ? limit - credit : null;
+  const normalShare = total !== null && total % 2 === 0 ? money(total / 2) + " cada uno" : "50/50";
   const cells = joint ? [
-    { account: debtor, label: accountName(names, debtor) + " ingresa", cents: values?.debtorCents },
-    { account: creditor, label: accountName(names, creditor) + " ingresa", cents: values?.creditorCents },
+    { account: debtor, label: accountName(names, debtor), cents: values?.debtorCents },
+    { account: creditor, label: accountName(names, creditor), cents: values?.creditorCents },
   ] : [
-    { account: undefined, label: "Liquida", cents: credit ?? undefined },
-    { account: undefined, label: limit === undefined ? "Importe real" : "Queda pendiente", cents: withinLimit ? limit === undefined ? entered ?? undefined : limit - credit : undefined },
+    { account: undefined, label: "Deuda que saldas", cents: withinLimit ? credit : undefined },
+    { account: undefined, label: limit === undefined ? "Importe real" : "Deuda restante", cents: limit === undefined ? entered ?? undefined : remaining ?? undefined },
   ];
   return <div className="cd-settlement-result" aria-label="Resultado del pago">
     <div className="cd-settlement-rule">
-      {joint ? <SettlementAmount label="Liquidar hasta" ariaLabel="Importe a liquidar (€)" value={amount} disabled={disabled} onChange={onAmountChange}/>
-        : <span className="cd-settlement-explanation">{method === "legacy" ? "Registro anterior: atribuye el ingreso completo." : "Transferencia entre cuentas personales."}</span>}
+      {joint ? <SettlementAmount label="Deuda a compensar" ariaLabel="Importe a liquidar (€)" value={amount} disabled={disabled} onChange={onAmountChange}/>
+        : method === "legacy" ? <span className="cd-settlement-explanation">Registro anterior: atribuye el ingreso completo.</span>
+        : <div className="cd-settlement-destination"><span>Destinatario del pago</span><strong><AccountMark account={creditor} names={names} small/><span>{accountName(names, creditor)}</span></strong></div>}
     </div>
-    <div className="cd-settlement-values">
-      {error ? <p className="cd-error cd-settlement-inline-error" role="alert">{error}</p> : cells.map(cell => <div key={cell.label} data-contribution={cell.account}>
-        <span title={cell.label}>{cell.label}</span>
-        <strong style={{ "--cd-result-width": (cell.cents !== undefined ? money(cell.cents) : "—").length * .65 } as CSSProperties}>{cell.cents !== undefined ? money(cell.cents) : "—"}</strong>
-      </div>)}
-    </div>
-    <div className="cd-settlement-status">
-      {joint ? <><span>Liquida <strong>{withinLimit ? money(credit) : "—"}</strong></span>{limit !== undefined && <span>Pendiente <strong>{withinLimit ? money(limit - credit) : "—"}</strong></span>}</> : <span>Guarda solo pagos ya realizados.</span>}
+    <div className="cd-settlement-summary" data-joint={joint}>
+      <div className="cd-settlement-result-head">
+        <strong>{joint ? "Debéis ingresar" : "Después del pago"}</strong>
+        {joint && <span title={"Reparto sin deuda: " + normalShare}>Sin deuda: {normalShare}</span>}
+      </div>
+      <div className="cd-settlement-values">
+        {error ? <p className="cd-error cd-settlement-inline-error" role="alert">{error}</p> : cells.map(cell => <div key={cell.label} data-contribution={cell.account}>
+          <span className="cd-settlement-cell-name" title={cell.label}>{cell.account && <AccountMark account={cell.account} names={names} small/>}<span>{cell.label}</span></span>
+          <strong style={{ "--cd-result-width": (cell.cents !== undefined ? money(cell.cents) : "—").length * .65 } as CSSProperties}>{cell.cents !== undefined ? money(cell.cents) : "—"}</strong>
+        </div>)}
+      </div>
+      <div className="cd-settlement-status" aria-live="polite">
+        {joint ? <><span>Compensa <strong>{withinLimit ? money(credit) : "—"}</strong></span>{limit !== undefined && <span data-settled={remaining === 0}>Restan <strong>{remaining !== null ? money(remaining) : "—"}</strong></span>}</> : <span>Registra el pago una vez realizado.</span>}
+      </div>
     </div>
   </div>;
 }
@@ -164,10 +173,10 @@ function ContributionBreakdown({ names, debtor, creditor, plan }: { names: Names
 }
 
 // The arrow is part of the transfer, not a spacer between full-width columns.
-function AccountRoute({ from, to, names }: { from: Account; to: Account; names: Names }) {
-  return <div className="cd-route" aria-label={accountName(names, from) + " a " + accountName(names, to)}>
+function AccountRoute({ from, to, names, debt = false }: { from: Account; to: Account; names: Names; debt?: boolean }) {
+  return <div className="cd-route" aria-label={accountName(names, from) + (debt ? " debe a " : " a ") + accountName(names, to)}>
     <span className="cd-route-party"><AccountMark account={from} names={names} small/><span>{accountName(names, from)}</span></span>
-    <ArrowRight className="cd-route-arrow" size={16} aria-hidden="true"/>
+    {debt ? <span className="cd-route-arrow cd-route-debt">debe a</span> : <ArrowRight className="cd-route-arrow" size={16} aria-hidden="true"/>}
     <span className="cd-route-party"><AccountMark account={to} names={names} small/><span>{accountName(names, to)}</span></span>
   </div>;
 }
@@ -472,14 +481,14 @@ export function CoupleBalanceModule() {
         {!readOnly && <div className="cd-form-actions">{detail.kind !== "offset" && <button className="cd-secondary" disabled={!enabled} onClick={() => open({ type: "entry", draft: edit(detail) })}><PencilLine size={16}/> Editar</button>}<button className="cd-danger" disabled={!enabled || (detail.kind === "expense" && movements.some(e => e.kind === "transfer" && e.expenseId === detail.id))} onClick={() => open({ type: "delete", entry: detail })}><Trash2 size={16}/> Eliminar</button></div>}
         {detail.kind === "expense" && movements.some(e => e.kind === "transfer" && e.expenseId === detail.id) && <p className="cd-hint">Para eliminar este gasto, elimina primero sus pagos individuales vinculados.</p>}
       </div>}
-      {modal.type === "entry" && <form className="cd-form" onSubmit={event => submitEntry(event, modal.draft)}>
+      {modal.type === "entry" && <form className={"cd-form" + (personalSettlement ? " cd-personal-settlement" : "")} onSubmit={event => submitEntry(event, modal.draft)}>
         {(linked?.kind === "expense" || modal.draft.max !== undefined && modal.draft.kind === "transfer" || personalSettlement) && <div className={"cd-pay-context" + (personalSettlement ? " cd-personal-context" : "")}>
           {personalSettlement ? <>
             <div className="cd-settlement-heading">
               <strong>{linked?.kind === "expense" ? linked.concept : "Liquidación"}</strong>
-              {draftLimit !== undefined && <span><strong>{money(draftLimit)}</strong><small>Pendiente</small></span>}
+              {draftLimit !== undefined && <span><strong>{money(draftLimit)}</strong><small>Deuda pendiente</small></span>}
             </div>
-            <AccountRoute from={personalSettlement.debtor} to={personalSettlement.creditor} names={names}/>
+            <AccountRoute from={personalSettlement.debtor} to={personalSettlement.creditor} names={names} debt/>
           </> : <>
             {linked?.kind === "expense" && <strong>{linked.concept}</strong>}
             {modal.draft.from && modal.draft.to && <AccountRoute from={modal.draft.from} to={modal.draft.to} names={names}/>}
@@ -491,11 +500,11 @@ export function CoupleBalanceModule() {
         {personalSettlement ? <>
           <div className="cd-entry-fields cd-settlement-entry-fields">
             {jointMethod
-              ? <SettlementAmount label="Total entre ambos" ariaLabel="Aportación total a la conjunta (€)" value={modal.draft.jointTotal ?? ""} maxCents={2 * MAX_CENTS} disabled={busy} onChange={value => patchDraft({ jointTotal: value })}/>
-              : <SettlementAmount label="Importe" ariaLabel="Importe (€)" value={modal.draft.amount} disabled={busy} onChange={value => patchDraft({ amount: value })}/>}
-            <label className="cd-date-field">Fecha<input type="date" value={modal.draft.date} min="1900-01-01" max="9999-12-31" required disabled={busy} onChange={event => patchDraft({ date: event.target.value })}/></label>
+              ? <SettlementAmount label="Total a la conjunta" ariaLabel="Aportación total a la conjunta (€)" value={modal.draft.jointTotal ?? ""} maxCents={2 * MAX_CENTS} disabled={busy} onChange={value => patchDraft({ jointTotal: value })}/>
+              : <SettlementAmount label="Importe del pago" ariaLabel="Importe (€)" value={modal.draft.amount} disabled={busy} onChange={value => patchDraft({ amount: value })}/>}
+            <label className="cd-date-field">Fecha del pago<input type="date" value={modal.draft.date} min="1900-01-01" max="9999-12-31" required disabled={busy} onChange={event => patchDraft({ date: event.target.value })}/></label>
           </div>
-          <SettlementResult method={paymentMethod} names={names} debtor={personalSettlement.debtor} creditor={personalSettlement.creditor} credit={draftCredit} entered={draftEntered} limit={draftLimit} plan={draftPlan} amount={modal.draft.amount} onAmountChange={value => patchDraft({ amount: value })} disabled={busy} error={modalError}/>
+          <SettlementResult method={paymentMethod} names={names} debtor={personalSettlement.debtor} creditor={personalSettlement.creditor} credit={draftCredit} entered={draftEntered} limit={draftLimit} plan={draftPlan} total={draftJointTotal} amount={modal.draft.amount} onAmountChange={value => patchDraft({ amount: value })} disabled={busy} error={modalError}/>
         </> : <div className="cd-entry-fields">
           <label className="cd-entry-amount">Importe<span className="cd-amount-control">
             <input aria-label="Importe (€)" inputMode="decimal" value={modal.draft.amount} required placeholder="0,00" maxLength={10} disabled={busy} onChange={event => patchDraft({ amount: event.target.value })} onBlur={() => { const cents = parseCents(modal.draft.amount); if (cents !== null) patchDraft({ amount: inputAmount(cents) }); }}/>

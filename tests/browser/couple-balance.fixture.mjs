@@ -91,8 +91,11 @@ try {
         if(arrow.left-from.right>9||to.left-arrow.right>9||arrow.left<from.right-1||to.left<arrow.right-1)issues.push("Transfer route has excessive gap or overlap");
         if(Math.abs((from.top+from.height/2)-(arrow.top+arrow.height/2))>1||Math.abs((to.top+to.height/2)-(arrow.top+arrow.height/2))>1)issues.push("Transfer items misaligned");
       }
-      for(const el of document.querySelectorAll("dialog[open] .cd-choice-option,dialog[open] .cd-transfer,dialog[open] .cd-detail-summary,dialog[open] .cd-global-total,dialog[open] .cd-form-actions,dialog[open] .cd-account,dialog[open] .cd-detail-top,dialog[open] .cd-contribution-breakdown,dialog[open] .cd-contribution-person,dialog[open] .cd-settlement-result,dialog[open] .cd-settlement-values > div,dialog[open] .cd-settlement-status,dialog[open] .cd-method-option")) {
+      for(const el of document.querySelectorAll("dialog[open] .cd-choice-option,dialog[open] .cd-transfer,dialog[open] .cd-detail-summary,dialog[open] .cd-global-total,dialog[open] .cd-form-actions,dialog[open] .cd-account,dialog[open] .cd-detail-top,dialog[open] .cd-contribution-breakdown,dialog[open] .cd-contribution-person,dialog[open] .cd-settlement-result,dialog[open] .cd-settlement-values > div,dialog[open] .cd-settlement-summary,dialog[open] .cd-settlement-result-head,dialog[open] .cd-settlement-status,dialog[open] .cd-method-option")) {
         if(el.scrollWidth>el.clientWidth+1) issues.push("Overflow: "+(el.className || el.parentElement?.className)+" ("+el.scrollWidth+" > "+el.clientWidth+")");
+      }
+      for(const el of document.querySelectorAll("dialog[open] .cd-settlement-values > div,dialog[open] .cd-settlement-summary,dialog[open] .cd-settlement-result-head")) {
+        if(el.scrollHeight>el.clientHeight+1) issues.push("Vertical overflow: "+(el.className || el.parentElement?.className)+" ("+el.scrollHeight+" > "+el.clientHeight+")");
       }
       return issues;
     });
@@ -313,7 +316,8 @@ try {
   await button("Nuevo gasto").waitFor();
   await addExpense("Compra personal adelantada","20,00","Alex","Sam");
   await button("Liquidar Compra personal adelantada").click();
-  assert.equal(await accountGroup("Cómo liquidar").getByRole("radio").count(),2);
+  assert.equal(await accountGroup("Forma de pago").getByRole("radio").count(),2);
+  await dialog().getByLabel("Sam debe a Alex").waitFor();
   const totalInput=()=>dialog().getByLabel("Aportación total a la conjunta (€)",{exact:true});
   const targetInput=()=>dialog().getByLabel("Importe a liquidar (€)",{exact:true});
   const planCell=account=>dialog().locator('.cd-settlement-values [data-contribution="'+account+'"]');
@@ -330,21 +334,23 @@ try {
     await waitForCentered();
     const before=await entryGeometry();
     await checkDateAlignment(size);
-    await selectValue("Cómo liquidar","joint-contributions");
+    await selectValue("Forma de pago","joint-contributions");
     await stable(before,"Direct to joint account");
     await checkDateAlignment(size);
     await totalInput().fill("100,00");
     await stable(before,"Filling total joint contribution");
     assert.match(await planCell("second").innerText(),/70,00/);
     assert.match(await planCell("first").innerText(),/30,00/);
-    await selectValue("Cómo liquidar","direct");
+    assert.match(await results().innerText(),/Sin deuda: 50,00/);
+    assert.match(await results().innerText(),/Debéis ingresar/);
+    await selectValue("Forma de pago","direct");
     await stable(before,"Joint account to direct payment");
   }
   await page.setViewportSize({width:390,height:844});
   await waitForCentered();
   await screenshot("direct-payment");
   const directGeometry=await entryGeometry();
-  await selectValue("Cómo liquidar","joint-contributions");
+  await selectValue("Forma de pago","joint-contributions");
   await stable(directGeometry,"Direct to joint deposit");
   assert.equal(await totalInput().inputValue(),"100,00");
   assert.equal(await targetInput().inputValue(),"20,00");
@@ -352,8 +358,8 @@ try {
   await stable(directGeometry,"Automatically capped one-sided deposit");
   assert.match(await planCell("second").innerText(),/20,00/);
   assert.match(await planCell("first").innerText(),/0,00/);
-  assert.match(await results().innerText(),/Liquida\s+10,00/);
-  assert.match(await results().innerText(),/Pendiente\s+10,00/);
+  assert.match(await results().innerText(),/Compensa\s+10,00/);
+  assert.match(await results().innerText(),/Restan\s+10,00/);
   await checkModal("joint-extra",true);
   await button("Guardar pago").click();
   await dialog().waitFor({state:"hidden"});
@@ -370,7 +376,7 @@ try {
 
   await addExpense("Aportaciones a la conjunta","20,00","Alex","Sam");
   await button("Liquidar Aportaciones a la conjunta").click();
-  await selectValue("Cómo liquidar","joint-contributions");
+  await selectValue("Forma de pago","joint-contributions");
   assert.equal(await totalInput().inputValue(),"");
   assert.equal(await targetInput().inputValue(),"20,00");
   const jointGeometry=await entryGeometry();
@@ -388,14 +394,14 @@ try {
   await stable(jointGeometry,"Voluntary partial settlement");
   assert.match(await planCell("second").innerText(),/55,00/);
   assert.match(await planCell("first").innerText(),/45,00/);
-  assert.match(await results().innerText(),/Liquida\s+5,00/);
-  assert.match(await results().innerText(),/Pendiente\s+15,00/);
+  assert.match(await results().innerText(),/Compensa\s+5,00/);
+  assert.match(await results().innerText(),/Restan\s+15,00/);
   await targetInput().fill("20,00");
   await stable(jointGeometry,"Two-sided deposit calculation");
   assert.match(await planCell("second").innerText(),/70,00/);
   assert.match(await planCell("first").innerText(),/30,00/);
-  assert.match(await results().innerText(),/Liquida\s+20,00/);
-  assert.match(await results().innerText(),/Pendiente\s+0,00/);
+  assert.match(await results().innerText(),/Compensa\s+20,00/);
+  assert.match(await results().innerText(),/Restan\s+0,00/);
   await checkModal("joint-payment",true);
   await page.emulateMedia({colorScheme:"dark"});
   await layout();
@@ -425,11 +431,11 @@ try {
   await addExpense("Global B","10,00","Sam","Alex");
   await button("Liquidación global").click();
   await button("Registrar pago").click();
-  await selectValue("Cómo liquidar","joint-contributions");
+  await selectValue("Forma de pago","joint-contributions");
   await totalInput().fill("100,00");
   assert.match(await planCell("second").innerText(),/70,00/);
   assert.match(await planCell("first").innerText(),/30,00/);
-  assert.match(await results().innerText(),/Liquida\s+20,00/);
+  assert.match(await results().innerText(),/Compensa\s+20,00/);
   await button("Guardar pago").click();
   await dialog().getByText("Todo compensado").waitFor();
   await button("Cerrar").click();
@@ -488,11 +494,11 @@ try {
     await page.setViewportSize(size);
     await waitForCentered();
     const direct=await entryGeometry();
-    await selectValue("Cómo liquidar","joint-contributions");
+    await selectValue("Forma de pago","joint-contributions");
     await totalInput().fill("1999999,98");
     await targetInput().fill("0,01");
     await stable(direct,"Long names and deposits");
-    await selectValue("Cómo liquidar","direct");
+    await selectValue("Forma de pago","direct");
     await stable(direct,"Back to direct with long names");
   }
   await button("Cerrar").click();
