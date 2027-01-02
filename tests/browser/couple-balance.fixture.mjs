@@ -82,12 +82,16 @@ try {
         const avatars=[...row.querySelectorAll(".cd-avatar")].map(rect);
         if(row.dataset.options==="3"&&avatars.some(r=>Math.abs(r.top-avatars[0].top)>1))issues.push("Misaligned avatars");
       }
+      for(const group of document.querySelectorAll("dialog[open] .cd-method-options")) {
+        const segments=[...group.querySelectorAll(".cd-method-option")].map(rect);
+        if(segments.some(r=>Math.abs(r.width-segments[0].width)>1||Math.abs(r.height-segments[0].height)>1)) issues.push("Unequal payment method segments");
+      }
       for(const route of document.querySelectorAll("dialog[open] .cd-route")) {
         const [from,arrow,to]=[...route.children].map(rect);
         if(arrow.left-from.right>9||to.left-arrow.right>9||arrow.left<from.right-1||to.left<arrow.right-1)issues.push("Transfer route has excessive gap or overlap");
         if(Math.abs((from.top+from.height/2)-(arrow.top+arrow.height/2))>1||Math.abs((to.top+to.height/2)-(arrow.top+arrow.height/2))>1)issues.push("Transfer items misaligned");
       }
-      for(const el of document.querySelectorAll("dialog[open] .cd-choice-option,dialog[open] .cd-transfer,dialog[open] .cd-detail-summary,dialog[open] .cd-global-total,dialog[open] .cd-form-actions,dialog[open] .cd-account,dialog[open] .cd-detail-top,dialog[open] .cd-contribution-breakdown,dialog[open] .cd-contribution-person")) {
+      for(const el of document.querySelectorAll("dialog[open] .cd-choice-option,dialog[open] .cd-transfer,dialog[open] .cd-detail-summary,dialog[open] .cd-global-total,dialog[open] .cd-form-actions,dialog[open] .cd-account,dialog[open] .cd-detail-top,dialog[open] .cd-contribution-breakdown,dialog[open] .cd-contribution-person,dialog[open] .cd-settlement-result,dialog[open] .cd-settlement-values > div,dialog[open] .cd-method-option")) {
         if(el.scrollWidth>el.clientWidth+1) issues.push("Overflow: "+el.className);
       }
       return issues;
@@ -310,7 +314,27 @@ try {
   await button("Nuevo gasto").waitFor();
   await addExpense("Compra personal adelantada","20,00","Alex","Sam");
   await button("Liquidar Compra personal adelantada").click();
+  // Switching methods, entering a normal contribution and returning to direct
+  // payment must preserve modal and button geometry on every supported size.
+  for(const size of screens) {
+    await page.setViewportSize(size);
+    await waitForCentered();
+    const before=await entryGeometry();
+    await selectValue("Cómo liquidar","adjusted-contributions");
+    await stable(before,"Direct to adjusted contributions");
+    await dialog().getByLabel("Aportación habitual por persona (€)").fill("50,00");
+    await stable(before,"Filling contribution field");
+    await selectValue("Cómo liquidar","shared-extra");
+    await stable(before,"Adjusted to extra deposit");
+    await selectValue("Cómo liquidar","direct");
+    await stable(before,"Extra deposit to direct payment");
+  }
+  await page.setViewportSize({width:390,height:844});
+  await waitForCentered();
+  await screenshot("direct-payment");
+  const directGeometry=await entryGeometry();
   await selectValue("Cómo liquidar","shared-extra");
+  await stable(directGeometry,"Direct to extra deposit");
   assert.equal(await dialog().getByLabel("Ingreso real (€)").inputValue(),"40,00");
   const extraGeometry=await entryGeometry();
   await dialog().getByLabel("Ingreso real (€)").fill("20,00");
@@ -338,12 +362,13 @@ try {
   await dialog().getByLabel("Aportación habitual por persona (€)").fill("10,00");
   await button("Registrar aportaciones").click();
   await dialog().getByRole("alert").waitFor();
+  await stable(adjustedGeometry,"Contribution validation feedback");
   assert.deepEqual(balances(snapshot.movements),{first:2000,second:-2000,joint:0});
   await dialog().getByLabel("Aportación habitual por persona (€)").fill("50,00");
   await stable(adjustedGeometry,"Contribution calculation");
   assert.match(await dialog().locator('[data-contribution="second"]').innerText(),/70,00/);
   assert.match(await dialog().locator('[data-contribution="first"]').innerText(),/30,00/);
-  assert.match(await dialog().getByLabel("Aportaciones calculadas").innerText(),/Total a la conjunta\s+100,00/);
+  assert.match(await dialog().getByLabel("Aportaciones calculadas").innerText(),/Total conjunta:\s+100,00/);
   await checkModal("joint-payment",true);
   await page.emulateMedia({colorScheme:"dark"});
   await layout();
