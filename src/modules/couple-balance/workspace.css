@@ -419,7 +419,7 @@ body:has(.cd-workspace) { height:100dvh;min-height:0;overflow:hidden; }
 @media (max-width:365px) {
   .cd-global-minimum-text > small { font-size:10px; }
   .cd-global-payment { grid-template-columns:20px minmax(0,1fr);column-gap:5px;padding-inline:6px; }
-  .cd-global-line { grid-template-columns:minmax(0,1fr) minmax(92px,39%);gap:4px 5px; }
+  .cd-global-line { grid-template-columns:minmax(0,1fr) minmax(84px,34%);gap:4px 5px; }
   .cd-global-check { width:20px;height:20px;border-radius:6px; }
   .cd-global-route-row .cd-route { gap:3px;font-size:12px; }
   .cd-global-route-row .cd-route-party { gap:3px; }
@@ -433,5 +433,9 @@ body:has(.cd-workspace) { height:100dvh;min-height:0;overflow:hidden; }
   .cd-global-debt-note,.cd-global-context { font-size:10px; }
   .cd-global-allocation-row,.cd-global-allocation-row > strong { font-size:11px; }
   .cd-global-breakdown-status strong { font-size:12px; }
+}
+@media (max-width:339px) {
+  .cd-global-method-buttons { padding:2px;gap:2px; }
+  .cd-global-method-buttons .cd-method-option { font-size:10.5px;padding-inline:0;height:34px; }
 }
 @media (prefers-reduced-motion:reduce) { .cd-global-switch-track,.cd-global-switch-track > span { transition:none; } }
