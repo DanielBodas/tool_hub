@@ -44,6 +44,17 @@ export function jointDeposits(debtorCents: number, creditorCents: number) {
     settledCents: Math.max(0, Math.floor((debtorCents - creditorCents) / 2)) };
 }
 
+// Start from an equal split of the total joint contribution. Move the
+// requested debt from the creditor's share to the debtor's share. If the
+// total is too small, settle only what can be covered without negative deposits.
+export function planJointSettlement(totalCents: number, requestedCents: number) {
+  if (!Number.isSafeInteger(totalCents) || !Number.isSafeInteger(requestedCents) ||
+      totalCents <= 0 || totalCents > 2 * MAX_CENTS || requestedCents <= 0 || requestedCents > MAX_CENTS) return null;
+  const half = Math.floor(totalCents / 2);
+  const settled = Math.min(requestedCents, half);
+  return jointDeposits(totalCents - half + settled, half - settled);
+}
+
 // Read previous formats without rewriting their stored records or balances.
 export function paymentDeposits(entry: Payment) {
   if (entry.jointMode === "joint-contributions") return jointDeposits(entry.cents, entry.counterpartyCents ?? -1);
@@ -67,11 +78,11 @@ export function empty(): Snapshot {
 export function accountName(names: Names, account: Account) {
   return account === "joint" ? "Conjunta" : names[account];
 }
-export function parseCents(input: string, allowZero = false): number | null {
+export function parseCents(input: string, allowZero = false, maxCents = MAX_CENTS): number | null {
   const match = input.trim().match(/^(\d{1,7})(?:[,.](\d{1,2}))?$/);
   if (!match) return null;
   const cents = Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
-  return cents >= (allowZero ? 0 : 1) && cents <= MAX_CENTS ? cents : null;
+  return cents >= (allowZero ? 0 : 1) && cents <= maxCents ? cents : null;
 }
 export function inputAmount(cents: number) {
   return (cents / 100).toFixed(2).replace(".", ",");

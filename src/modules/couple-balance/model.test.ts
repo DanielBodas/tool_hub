@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyMutation, accountingCents, balances, contributionPlan, jointDeposits, paymentDeposits, empty, parseCents, suggestedTransfers, validateEntry, validateMutation, validateNames, reconcile, expenseStatus, type Account, type Expense, type Payment, type FinancialMovement, type EntryKind, type Movement } from "./model.ts";
+import { applyMutation, accountingCents, balances, contributionPlan, jointDeposits, planJointSettlement, paymentDeposits, empty, parseCents, suggestedTransfers, validateEntry, validateMutation, validateNames, reconcile, expenseStatus, type Account, type Expense, type Payment, type FinancialMovement, type EntryKind, type Movement } from "./model.ts";
 
 let count = 0;
 const uuid = () => "00000000-0000-4000-8000-" + String(++count).padStart(12, "0");
@@ -292,4 +292,24 @@ test("unified joint deposits support global liquidation but cannot exceed the ne
   assert.deepEqual(balances(next.movements),{first:0,second:0,joint:0});
   assert.ok([...reconcile(next.movements).expenses.values()].every(s=>s.remaining===0));
   assert.equal(applyMutation(snapshot,{revision:null,op:"save",entry:{...payment,cents:7002}},uuid()),null);
+});
+
+test("joint contribution planner splits the total and offsets the desired debt automatically", () => {
+  assert.deepEqual(planJointSettlement(10000,2000),{debtorCents:7000,creditorCents:3000,totalCents:10000,settledCents:2000});
+  assert.deepEqual(planJointSettlement(10000,500),{debtorCents:5500,creditorCents:4500,totalCents:10000,settledCents:500});
+  assert.deepEqual(planJointSettlement(2000,2000),{debtorCents:2000,creditorCents:0,totalCents:2000,settledCents:1000});
+  assert.deepEqual(planJointSettlement(4000,2000),{debtorCents:4000,creditorCents:0,totalCents:4000,settledCents:2000});
+  assert.deepEqual(planJointSettlement(10001,2000),{debtorCents:7001,creditorCents:3000,totalCents:10001,settledCents:2000});
+  assert.deepEqual(planJointSettlement(2001,2000),{debtorCents:2001,creditorCents:0,totalCents:2001,settledCents:1000});
+  assert.deepEqual(planJointSettlement(199999998,1),{debtorCents:100000000,creditorCents:99999998,totalCents:199999998,settledCents:1});
+  assert.equal(planJointSettlement(200000000,1),null);
+  for(const [total,desired] of [[0,100],[100,0],[1.5,100],[-100,100],[100,0.5],[200000001,1]]) assert.equal(planJointSettlement(total,desired),null);
+  assert.equal(parseCents("1999999,98",false,200000000),199999998);
+  assert.equal(parseCents("1999999,98"),null);
+});
+test("automatically calculated deposits round-trip previous actual deposits, including odd cents", () => {
+  for(const [debtor,creditor] of [[7000,3000],[2000,0],[7001,3000],[2001,0],[100000000,99999998]]) {
+    const actual=jointDeposits(debtor,creditor)!;
+    assert.deepEqual(planJointSettlement(actual.totalCents,actual.settledCents),actual);
+  }
 });
