@@ -92,7 +92,7 @@ try {
         if(Math.abs((from.top+from.height/2)-(arrow.top+arrow.height/2))>1||Math.abs((to.top+to.height/2)-(arrow.top+arrow.height/2))>1)issues.push("Transfer items misaligned");
       }
       for(const el of document.querySelectorAll("dialog[open] .cd-choice-option,dialog[open] .cd-transfer,dialog[open] .cd-detail-summary,dialog[open] .cd-global-total,dialog[open] .cd-form-actions,dialog[open] .cd-account,dialog[open] .cd-detail-top,dialog[open] .cd-contribution-breakdown,dialog[open] .cd-contribution-person,dialog[open] .cd-settlement-result,dialog[open] .cd-settlement-values > div,dialog[open] .cd-method-option")) {
-        if(el.scrollWidth>el.clientWidth+1) issues.push("Overflow: "+el.className);
+        if(el.scrollWidth>el.clientWidth+1) issues.push("Overflow: "+(el.className || el.parentElement?.className)+" ("+el.scrollWidth+" > "+el.clientWidth+")");
       }
       return issues;
     });

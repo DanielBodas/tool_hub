@@ -137,7 +137,7 @@ function SettlementResult({ method, names, debtor, creditor, credit, entered, li
     <div className="cd-settlement-values">
       {error ? <p className="cd-error cd-settlement-inline-error" role="alert">{error}</p> : cells.map((cell, index) => <div key={index} data-contribution={cell.account}>
         <span title={cell.label}>{cell.label}</span>
-        <strong>{cell.cents !== undefined ? money(cell.cents) : "—"}</strong>
+        <strong style={{ "--cd-result-width": (cell.cents !== undefined ? money(cell.cents) : "—").length * .65 } as CSSProperties}>{cell.cents !== undefined ? money(cell.cents) : "—"}</strong>
       </div>)}
     </div>
   </div>;
