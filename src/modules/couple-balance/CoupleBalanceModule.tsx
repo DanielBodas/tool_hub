@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { ArrowRight, ArrowLeftRight, Check, ChevronDown, ChevronRight, CircleCheck, Plus, RefreshCw, Search, Settings2, Trash2, Users, X, PencilLine, Wallet, ShoppingBag } from "lucide-react";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import { ToolOpening } from "@/components/ToolOpening";
-import { accounts, accountName, accountingCents, balances, jointDeposits, planJointSettlement, planJointReimbursement, contributionProposal, contributionParties, paymentDeposits, MAX_CENTS, dateLabel, expenseStatus, expenseType, inputAmount, money, parseCents, reconcile, suggestedTransfers, today, validateNames, type Account, type EntryKind, type Expense, type FinancialMovement, type Movement, type Mutation, type Names, type Snapshot, type Transfer } from "./model";
+import { accounts, accountName, accountingCents, balances, jointDeposits, planJointSettlement, planJointReimbursement, globalContributionDefault, planGlobalContributions, contributionParties, paymentDeposits, MAX_CENTS, dateLabel, expenseStatus, expenseType, inputAmount, money, parseCents, reconcile, suggestedTransfers, today, validateNames, type Account, type EntryKind, type Expense, type FinancialMovement, type Movement, type Mutation, type Names, type Snapshot, type Transfer } from "./model";
 import "./workspace.css";
 
 const api = "/api/couple-balance";
@@ -14,17 +14,6 @@ type Draft = { id: string; kind: EntryKind; date: string; concept: string; amoun
 type Modal = { type: "entry"; draft: Draft } | { type: "detail"; id: string } | { type: "global" } | { type: "balance" } | { type: "names"; names: Names } | { type: "delete"; entry: Movement };
 function blank(kind: EntryKind, transfer?: Transfer, returnGlobal = false): Draft {
   return { id: crypto.randomUUID(), kind, date: today(), concept: kind === "transfer" ? "Liquidación" : "", amount: transfer ? inputAmount(transfer.cents) : "", from: transfer?.from ?? "", to: transfer?.to ?? "", editing: false, max: transfer?.cents, returnGlobal };
-}
-function globalPaymentFor(transfer: Transfer, adjusted: boolean): Draft {
-  const draft = blank("transfer", transfer, true);
-  const proposal = adjusted ? contributionProposal(transfer) : null;
-  if (!proposal) return draft;
-  return { ...draft, amount: inputAmount(proposal.target),
-    ...(proposal.method === "direct" ? {} : {
-      jointMode: proposal.method, jointTotal: inputAmount(proposal.totalCents),
-      ...(proposal.method === "joint-contributions" && transfer.to !== "joint"
-        ? { to: "joint" as const, creditedTo: transfer.to } : {}),
-    }) };
 }
 function edit(entry: FinancialMovement): Draft {
   const deposits = entry.kind === "transfer" ? paymentDeposits(entry) : null;
@@ -212,6 +201,9 @@ export function CoupleBalanceModule() {
   const generation = useRef(0);
   const [modal, setModal] = useState<Modal | null>(null);
   const [globalAdjusted, setGlobalAdjusted] = useState(false);
+  const [globalTotalDraft, setGlobalTotalDraft] = useState<string | null>(null);
+  const [globalDirectDraft, setGlobalDirectDraft] = useState<Record<string, string>>({});
+  const [globalDate, setGlobalDate] = useState(today);
   const [tab, setTab] = useState<"pending" | "history">("pending");
   const [query, setQuery] = useState("");
   const [accountFilter, setAccountFilter] = useState<Account | "all">("all");
@@ -273,7 +265,9 @@ export function CoupleBalanceModule() {
   }, [notice]);
 
   function open(next: Modal) {
-    if (next.type === "global") setGlobalAdjusted(false);
+    if (next.type === "global") {
+      setGlobalAdjusted(false); setGlobalTotalDraft(null); setGlobalDirectDraft({}); setGlobalDate(today());
+    }
     setModalError(""); setStale(false); setModal(next);
   }
   function close() { if (!busyRef.current) { setModal(null); setModalError(""); setStale(false); } }
@@ -290,12 +284,15 @@ export function CoupleBalanceModule() {
         return;
       }
       setSnapshot(data); setModal(nextModal);
+      if (mutation.op === "global-settlement") {
+        setGlobalTotalDraft(null); setGlobalDirectDraft({});
+      }
       if (newKind) {
         setTab(newKind === "expense" ? "pending" : "history");
         setQuery(""); setAccountFilter("all"); setFilterOpen(false);
         setVisibleLimit(PAGE_SIZE); ledgerRef.current?.scrollTo({ top: 0 });
       }
-      setNotice(mutation.op === "delete" ? "Movimiento eliminado" : mutation.op === "names" ? "Nombres guardados" : mutation.entry.kind === "expense" ? "Gasto guardado" : mutation.entry.kind === "offset" ? "Gastos compensados" : "Pago registrado");
+      setNotice(mutation.op === "delete" ? "Movimiento eliminado" : mutation.op === "names" ? "Nombres guardados" : mutation.op === "global-settlement" ? "Liquidación registrada" : mutation.entry.kind === "expense" ? "Gasto guardado" : mutation.entry.kind === "offset" ? "Gastos compensados" : "Pago registrado");
     } catch (e) {
       setModalError(e instanceof Error ? e.message : "No se pudo guardar.");
       // A network failure may mean the server did save the operation.
@@ -309,10 +306,34 @@ export function CoupleBalanceModule() {
   const { names, movements, revision } = snapshot;
   const name = (account: Account) => accountName(names, account);
   const { net, transfers, pending, openCount, byId } = summary;
-  const globalProposals = transfers.map(transfer => ({ transfer, proposal: contributionProposal(transfer) }));
-  const globalDeposits = { first: 0, second: 0 };
-  for (const { proposal } of globalProposals) if (proposal) globalDeposits[proposal.payer] += proposal.totalCents;
-  const globalDepositTotal = globalDeposits.first + globalDeposits.second;
+  const globalCanAdjust = transfers.some(transfer => transfer.to !== "joint");
+  const globalUsesContributions = globalAdjusted && globalCanAdjust;
+  const globalTotalValue = globalTotalDraft ?? inputAmount(globalContributionDefault(transfers));
+  const globalTotalCents = parseCents(globalTotalValue, false, 2 * MAX_CENTS);
+  const globalPlan = globalTotalCents !== null && globalUsesContributions ? planGlobalContributions(transfers, globalTotalCents) : null;
+  const transferKey = (transfer: Transfer) => transfer.from + ":" + transfer.to;
+  const directRows = transfers.map(transfer => {
+    const key = transferKey(transfer);
+    const value = globalDirectDraft[key] ?? inputAmount(Math.min(MAX_CENTS, transfer.cents));
+    const cents = parseCents(value, true);
+    return {transfer,key,value,cents,valid:cents !== null && cents <= transfer.cents};
+  });
+  const directValid = directRows.every(row => row.valid);
+  const directTotal = directValid ? directRows.reduce((sum,row) => sum + (row.cents ?? 0), 0) : 0;
+  const globalSettles = globalUsesContributions ? globalPlan?.settledCents : directValid ? directTotal : undefined;
+  const globalRemaining = globalSettles === undefined ? undefined : pending - globalSettles;
+  const globalProblem = modalError || (globalUsesContributions && !globalPlan ? "Revisa el importe total." : !globalUsesContributions && !directValid ? "El importe no puede superar la deuda." : "");
+  function submitGlobal(event: FormEvent) {
+    event.preventDefault();
+    const base = {revision,op:"global-settlement" as const,date:globalDate,ids:[crypto.randomUUID(),crypto.randomUUID()]};
+    if (globalUsesContributions) {
+      if (!globalPlan || globalTotalCents === null) return;
+      void mutate({...base,mode:"contributions",totalCents:globalTotalCents},{type:"global"});
+    } else {
+      if (!directValid || directTotal <= 0) return;
+      void mutate({...base,mode:"direct",transfers:directRows.filter(row => row.cents! > 0).map(row => ({...row.transfer,cents:row.cents!}))},{type:"global"});
+    }
+  }
   const formattedPending = money(pending);
   // A tabular digit is roughly .6em wide; currency punctuation is narrower.
   // Reserve enough room for the entire total rather than wrapping digits.
@@ -490,51 +511,54 @@ export function CoupleBalanceModule() {
         </div>
         {error && <p className="cd-error" role="alert">{error}</p>}
       </div>}
-      {modal.type === "global" && <div className="cd-form">
-        <div className="cd-global-total"><span>Saldo neto por compensar</span><strong>{formattedPending}</strong></div>
+      {modal.type === "global" && <form className="cd-form cd-global-form" onSubmit={submitGlobal}>
         {transfers.length ? <>
-          <button type="button" className="cd-global-switch" role="switch" aria-label="Ajustar aportes a la conjunta" aria-checked={globalAdjusted} disabled={busy} onClick={() => setGlobalAdjusted(value => !value)}>
-            <span className="cd-global-switch-copy"><strong>Ajustar aportes</strong><small>Sin retirar dinero de la conjunta</small></span>
-            <span className="cd-switch-track" aria-hidden="true"><span/></span>
-          </button>
-          <div className="cd-global-overview cd-settlement-summary" data-joint={globalAdjusted} aria-label={globalAdjusted ? "Aportaciones previstas" : "Saldo por persona"} aria-live="polite">
-            <div className="cd-settlement-result-head">
-              <strong>{globalAdjusted ? "Total a la conjunta" : net.joint > 0 ? "Conjunta recibe" : net.joint < 0 ? "Conjunta debe" : "Conjunta al día"}</strong>
-              <strong className="cd-global-preview-total">{money(globalAdjusted ? globalDepositTotal : Math.abs(net.joint))}</strong>
-            </div>
-            <div className="cd-settlement-values">
-              {(["first", "second"] as const).map(account => {
-                const amount = globalAdjusted ? globalDeposits[account] : Math.abs(net[account]);
-                const verb = globalAdjusted ? "Ingresa" : net[account] > 0 ? "Recibe" : net[account] < 0 ? "Paga" : "Al día";
-                const formatted = money(amount);
-                return <div key={account} data-contribution={account}>
-                  <span className="cd-settlement-cell-name" title={name(account)}><AccountMark account={account} names={names} small/><span>{name(account)}</span></span>
-                  <span className="cd-global-person-verb">{verb}</span>
-                  <strong style={{ "--cd-result-width": formatted.length * .65 } as CSSProperties}>{formatted}</strong>
-                </div>;
-              })}
+          <div className="cd-global-toolbar">
+            <div className="cd-global-balance"><span>Pendiente</span><strong>{formattedPending}</strong></div>
+            {globalCanAdjust && <button type="button" className="cd-global-switch" role="switch" aria-label="Ajustar aportes a la conjunta" aria-checked={globalUsesContributions} disabled={busy} onClick={() => {setGlobalAdjusted(value=>!value);setModalError("");}}>
+              <span>Ajustar aportes</span><span className="cd-switch-track" aria-hidden="true"><span/></span>
+            </button>}
+          </div>
+          <div className="cd-entry-fields cd-settlement-entry-fields cd-global-fields">
+            {globalUsesContributions
+              ? <SettlementAmount label="Total a la conjunta" ariaLabel="Aportación total a la conjunta (€)" value={globalTotalValue} maxCents={2*MAX_CENTS} disabled={busy || readOnly} onChange={value=>{setGlobalTotalDraft(value);setModalError("");}}/>
+              : <div className="cd-global-read-total" aria-label="Total a pagar"><span>Total a pagar</span><strong>{directValid ? money(directTotal) : "—"}</strong></div>}
+            <label className="cd-date-field">Fecha del pago<input type="date" value={globalDate} min="1900-01-01" max="9999-12-31" required disabled={busy || readOnly} onChange={event=>setGlobalDate(event.target.value)}/></label>
+          </div>
+          <div className="cd-global-payments" aria-label={globalUsesContributions ? "Aportaciones previstas" : "Transferencias directas"}>
+            {globalUsesContributions ? (["first","second"] as const).map(account => {
+              const amount = globalPlan?.deposits[account];
+              return <div key={account} className="cd-global-payment" data-contribution={account} data-zero={amount===0}>
+                <AccountRoute from={account} to="joint" names={names}/>
+                <strong className="cd-global-payment-value">{amount === undefined ? "—" : money(amount)}</strong>
+              </div>;
+            }) : directRows.map(row => <div key={row.key} className="cd-global-payment">
+              <AccountRoute from={row.transfer.from} to={row.transfer.to} names={names}/>
+              <span className="cd-amount-control cd-global-row-amount"><input aria-label={"Importe " + name(row.transfer.from) + " a " + name(row.transfer.to) + " (€)"} aria-invalid={!row.valid} value={row.value} required inputMode="decimal" maxLength={10} disabled={busy || readOnly} onChange={event => {setGlobalDirectDraft(previous=>({...previous,[row.key]:event.target.value}));setModalError("");}} onBlur={()=>{if(row.cents!==null)setGlobalDirectDraft(previous=>({...previous,[row.key]:inputAmount(row.cents!)}));}}/><span aria-hidden="true">€</span></span>
+            </div>)}
+          </div>
+          <div className="cd-global-breakdown" aria-label="Desglose de deudas">
+            {transfers.map(transfer => {
+              const credit = globalUsesContributions ? globalPlan ? globalPlan.legs.find(leg=>transferKey(leg.debt)===transferKey(transfer))?.settledCents ?? 0 : undefined
+                : directRows.find(row=>row.key===transferKey(transfer)&&row.valid)?.cents ?? undefined;
+              return <div className="cd-global-breakdown-row" key={transferKey(transfer)}>
+                <span title={name(transfer.from)+" debe a "+name(transfer.to)}>{name(transfer.from)} debe a {name(transfer.to)}</span>
+                <strong>{credit!==undefined && credit<transfer.cents ? money(credit)+" de " : ""}{money(transfer.cents)}</strong>
+              </div>;
+            })}
+            <div className="cd-global-breakdown-status" aria-live="polite">
+              {globalProblem ? <span className="cd-global-validation" title={globalProblem}>{globalProblem}</span> : <>
+                <span>Compensa <strong>{globalSettles===undefined ? "—" : money(globalSettles)}</strong></span>
+                <span>Restan <strong data-cleared={globalRemaining===0}>{globalRemaining===undefined ? "—" : money(globalRemaining)}</strong></span>
+              </>}
             </div>
           </div>
-          {globalProposals.map(({ transfer, proposal }) => <div className="cd-transfer cd-global-transfer" key={transfer.from + transfer.to}>
-            <div className="cd-global-debt-row">
-              <AccountRoute from={transfer.from} to={transfer.to} names={names}/>
-              <strong title="Deuda pendiente" className="cd-global-debt-amount" style={{ "--cd-result-width": money(transfer.cents).length * .65 } as CSSProperties}>{money(transfer.cents)}</strong>
-            </div>
-            <div className="cd-transfer-footer">
-              <div className="cd-global-transfer-amount">
-                {globalAdjusted && proposal ? <>
-                  <span title={name(proposal.payer) + " ingresa"}>{name(proposal.payer)} ingresa</span>
-                  <strong style={{ "--cd-result-width": money(proposal.totalCents).length * .65 } as CSSProperties}>{money(proposal.totalCents)}</strong>
-                  {proposal.settledCents < transfer.cents && <small>Compensa {money(proposal.settledCents)}</small>}
-                </> : <span>Pago directo</span>}
-              </div>
-              {!readOnly && <button className="cd-secondary cd-transfer-action" disabled={!enabled} onClick={() => open({ type: "entry", draft: globalPaymentFor(transfer, globalAdjusted) })}>{globalAdjusted && proposal ? "Registrar ingreso" : "Registrar pago"} <ChevronRight size={15}/></button>}
-            </div>
-          </div>)}</> : <div className="cd-global-zero"><CircleCheck size={23}/><div><strong>{openCount ? "Sin transferencias necesarias" : "Todo compensado"}</strong><p>{openCount ? "Los gastos pendientes se contrarrestan. Puedes cerrarlos por compensación sin mover dinero." : "No hay importes pendientes."}</p></div></div>}
-        {pending === 0 && openCount > 0 && !readOnly && <button className="cd-primary" disabled={!enabled || busy || stale} onClick={() => void mutate({ revision, op: "save", entry: { id: crypto.randomUUID(), kind: "offset", date: today(), concept: "Compensación de gastos" } }, { type: "global" })}>Compensar pendientes</button>}
-        {modalFeedback}
-        {!readOnly && <button className="cd-secondary" disabled={!enabled} onClick={() => open({ type: "entry", draft: { ...blank("transfer"), concept: "Devolución", newEntry: true } })}><Plus size={16}/> Registrar devolución</button>}
-      </div>}
+          {!readOnly && <button type="submit" className="cd-primary" disabled={!enabled||busy||stale||(globalUsesContributions ? !globalPlan : !directValid||directTotal<=0)}>{busy ? "Guardando…" : globalUsesContributions ? "Registrar aportaciones" : "Registrar pagos"}</button>}
+        </> : <div className="cd-global-zero"><CircleCheck size={23}/><div><strong>{openCount ? "Sin transferencias necesarias" : "Todo compensado"}</strong><p>{openCount ? "Los gastos pendientes se contrarrestan. Puedes cerrarlos por compensación sin mover dinero." : "No hay importes pendientes."}</p></div></div>}
+        {pending === 0 && openCount > 0 && !readOnly && <button type="button" className="cd-primary" disabled={!enabled || busy || stale} onClick={() => void mutate({ revision, op: "save", entry: { id: crypto.randomUUID(), kind: "offset", date: today(), concept: "Compensación de gastos" } }, { type: "global" })}>Compensar pendientes</button>}
+        {(stale || !transfers.length) && modalFeedback}
+        {!readOnly && <button type="button" className="cd-global-refund" disabled={!enabled||busy||stale} onClick={() => open({ type: "entry", draft: { ...blank("transfer"), concept: "Devolución", newEntry: true } })}><Plus size={15}/> Registrar devolución</button>}
+      </form>}
       {modal.type === "detail" && detail && <div className="cd-form">
         <div className="cd-detail-top"><div><strong>{detail.concept}</strong><p className="cd-hint">{dateLabel(detail.date)} · {expenseType(detail)}</p></div>{detail.kind !== "offset" && <span>{money(accountingCents(detail))}{detail.kind === "transfer" && detail.jointMode && <small className="cd-detail-credit-label">Liquidado</small>}</span>}</div>
         {detail.kind === "expense" ? <div className="cd-detail-summary"><div><span>Pagó</span><strong className="cd-detail-identity"><AccountMark account={detail.from} names={names} small/><span>{name(detail.from)}</span></strong></div><div><span>Correspondía a</span><strong className="cd-detail-identity"><AccountMark account={detail.to} names={names} small/><span>{name(detail.to)}</span></strong></div></div> : detail.kind === "transfer" && !detail.jointMode ? <AccountRoute from={detail.from} to={detail.to} names={names}/> : null}

@@ -21,7 +21,9 @@ export type Reconciliation = { valid: boolean; expenses: Map<string, ExpenseStat
 export type Mutation =
   | { revision: string | null; op: "save"; entry: Movement }
   | { revision: string | null; op: "delete"; id: string }
-  | { revision: string | null; op: "names"; names: Names };
+  | { revision: string | null; op: "names"; names: Names }
+  | { revision: string | null; op: "global-settlement"; mode: "direct"; date: string; ids: string[]; transfers: Transfer[] }
+  | { revision: string | null; op: "global-settlement"; mode: "contributions"; date: string; ids: string[]; totalCents: number };
 export const MAX_CENTS = 100_000_000;
 export const MAX_MOVEMENTS = 10_000;
 
@@ -186,6 +188,25 @@ export function validateMutation(value: unknown): Mutation | null {
     const entry = validateEntry(value.entry);
     return entry ? { revision, op: "save", entry } : null;
   }
+  if (value.op === "global-settlement") {
+    if (!isDate(value.date) || !Array.isArray(value.ids) || value.ids.length !== 2 ||
+        !value.ids.every(id) || new Set(value.ids).size !== 2) return null;
+    const base = { revision, op: "global-settlement" as const, date: value.date, ids: value.ids as string[] };
+    if (value.mode === "contributions" && typeof value.totalCents === "number" &&
+        Number.isSafeInteger(value.totalCents) && value.totalCents > 0 && value.totalCents <= 2 * MAX_CENTS)
+      return { ...base, mode: "contributions", totalCents: value.totalCents };
+    if (value.mode === "direct" && Array.isArray(value.transfers) && value.transfers.length > 0 && value.transfers.length <= 2) {
+      const transfers: Transfer[] = [];
+      for (const t of value.transfers) {
+        if (!object(t) || !isAccount(t.from) || !isAccount(t.to) || t.from === t.to ||
+            typeof t.cents !== "number" || !Number.isSafeInteger(t.cents) || t.cents <= 0 || t.cents > MAX_CENTS ||
+            transfers.some(previous => previous.from === t.from && previous.to === t.to)) return null;
+        transfers.push({from:t.from,to:t.to,cents:t.cents});
+      }
+      return { ...base, mode:"direct", transfers };
+    }
+    return null;
+  }
   if (value.op === "delete" && id(value.id)) return { revision, op: "delete", id: value.id };
   if (value.op === "names") {
     const names = validateNames(value.names);
@@ -227,6 +248,65 @@ export function contributionProposal(transfer: Transfer) {
     if (plan) return { payer: debtor, totalCents: plan.totalCents, settledCents: plan.settledCents, target, method: "joint-contributions" as const };
   }
   return null;
+}
+
+type GlobalLeg = { debt: Transfer; payment: Omit<Payment, keyof Base>; deposits: Record<"first" | "second", number>; settledCents: number };
+export function globalContributionDefault(transfers: Transfer[]) {
+  return Math.min(MAX_CENTS, transfers.reduce((sum, transfer) => sum + (contributionProposal(transfer)?.totalCents ?? 0), 0));
+}
+function contributionLeg(debt: Transfer, cash: number, requested: number, method: NonNullable<ReturnType<typeof contributionProposal>>["method"]): GlobalLeg | null {
+  const deposits = {first:0,second:0};
+  if (method === "direct") {
+    if (debt.from === "joint" || debt.to !== "joint" || cash > requested || cash <= 0) return null;
+    deposits[debt.from] = cash;
+    return {debt, payment:{kind:"transfer",from:debt.from,to:"joint",cents:cash}, deposits, settledCents:cash};
+  }
+  const plan = method === "joint-reimbursement" ? planJointReimbursement(cash, requested) : planJointSettlement(cash, requested);
+  if (!plan || !plan.settledCents || debt.to === "joint") return null;
+  const payer = debt.from === "joint" ? debt.to === "first" ? "second" : "first" : debt.from;
+  deposits[payer] = plan.debtorCents;
+  deposits[debt.to] = plan.creditorCents;
+  const payment: GlobalLeg["payment"] = method === "joint-reimbursement"
+    ? {kind:"transfer",from:"joint",to:debt.to,cents:plan.settledCents,jointMode:method,jointTotalCents:cash}
+    : {kind:"transfer",from:debt.from,to:"joint",cents:plan.debtorCents,creditedTo:debt.to,jointMode:method,counterpartyCents:plan.creditorCents};
+  return {debt,payment,deposits,settledCents:plan.settledCents};
+}
+
+// A global deposit is allocated to the actual outstanding balances. Prioritize
+// joint-account debts (one euro of cash settles one euro), then personal debts
+// (two euros of cash settle one). Excess shared cash is divided equally in
+// one of the contribution legs. The stored entries retain each allocation.
+export function planGlobalContributions(transfers: Transfer[], totalCents: number) {
+  if (!Number.isSafeInteger(totalCents) || totalCents <= 0 || totalCents > 2 * MAX_CENTS || !transfers.length || transfers.length > 2) return null;
+  const proposals = transfers.map(debt => ({debt, proposal: contributionProposal(debt)}))
+    .sort((a,b) => Number(a.proposal?.method === "joint-contributions") - Number(b.proposal?.method === "joint-contributions"));
+  let left = totalCents;
+  const legs: GlobalLeg[] = [];
+  for (const {debt, proposal} of proposals) {
+    if (!proposal) return null;
+    const cash = Math.min(left, proposal.totalCents);
+    const leg = contributionLeg(debt, cash, proposal.target, proposal.method);
+    if (leg) {
+      legs.push(leg);
+      left -= cash;
+    }
+  }
+  if (left > 0) {
+    // Attach ordinary extra contributions to a real adjustment, never
+    // manufacture an additional debt or a general top-up in the ledger.
+    const index = legs.findIndex(leg => !!leg.payment.jointMode);
+    if (index < 0) return null;
+    const leg = legs[index];
+    const method = leg.payment.jointMode === "joint-reimbursement" ? "joint-reimbursement" : "joint-contributions";
+    const next = contributionLeg(leg.debt, leg.deposits.first + leg.deposits.second + left, leg.settledCents, method);
+    if (!next || next.settledCents !== leg.settledCents) return null;
+    legs[index] = next;
+  }
+  if (!legs.length) return null;
+  const deposits = legs.reduce((sum,leg) => ({first:sum.first+leg.deposits.first,second:sum.second+leg.deposits.second}),{first:0,second:0});
+  if (deposits.first > MAX_CENTS || deposits.second > MAX_CENTS || deposits.first + deposits.second !== totalCents) return null;
+  const settledCents = legs.reduce((sum,leg) => sum + leg.settledCents,0);
+  return {legs,deposits,totalCents,settledCents,remainingCents:transfers.reduce((sum,t)=>sum+t.cents,0)-settledCents};
 }
 
 export function suggestedTransfers(movements: Movement[]): Transfer[] {
@@ -374,6 +454,32 @@ export function expenseStatus(expense: Expense, state: ExpenseState) {
 export function applyMutation(snapshot: Snapshot, mutation: Mutation, revision: string): Snapshot | null {
   if (mutation.revision !== snapshot.revision) return null;
   let { names, movements } = snapshot;
+  if (mutation.op === "global-settlement") {
+    if (mutation.ids.length !== 2 || new Set(mutation.ids).size !== 2 ||
+        mutation.ids.some(entryId => movements.some(m => m.id === entryId))) return null;
+    const debts = suggestedTransfers(movements);
+    let payments: GlobalLeg["payment"][];
+    if (mutation.mode === "contributions") {
+      const plan = planGlobalContributions(debts, mutation.totalCents);
+      if (!plan) return null;
+      payments = plan.legs.map(leg => leg.payment);
+    } else {
+      if (!mutation.transfers.length || mutation.transfers.length > debts.length ||
+          mutation.transfers.some((t,i) => t.cents <= 0 || t.cents > MAX_CENTS ||
+            !debts.some(debt => debt.from === t.from && debt.to === t.to && debt.cents >= t.cents) ||
+            mutation.transfers.slice(0,i).some(previous => previous.from === t.from && previous.to === t.to))) return null;
+      payments = mutation.transfers.map(t => ({kind:"transfer", ...t}));
+    }
+    let working = snapshot;
+    for (const [index,payment] of payments.entries()) {
+      const entry = validateEntry({...payment,id:mutation.ids[index],date:mutation.date,concept:"Liquidación global"});
+      if (!entry) return null;
+      const next = applyMutation(working,{revision:working.revision,op:"save",entry},revision);
+      if (!next) return null;
+      working = next;
+    }
+    return working;
+  }
   if (mutation.op === "names") names = mutation.names;
   else if (mutation.op === "delete") {
     if (!movements.some(m => m.id === mutation.id)) return null;

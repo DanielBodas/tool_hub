@@ -91,7 +91,7 @@ try {
         if(arrow.left-from.right>9||to.left-arrow.right>9||arrow.left<from.right-1||to.left<arrow.right-1)issues.push("Transfer route has excessive gap or overlap");
         if(Math.abs((from.top+from.height/2)-(arrow.top+arrow.height/2))>1||Math.abs((to.top+to.height/2)-(arrow.top+arrow.height/2))>1)issues.push("Transfer items misaligned");
       }
-      for(const el of document.querySelectorAll("dialog[open] .cd-choice-option,dialog[open] .cd-transfer,dialog[open] .cd-detail-summary,dialog[open] .cd-global-total,dialog[open] .cd-form-actions,dialog[open] .cd-account,dialog[open] .cd-detail-top,dialog[open] .cd-contribution-breakdown,dialog[open] .cd-contribution-person,dialog[open] .cd-settlement-result,dialog[open] .cd-settlement-values > div,dialog[open] .cd-settlement-summary,dialog[open] .cd-settlement-result-head,dialog[open] .cd-settlement-status,dialog[open] .cd-method-option")) {
+      for(const el of document.querySelectorAll("dialog[open] .cd-choice-option,dialog[open] .cd-transfer,dialog[open] .cd-detail-summary,dialog[open] .cd-global-total,dialog[open] .cd-form-actions,dialog[open] .cd-account,dialog[open] .cd-detail-top,dialog[open] .cd-contribution-breakdown,dialog[open] .cd-contribution-person,dialog[open] .cd-settlement-result,dialog[open] .cd-settlement-values > div,dialog[open] .cd-settlement-summary,dialog[open] .cd-settlement-result-head,dialog[open] .cd-settlement-status,dialog[open] .cd-method-option,dialog[open] .cd-global-payment,dialog[open] .cd-global-toolbar,dialog[open] .cd-global-breakdown")) {
         if(el.scrollWidth>el.clientWidth+1) issues.push("Overflow: "+(el.className || el.parentElement?.className)+" ("+el.scrollWidth+" > "+el.clientWidth+")");
       }
       for(const target of document.querySelectorAll("dialog[open] .cd-contribution-person .cd-route-party:last-child > span:last-child")){
@@ -268,17 +268,15 @@ try {
   await page.getByRole("button",{name:/^Pendientes/}).click();
   await button("Liquidación global").click();
   await checkModal("global",true);
-  await button("Registrar pago").click();
-  await checkModal("global-payment",true);
-  assert.equal(await dialog().getByLabel("Importe (€)").inputValue(),"60,00");
-  await dialog().getByLabel("Importe (€)").fill("25,00");
-  await button("Guardar pago").click();
-  await button("Registrar pago").waitFor();
+  const globalDirectAmount=()=>dialog().getByLabel("Importe Conjunta a Alex (€)",{exact:true});
+  assert.equal(await globalDirectAmount().inputValue(),"60,00");
+  await globalDirectAmount().fill("25,00");
+  await button("Registrar pagos").click();
+  await page.waitForFunction(()=>document.querySelector('dialog[open] input[aria-label="Importe Conjunta a Alex (€)"]')?.value==="35,00");
   assert.equal(snapshot.movements[4].cents,2500);
   assert.equal(snapshot.movements[4].expenseId,undefined);
-  await button("Registrar pago").click();
-  assert.equal(await dialog().getByLabel("Importe (€)").inputValue(),"35,00");
-  await button("Guardar pago").click();
+  assert.equal(await globalDirectAmount().inputValue(),"35,00");
+  await button("Registrar pagos").click();
   await dialog().getByText("Todo compensado").waitFor();
   await checkModal("global-zero");
   await button("Cerrar").click();
@@ -497,46 +495,50 @@ try {
   await button("Guardar pago").click();
   await dialog().waitFor({state:"hidden"});
 
-  // The same option works for a global personal-to-person balance.
+  // Global liquidation has one mode switch and no nested payment form.
+  const globalSwitch=()=>dialog().getByRole("switch",{name:"Ajustar aportes a la conjunta"});
+  const globalPreview=()=>dialog().getByLabel("Aportaciones previstas");
+  const globalCell=account=>globalPreview().locator('[data-contribution="'+account+'"]');
+  const globalBreakdown=()=>dialog().getByLabel("Desglose de deudas");
+  const globalDialogGeometry=()=>dialog().evaluate(el=>{const r=el.getBoundingClientRect();return [r.x,r.y,r.width,r.height,el.querySelector(".cd-sheet-body").scrollHeight]});
   await addExpense("Global A","30,00","Alex","Sam");
   await addExpense("Global B","10,00","Sam","Alex");
   await button("Liquidación global").click();
-  await button("Registrar pago").click();
-  await selectValue("Forma de pago","joint-contributions");
+  await globalSwitch().click();
   assert.equal(await totalInput().inputValue(),"40,00");
   await totalInput().fill("100,00");
-  assert.match(await planCell("second").innerText(),/70,00/);
-  assert.match(await planCell("first").innerText(),/30,00/);
-  assert.match(await results().innerText(),/Compensa\s+20,00/);
-  await button("Guardar pago").click();
+  assert.match(await globalCell("second").innerText(),/70,00/);
+  assert.match(await globalCell("first").innerText(),/30,00/);
+  assert.match(await globalBreakdown().innerText(),/Compensa\s+20,00/);
+  assert.equal(await accountGroup("Forma de pago").count(),0);
+  await button("Registrar aportaciones").click();
   await dialog().getByText("Todo compensado").waitFor();
   await button("Cerrar").click();
   assert.deepEqual(balances(snapshot.movements),{first:0,second:0,joint:0});
   await page.getByText("Sin gastos pendientes").waitFor();
-  // The joint account owes Alex 40; settle it without withdrawing and
-  // without interfering with the separate 130 personal debt.
+  // One joint contribution covers both economic debts with actual bank routes.
   await addExpense("Adelanto de cuenta conjunta","40,00","Alex","Conjunta");
   await addExpense("Adelanto personal de 130","130,00","Alex","Sam");
   await button("Liquidación global").click();
-  const globalSwitch=()=>dialog().getByRole("switch",{name:"Ajustar aportes a la conjunta"});
-  const globalPreview=()=>dialog().getByLabel("Aportaciones previstas");
-  const globalCell=account=>globalPreview().locator('[data-contribution="'+account+'"]');
-  const globalDialogGeometry=()=>dialog().evaluate(el=>{const r=el.getBoundingClientRect();return [r.x,r.y,r.width,r.height,el.querySelector(".cd-sheet-body").scrollHeight]});
   for(const size of screens) {
     await page.setViewportSize(size);
     await waitForCentered();
     const before=await globalDialogGeometry();
     await globalSwitch().click();
     assert.equal(await globalSwitch().getAttribute("aria-checked"),"true");
-    assert.match(await globalPreview().innerText(),/Total a la conjunta\s+300,00/);
+    assert.equal(await totalInput().inputValue(),"300,00");
     assert.match(await globalCell("second").innerText(),/300,00/);
     assert.match(await globalCell("first").innerText(),/0,00/);
+    assert.equal(await globalPreview().getByLabel("Sam a Conjunta",{exact:true}).count(),1);
+    assert.equal(await globalPreview().getByLabel("Conjunta a Alex",{exact:true}).count(),0);
+    assert.match(await globalBreakdown().innerText(),/130,00/);
+    assert.match(await globalBreakdown().innerText(),/40,00/);
     await layout();
     const after=await globalDialogGeometry();
     assert.ok(after.every((value,i)=>Math.abs(value-before[i])<1.1),"Global switch moved the modal: "+JSON.stringify({before,after}));
     await globalSwitch().click();
     assert.equal(await globalSwitch().getAttribute("aria-checked"),"false");
-    assert.equal(await button("Registrar pago").count(),2);
+    assert.equal(await button("Registrar pagos").count(),1);
     await layout();
   }
   await page.setViewportSize({width:390,height:844});
@@ -545,54 +547,32 @@ try {
   await page.emulateMedia({colorScheme:"dark"});
   await screenshot("global-adjusted-dark");
   await page.emulateMedia({colorScheme:"light"});
-  await dialog().locator(".cd-transfer").filter({has:page.getByLabel("Conjunta a Alex",{exact:true})}).getByRole("button",{name:"Registrar ingreso"}).click();
-  const reimbursementGeometry=await entryGeometry();
-  assert.equal(await accountGroup("Forma de pago").locator("input:checked").inputValue(),"joint-reimbursement");
-  await selectValue("Forma de pago","direct");
-  await selectValue("Forma de pago","joint-reimbursement");
-  await stable(reimbursementGeometry,"Reimbursement to adjusted contributions");
-  assert.equal(await totalInput().inputValue(),"40,00");
-  assert.match(await planCell("second").innerText(),/40,00/);
-  assert.match(await planCell("first").innerText(),/0,00/);
-  assert.match(await results().innerText(),/Compensa\s+40,00/);
-  await checkModal("joint-reimbursement-default",true);
-  await totalInput().fill("100,00");
-  await stable(reimbursementGeometry,"Extra joint contribution");
-  assert.match(await planCell("second").innerText(),/70,00/);
-  assert.match(await planCell("first").innerText(),/30,00/);
-  await totalInput().fill("20,00");
-  await stable(reimbursementGeometry,"Partial joint adjustment");
-  assert.match(await planCell("second").innerText(),/20,00/);
-  assert.match(await planCell("first").innerText(),/0,00/);
-  assert.match(await results().innerText(),/Restan\s+20,00/);
-  await selectValue("Forma de pago","direct");
-  await selectValue("Forma de pago","joint-reimbursement");
-  assert.equal(await totalInput().inputValue(),"20,00");
-  await totalInput().fill("100,00");
-  await button("Guardar pago").click();
-  await dialog().getByLabel("Sam a Alex",{exact:true}).waitFor();
-  assert.deepEqual(balances(snapshot.movements),{first:13000,second:-13000,joint:0});
-  const reimbursement=snapshot.movements.at(-1);
-  assert.equal(reimbursement.jointMode,"joint-reimbursement");
-  assert.equal(reimbursement.jointTotalCents,10000);
-  assert.equal(reimbursement.cents,4000);
-  assert.equal(await globalSwitch().getAttribute("aria-checked"),"true");
-  assert.match(await globalPreview().innerText(),/Total a la conjunta\s+260,00/);
-  await button("Registrar ingreso").click();
-  assert.equal(await accountGroup("Forma de pago").locator("input:checked").inputValue(),"joint-contributions");
-  assert.equal(await totalInput().inputValue(),"260,00");
-  await button("Guardar pago").click();
+  await totalInput().fill("400,00");
+  assert.match(await globalCell("second").innerText(),/350,00/);
+  assert.match(await globalCell("first").innerText(),/50,00/);
+  await totalInput().fill("200,00");
+  assert.match(await globalCell("second").innerText(),/200,00/);
+  assert.match(await globalBreakdown().innerText(),/Restan\s+50,00/);
+  await globalSwitch().click();
+  await globalSwitch().click();
+  assert.equal(await totalInput().inputValue(),"200,00");
+  await totalInput().fill("400,00");
+  await button("Registrar aportaciones").click();
   await dialog().getByText("Todo compensado").waitFor();
+  assert.deepEqual(balances(snapshot.movements),{first:0,second:0,joint:0});
+  const reimbursement=snapshot.movements.findLast(m=>m.jointMode==="joint-reimbursement");
+  assert.equal(reimbursement.jointTotalCents,14000);
+  assert.equal(reimbursement.cents,4000);
   await button("Cerrar").click();
   await button("Historial").click();
   await page.locator('[data-movement-id="'+reimbursement.id+'"] .cd-movement-main').click();
-  assert.match(await dialog().getByLabel("Ingresos en la conjunta").innerText(),/Total a la conjunta\s+100,00/);
+  assert.match(await dialog().getByLabel("Ingresos en la conjunta").innerText(),/Total a la conjunta\s+140,00/);
   assert.equal(await dialog().getByLabel("Sam a Conjunta",{exact:true}).count(),1);
   assert.equal(await dialog().getByLabel("Alex a Conjunta",{exact:true}).count(),1);
   assert.equal(await dialog().getByLabel("Conjunta a Alex",{exact:true}).count(),0);
   await checkModal("joint-reimbursement-detail",true);
   await button("Editar").click();
-  assert.equal(await totalInput().inputValue(),"100,00");
+  assert.equal(await totalInput().inputValue(),"140,00");
   assert.equal(await targetInput().inputValue(),"40,00");
   await button("Guardar pago").click();
   await dialog().waitFor({state:"hidden"});
@@ -616,30 +596,21 @@ try {
   await button("Guardar pago").click();
   await dialog().waitFor({state:"hidden"});
   assert.deepEqual(balances(snapshot.movements),{first:0,second:0,joint:0});
-  // Another realistic mixed balance: Sam owes Alex 170 AND the joint
-  // account 50. Both debt amounts stay visible when the switch is on.
+  // Mixed recipients: actual deposit is 390 but the two original balances
+  // (170 to Alex and 50 to the joint account) remain visible.
   await addExpense("Deuda personal 170","170,00","Alex","Sam");
   await addExpense("Deuda conjunta 50","50,00","Conjunta","Sam");
   await button("Liquidación global").click();
   assert.equal(await globalSwitch().getAttribute("aria-checked"),"false");
-  assert.match(await dialog().getByLabel("Saldo por persona").innerText(),/Conjunta recibe\s+50,00/);
+  assert.equal(await dialog().getByLabel("Importe Sam a Alex (€)",{exact:true}).inputValue(),"170,00");
+  assert.equal(await dialog().getByLabel("Importe Sam a Conjunta (€)",{exact:true}).inputValue(),"50,00");
   await globalSwitch().click();
-  const personalCard=dialog().locator(".cd-transfer").filter({has:page.getByLabel("Sam a Alex",{exact:true})});
-  const sharedCard=dialog().locator(".cd-transfer").filter({has:page.getByLabel("Sam a Conjunta",{exact:true})});
-  assert.match(await personalCard.locator(".cd-global-debt-amount").innerText(),/170,00/);
-  assert.match(await personalCard.locator(".cd-global-transfer-amount").innerText(),/340,00/);
-  assert.match(await sharedCard.locator(".cd-global-debt-amount").innerText(),/50,00/);
-  assert.match(await globalPreview().innerText(),/Total a la conjunta\s+390,00/);
+  assert.equal(await totalInput().inputValue(),"390,00");
   assert.match(await globalCell("second").innerText(),/390,00/);
+  assert.match(await globalBreakdown().innerText(),/Sam debe a Alex\s+170,00/);
+  assert.match(await globalBreakdown().innerText(),/Sam debe a Conjunta\s+50,00/);
   await checkModal("global-adjusted-mixed",true);
-  await sharedCard.getByRole("button",{name:"Registrar ingreso"}).click();
-  assert.equal(await dialog().getByLabel("Importe (€)").inputValue(),"50,00");
-  await button("Guardar pago").click();
-  await button("Registrar ingreso").waitFor();
-  assert.match(await globalPreview().innerText(),/Total a la conjunta\s+340,00/);
-  await button("Registrar ingreso").click();
-  assert.equal(await totalInput().inputValue(),"340,00");
-  await button("Guardar pago").click();
+  await button("Registrar aportaciones").click();
   await dialog().getByText("Todo compensado").waitFor();
   await button("Cerrar").click();
   assert.deepEqual(balances(snapshot.movements),{first:0,second:0,joint:0});

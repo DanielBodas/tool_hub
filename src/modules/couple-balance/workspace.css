@@ -334,32 +334,44 @@ body:has(.cd-workspace) { height:100dvh;min-height:0;overflow:hidden; }
 .cd-settlement-values strong { min-width:0;font-size:clamp(16px,4.7vw,20px);font-size:min(clamp(16px,4.7vw,20px),calc(100cqi / var(--cd-result-width,6)));font-weight:720;line-height:1.15;letter-spacing:-.02em;white-space:nowrap;font-variant-numeric:tabular-nums; }
 .cd-settlement-inline-error { grid-column:1/-1;min-height:0;overflow:auto;align-self:stretch;display:flex;align-items:center;padding:5px 7px;background:color-mix(in srgb,var(--cd-red) 8%,var(--cd-surface));border-radius:8px;line-height:1.35; }
 
-/* Global settlement switch and live preview: keep both modes the same size,
-   with the underlying debt visible and the cash contribution clearly named. */
-.cd-global-switch { display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:8px 10px;border:1px solid var(--cd-line);border-radius:11px;background:var(--cd-bg);text-align:left;min-width:0;min-height:53px;cursor:pointer; }
-.cd-global-switch-copy { min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:2px; }
-.cd-global-switch-copy strong { font-size:13px;font-weight:700;line-height:1.2;color:var(--cd-text); }
-.cd-global-switch-copy small { color:var(--cd-muted);font-size:11px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
-.cd-switch-track { width:42px;height:24px;flex:none;border-radius:20px;display:flex;align-items:center;padding:3px;background:var(--cd-line);transition:background .16s ease; }
-.cd-switch-track > span { width:18px;height:18px;border-radius:50%;background:var(--cd-surface);box-shadow:0 1px 3px #0003;transition:transform .16s ease; }
+
+/* One compact payment plan in the global modal. The mode changes the actual
+   bank destinations, while the debt breakdown and the date remain in place. */
+.cd-global-form { gap:8px; }
+.cd-global-toolbar { display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0;padding:1px 0 3px; }
+.cd-global-balance { display:grid;gap:1px;min-width:0;container-type:inline-size;flex:1; }
+.cd-global-balance > span { font-size:11px;color:var(--cd-muted); }
+.cd-global-balance > strong { color:var(--cd-accent);font-size:min(23px,calc(100cqi / var(--cd-net-width,6)));line-height:1.15;letter-spacing:-.03em;white-space:nowrap;font-variant-numeric:tabular-nums; }
+.cd-global-switch { display:flex;align-items:center;gap:6px;flex:none;min-height:44px;padding:4px 0 4px 4px;font-size:12px;font-weight:650;color:var(--cd-text);white-space:nowrap;cursor:pointer; }
+.cd-switch-track { width:38px;height:22px;flex:none;border-radius:20px;display:flex;align-items:center;padding:3px;background:var(--cd-line);transition:background .16s ease; }
+.cd-switch-track > span { width:16px;height:16px;border-radius:50%;background:var(--cd-surface);box-shadow:0 1px 3px #0003;transition:transform .16s ease; }
 .cd-global-switch[aria-checked=true] .cd-switch-track { background:var(--cd-cta); }
-.cd-global-switch[aria-checked=true] .cd-switch-track > span { background:var(--cd-cta-text);transform:translateX(18px); }
+.cd-global-switch[aria-checked=true] .cd-switch-track > span { background:var(--cd-cta-text);transform:translateX(16px); }
 .cd-global-switch:focus-visible { outline:2px solid var(--cd-focus);outline-offset:2px; }
-.cd-global-overview.cd-settlement-summary { grid-template-rows:16px 61px;gap:4px; }
-.cd-global-overview .cd-global-preview-total { font-variant-numeric:tabular-nums;color:var(--cd-accent);overflow:hidden;text-overflow:ellipsis;max-width:52%;white-space:nowrap; }
-.cd-global-overview .cd-settlement-values > div { gap:1px; }
-.cd-global-person-verb { color:var(--cd-muted);font-size:10px;line-height:1.1; }
-.cd-global-transfer .cd-transfer-footer { min-height:53px; }
-.cd-global-transfer-amount { display:grid;gap:1px;min-width:0;align-content:center;line-height:1.15; }
-.cd-global-transfer-amount > span,.cd-global-transfer-amount > small { color:var(--cd-muted);font-size:11px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
-.cd-global-transfer-amount > strong { min-width:0;font-size:clamp(15px,4.8vw,20px);font-weight:720;letter-spacing:-.025em;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
-.cd-global-transfer .cd-transfer-action { width:132px;max-width:51%;white-space:nowrap; }
-@media (max-width:365px) { .cd-global-transfer .cd-transfer-action { width:119px;font-size:11px!important; } }
+.cd-global-read-total { display:grid;gap:5px;min-width:0; }
+.cd-global-read-total > span { font-size:12px;font-weight:650;line-height:16px;color:var(--cd-muted); }
+.cd-global-read-total > strong { min-width:0;min-height:44px;border:1px solid var(--cd-line);border-radius:9px;padding:9px 10px;display:flex;align-items:center;font-size:16px;font-weight:700;letter-spacing:-.015em;white-space:nowrap;font-variant-numeric:tabular-nums;background:var(--cd-bg); }
+.cd-global-payments { display:grid;grid-template-rows:repeat(2,minmax(49px,1fr));min-height:100px;border:1px solid var(--cd-line);border-radius:11px;overflow:hidden; }
+.cd-global-payment { display:grid;grid-template-columns:minmax(0,1fr) minmax(88px,38%);gap:7px;align-items:center;padding:6px 9px;min-width:0;min-height:49px; }
+.cd-global-payment + .cd-global-payment { border-top:1px solid var(--cd-line); }
+.cd-global-payment[data-zero=true] .cd-route,.cd-global-payment[data-zero=true] .cd-global-payment-value { color:var(--cd-muted); }
+.cd-global-payment-value { font-size:15px;line-height:1.2;font-weight:720;letter-spacing:-.025em;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap;min-width:0; }
+.cd-global-row-amount { min-height:35px;padding-right:6px; }
+.cd-global-row-amount input { min-height:33px;padding:5px 5px 5px 6px;font-size:14px;text-align:right; }
+.cd-global-row-amount > span { font-size:12px; }
+.cd-global-row-amount:has(input[aria-invalid=true]) { border-color:var(--cd-red); }
+.cd-global-breakdown { display:grid;gap:5px;border:1px solid var(--cd-line);background:var(--cd-bg);padding:8px 10px;border-radius:10px;min-width:0; }
+.cd-global-breakdown-row { display:flex;gap:6px;align-items:center;justify-content:space-between;min-width:0;color:var(--cd-muted);font-size:11px;line-height:1.25; }
+.cd-global-breakdown-row > span { min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis; }
+.cd-global-breakdown-row > strong { flex:none;text-align:right;font-size:12px;font-weight:650;color:var(--cd-text);font-variant-numeric:tabular-nums;white-space:nowrap; }
+.cd-global-breakdown-status { display:flex;justify-content:space-between;gap:5px;align-items:center;padding-top:5px;border-top:1px solid var(--cd-line);font-size:11px;color:var(--cd-muted);font-variant-numeric:tabular-nums; }
+.cd-global-breakdown-status strong { color:var(--cd-text);font-weight:700; }
+.cd-global-breakdown-status strong[data-cleared=true] { color:var(--cd-green); }
+.cd-global-validation { margin:0;color:var(--cd-red);font-size:11px;line-height:1.3;min-height:0; }
+.cd-global-validation:empty { display:none; }
+.cd-global-refund { display:flex;align-items:center;justify-content:center;gap:5px;min-height:35px;color:var(--cd-accent);font-size:12px;font-weight:650; }
+@media (max-width:365px) { .cd-global-payment { gap:5px;padding-inline:7px;grid-template-columns:minmax(0,1fr) minmax(78px,40%); } .cd-global-payment-value { font-size:13px; } .cd-global-row-amount input { font-size:13px; } .cd-global-breakdown-row > strong { font-size:11px; } .cd-global-breakdown-status { font-size:10px; } }
 @media (prefers-reduced-motion:reduce) { .cd-switch-track,.cd-switch-track > span { transition:none; } }
-.cd-global-debt-row { display:grid;grid-template-columns:minmax(0,1fr) minmax(65px,32%);align-items:center;gap:6px;min-width:0; }
-.cd-global-debt-amount { container-type:inline-size;font-size:13px;font-weight:720;letter-spacing:-.025em;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;min-width:0; }
-.cd-global-transfer .cd-transfer-footer { min-height:40px; }
-.cd-global-transfer-amount { flex:1;container-type:inline-size; }
-.cd-global-transfer-amount > strong { font-size:min(clamp(15px,4.8vw,20px),calc(100cqi / var(--cd-result-width,6)));overflow:visible;text-overflow:clip; }
-.cd-global-transfer:has(.cd-global-transfer-amount small) .cd-transfer-footer { min-height:53px; }
-@media (max-width:365px) { .cd-global-transfer .cd-transfer-action { padding-inline:5px;gap:2px; } .cd-global-transfer .cd-transfer-action svg { width:13px; } .cd-global-debt-row { grid-template-columns:minmax(0,1fr) minmax(60px,36%); } .cd-global-debt-amount { font-size:11px; } }
+.cd-global-breakdown-status { min-height:20px; }
+.cd-global-breakdown-status .cd-global-validation { flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+.cd-global-payment:only-child { grid-row:1/-1; }

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyMutation, accountingCents, balances, contributionPlan, jointDeposits, planJointSettlement, planJointReimbursement, contributionProposal, contributionParties, paymentDeposits, empty, parseCents, suggestedTransfers, validateEntry, validateMutation, validateNames, reconcile, expenseStatus, type Account, type Expense, type Payment, type FinancialMovement, type EntryKind, type Movement } from "./model.ts";
+import { applyMutation, accountingCents, balances, contributionPlan, jointDeposits, planJointSettlement, planJointReimbursement, contributionProposal, globalContributionDefault, planGlobalContributions, contributionParties, paymentDeposits, empty, parseCents, suggestedTransfers, validateEntry, validateMutation, validateNames, reconcile, expenseStatus, type Account, type Expense, type Payment, type FinancialMovement, type EntryKind, type Movement } from "./model.ts";
 
 let count = 0;
 const uuid = () => "00000000-0000-4000-8000-" + String(++count).padStart(12, "0");
@@ -376,4 +376,54 @@ test("global contribution preview uses each underlying debt and preserves direct
   assert.deepEqual(contributionProposal({from:"joint",to:"second",cents:4000}),
     {payer:"first",totalCents:4000,settledCents:4000,target:4000,method:"joint-reimbursement"});
   assert.equal(contributionProposal({from:"first",to:"second",cents:100000000})?.settledCents,50000000);
+});
+
+test("global contributions group the actual deposits while preserving each underlying debt", () => {
+  const debt=entry("first","second",13000), advance=entry("first","joint",4000);
+  const moves=[debt,advance], transfers=suggestedTransfers(moves);
+  assert.equal(globalContributionDefault(transfers),30000);
+  const plan=planGlobalContributions(transfers,30000)!;
+  assert.deepEqual(plan.deposits,{first:0,second:30000});
+  assert.equal(plan.settledCents,17000);
+  assert.equal(plan.remainingCents,0);
+  const larger=planGlobalContributions(transfers,40000)!;
+  assert.deepEqual(larger.deposits,{first:5000,second:35000});
+  const smaller=planGlobalContributions(transfers,20000)!;
+  assert.deepEqual(smaller.deposits,{first:0,second:20000});
+  assert.equal(smaller.settledCents,12000);
+  assert.equal(smaller.remainingCents,5000);
+  const snapshot={...empty(),movements:moves};
+  const mutation={revision:null,op:"global-settlement" as const,mode:"contributions" as const,date:debt.date,ids:[uuid(),uuid()],totalCents:40000};
+  assert.deepEqual(validateMutation(mutation),mutation);
+  const settled=applyMutation(snapshot,mutation,uuid())!;
+  assert.deepEqual(balances(settled.movements),{first:0,second:0,joint:0});
+  assert.ok([...reconcile(settled.movements).expenses.values()].every(s=>s.remaining===0));
+  const history=settled.movements.slice(2) as Payment[];
+  assert.equal(history.length,2);
+  assert.equal(history.reduce((sum,p)=>sum+(paymentDeposits(p)?.totalCents??0),0),40000);
+  assert.equal(applyMutation(settled,mutation,uuid()),null);
+  assert.equal(applyMutation({...snapshot,movements:[...moves,{...debt,id:mutation.ids[0]}]},mutation,uuid()),null);
+  for(const patch of [{date:"2027-02-29"},{totalCents:0},{totalCents:30.5},{ids:[mutation.ids[0],mutation.ids[0]]}]) assert.equal(validateMutation({...mutation,...patch}),null);
+});
+test("170 owed personally and 50 owed to joint are both visible and can be registered atomically", () => {
+  const moves=[entry("first","second",17000),entry("joint","second",5000)];
+  const debts=suggestedTransfers(moves), snapshot={...empty(),movements:moves};
+  assert.equal(globalContributionDefault(debts),39000);
+  const plan=planGlobalContributions(debts,39000)!;
+  assert.deepEqual(plan.deposits,{first:0,second:39000});
+  assert.equal(plan.settledCents,22000);
+  const partial=planGlobalContributions(debts,10000)!;
+  assert.equal(partial.settledCents,7500);
+  assert.equal(partial.remainingCents,14500);
+  const base={revision:null,op:"global-settlement" as const,date:"2027-01-02",ids:[uuid(),uuid()]};
+  const adjusted=applyMutation(snapshot,{...base,mode:"contributions",totalCents:39000},uuid())!;
+  assert.deepEqual(balances(adjusted.movements),{first:0,second:0,joint:0});
+  assert.equal(reconcile(adjusted.movements).expenses.get(moves[1].id)?.remaining,0);
+  const direct={...base,mode:"direct" as const,transfers:[{...debts[0],cents:10000},debts[1]]};
+  assert.deepEqual(validateMutation(direct),direct);
+  const result=applyMutation(snapshot,direct,uuid())!;
+  assert.deepEqual(balances(result.movements),{first:7000,second:-7000,joint:0});
+  assert.equal(applyMutation(snapshot,{...direct,transfers:[debts[0],{...debts[1],cents:5001}]},uuid()),null);
+  assert.equal(snapshot.movements.length,2);
+  assert.equal(validateMutation({...direct,transfers:[debts[0],debts[0]]}),null);
 });
