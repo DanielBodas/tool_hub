@@ -333,3 +333,33 @@ body:has(.cd-workspace) { height:100dvh;min-height:0;overflow:hidden; }
 .cd-settlement-cell-name .cd-avatar { width:17px;height:17px;border-radius:5px;font-size:9px; }
 .cd-settlement-values strong { min-width:0;font-size:clamp(16px,4.7vw,20px);font-size:min(clamp(16px,4.7vw,20px),calc(100cqi / var(--cd-result-width,6)));font-weight:720;line-height:1.15;letter-spacing:-.02em;white-space:nowrap;font-variant-numeric:tabular-nums; }
 .cd-settlement-inline-error { grid-column:1/-1;min-height:0;overflow:auto;align-self:stretch;display:flex;align-items:center;padding:5px 7px;background:color-mix(in srgb,var(--cd-red) 8%,var(--cd-surface));border-radius:8px;line-height:1.35; }
+
+/* Global settlement switch and live preview: keep both modes the same size,
+   with the underlying debt visible and the cash contribution clearly named. */
+.cd-global-switch { display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:8px 10px;border:1px solid var(--cd-line);border-radius:11px;background:var(--cd-bg);text-align:left;min-width:0;min-height:53px;cursor:pointer; }
+.cd-global-switch-copy { min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:2px; }
+.cd-global-switch-copy strong { font-size:13px;font-weight:700;line-height:1.2;color:var(--cd-text); }
+.cd-global-switch-copy small { color:var(--cd-muted);font-size:11px;line-height:1.2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+.cd-switch-track { width:42px;height:24px;flex:none;border-radius:20px;display:flex;align-items:center;padding:3px;background:var(--cd-line);transition:background .16s ease; }
+.cd-switch-track > span { width:18px;height:18px;border-radius:50%;background:var(--cd-surface);box-shadow:0 1px 3px #0003;transition:transform .16s ease; }
+.cd-global-switch[aria-checked=true] .cd-switch-track { background:var(--cd-cta); }
+.cd-global-switch[aria-checked=true] .cd-switch-track > span { background:var(--cd-cta-text);transform:translateX(18px); }
+.cd-global-switch:focus-visible { outline:2px solid var(--cd-focus);outline-offset:2px; }
+.cd-global-overview.cd-settlement-summary { grid-template-rows:16px 61px;gap:4px; }
+.cd-global-overview .cd-global-preview-total { font-variant-numeric:tabular-nums;color:var(--cd-accent);overflow:hidden;text-overflow:ellipsis;max-width:52%;white-space:nowrap; }
+.cd-global-overview .cd-settlement-values > div { gap:1px; }
+.cd-global-person-verb { color:var(--cd-muted);font-size:10px;line-height:1.1; }
+.cd-global-transfer .cd-transfer-footer { min-height:53px; }
+.cd-global-transfer-amount { display:grid;gap:1px;min-width:0;align-content:center;line-height:1.15; }
+.cd-global-transfer-amount > span,.cd-global-transfer-amount > small { color:var(--cd-muted);font-size:11px;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+.cd-global-transfer-amount > strong { min-width:0;font-size:clamp(15px,4.8vw,20px);font-weight:720;letter-spacing:-.025em;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+.cd-global-transfer .cd-transfer-action { width:132px;max-width:51%;white-space:nowrap; }
+@media (max-width:365px) { .cd-global-transfer .cd-transfer-action { width:119px;font-size:11px!important; } }
+@media (prefers-reduced-motion:reduce) { .cd-switch-track,.cd-switch-track > span { transition:none; } }
+.cd-global-debt-row { display:grid;grid-template-columns:minmax(0,1fr) minmax(65px,32%);align-items:center;gap:6px;min-width:0; }
+.cd-global-debt-amount { container-type:inline-size;font-size:13px;font-weight:720;letter-spacing:-.025em;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums;min-width:0; }
+.cd-global-transfer .cd-transfer-footer { min-height:40px; }
+.cd-global-transfer-amount { flex:1;container-type:inline-size; }
+.cd-global-transfer-amount > strong { font-size:min(clamp(15px,4.8vw,20px),calc(100cqi / var(--cd-result-width,6)));overflow:visible;text-overflow:clip; }
+.cd-global-transfer:has(.cd-global-transfer-amount small) .cd-transfer-footer { min-height:53px; }
+@media (max-width:365px) { .cd-global-transfer .cd-transfer-action { padding-inline:5px;gap:2px; } .cd-global-transfer .cd-transfer-action svg { width:13px; } .cd-global-debt-row { grid-template-columns:minmax(0,1fr) minmax(60px,36%); } .cd-global-debt-amount { font-size:11px; } }

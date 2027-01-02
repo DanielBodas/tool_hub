@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyMutation, accountingCents, balances, contributionPlan, jointDeposits, planJointSettlement, planJointReimbursement, contributionParties, paymentDeposits, empty, parseCents, suggestedTransfers, validateEntry, validateMutation, validateNames, reconcile, expenseStatus, type Account, type Expense, type Payment, type FinancialMovement, type EntryKind, type Movement } from "./model.ts";
+import { applyMutation, accountingCents, balances, contributionPlan, jointDeposits, planJointSettlement, planJointReimbursement, contributionProposal, contributionParties, paymentDeposits, empty, parseCents, suggestedTransfers, validateEntry, validateMutation, validateNames, reconcile, expenseStatus, type Account, type Expense, type Payment, type FinancialMovement, type EntryKind, type Movement } from "./model.ts";
 
 let count = 0;
 const uuid = () => "00000000-0000-4000-8000-" + String(++count).padStart(12, "0");
@@ -362,4 +362,18 @@ test("global joint contribution adjustment settles only the joint debt, not the 
   // Reverse the creditor: actual contributions also reverse.
   const reverse:Payment={...payment,to:"second"};
   assert.deepEqual(contributionParties(reverse),{debtor:"first",creditor:"second"});
+});
+
+test("global contribution preview uses each underlying debt and preserves direct joint deposits", () => {
+  const transfers=suggestedTransfers([entry("first","second",17000),entry("joint","second",5000)]);
+  assert.deepEqual(transfers,[{from:"second",to:"first",cents:17000},{from:"second",to:"joint",cents:5000}]);
+  assert.deepEqual(transfers.map(contributionProposal),[
+    {payer:"second",totalCents:34000,settledCents:17000,target:17000,method:"joint-contributions"},
+    {payer:"second",totalCents:5000,settledCents:5000,target:5000,method:"direct"}
+  ]);
+  assert.deepEqual(contributionProposal({from:"joint",to:"first",cents:4000}),
+    {payer:"second",totalCents:4000,settledCents:4000,target:4000,method:"joint-reimbursement"});
+  assert.deepEqual(contributionProposal({from:"joint",to:"second",cents:4000}),
+    {payer:"first",totalCents:4000,settledCents:4000,target:4000,method:"joint-reimbursement"});
+  assert.equal(contributionProposal({from:"first",to:"second",cents:100000000})?.settledCents,50000000);
 });

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { ArrowRight, ArrowLeftRight, Check, ChevronDown, ChevronRight, CircleCheck, Plus, RefreshCw, Search, Settings2, Trash2, Users, X, PencilLine, Wallet, ShoppingBag } from "lucide-react";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import { ToolOpening } from "@/components/ToolOpening";
-import { accounts, accountName, accountingCents, balances, jointDeposits, planJointSettlement, planJointReimbursement, contributionParties, paymentDeposits, MAX_CENTS, dateLabel, expenseStatus, expenseType, inputAmount, money, parseCents, reconcile, suggestedTransfers, today, validateNames, type Account, type EntryKind, type Expense, type FinancialMovement, type Movement, type Mutation, type Names, type Snapshot, type Transfer } from "./model";
+import { accounts, accountName, accountingCents, balances, jointDeposits, planJointSettlement, planJointReimbursement, contributionProposal, contributionParties, paymentDeposits, MAX_CENTS, dateLabel, expenseStatus, expenseType, inputAmount, money, parseCents, reconcile, suggestedTransfers, today, validateNames, type Account, type EntryKind, type Expense, type FinancialMovement, type Movement, type Mutation, type Names, type Snapshot, type Transfer } from "./model";
 import "./workspace.css";
 
 const api = "/api/couple-balance";
@@ -14,6 +14,17 @@ type Draft = { id: string; kind: EntryKind; date: string; concept: string; amoun
 type Modal = { type: "entry"; draft: Draft } | { type: "detail"; id: string } | { type: "global" } | { type: "balance" } | { type: "names"; names: Names } | { type: "delete"; entry: Movement };
 function blank(kind: EntryKind, transfer?: Transfer, returnGlobal = false): Draft {
   return { id: crypto.randomUUID(), kind, date: today(), concept: kind === "transfer" ? "Liquidación" : "", amount: transfer ? inputAmount(transfer.cents) : "", from: transfer?.from ?? "", to: transfer?.to ?? "", editing: false, max: transfer?.cents, returnGlobal };
+}
+function globalPaymentFor(transfer: Transfer, adjusted: boolean): Draft {
+  const draft = blank("transfer", transfer, true);
+  const proposal = adjusted ? contributionProposal(transfer) : null;
+  if (!proposal) return draft;
+  return { ...draft, amount: inputAmount(proposal.target),
+    ...(proposal.method === "direct" ? {} : {
+      jointMode: proposal.method, jointTotal: inputAmount(proposal.totalCents),
+      ...(proposal.method === "joint-contributions" && transfer.to !== "joint"
+        ? { to: "joint" as const, creditedTo: transfer.to } : {}),
+    }) };
 }
 function edit(entry: FinancialMovement): Draft {
   const deposits = entry.kind === "transfer" ? paymentDeposits(entry) : null;
@@ -200,6 +211,7 @@ export function CoupleBalanceModule() {
   const busyRef = useRef(false);
   const generation = useRef(0);
   const [modal, setModal] = useState<Modal | null>(null);
+  const [globalAdjusted, setGlobalAdjusted] = useState(false);
   const [tab, setTab] = useState<"pending" | "history">("pending");
   const [query, setQuery] = useState("");
   const [accountFilter, setAccountFilter] = useState<Account | "all">("all");
@@ -261,6 +273,7 @@ export function CoupleBalanceModule() {
   }, [notice]);
 
   function open(next: Modal) {
+    if (next.type === "global") setGlobalAdjusted(false);
     setModalError(""); setStale(false); setModal(next);
   }
   function close() { if (!busyRef.current) { setModal(null); setModalError(""); setStale(false); } }
@@ -296,6 +309,10 @@ export function CoupleBalanceModule() {
   const { names, movements, revision } = snapshot;
   const name = (account: Account) => accountName(names, account);
   const { net, transfers, pending, openCount, byId } = summary;
+  const globalProposals = transfers.map(transfer => ({ transfer, proposal: contributionProposal(transfer) }));
+  const globalDeposits = { first: 0, second: 0 };
+  for (const { proposal } of globalProposals) if (proposal) globalDeposits[proposal.payer] += proposal.totalCents;
+  const globalDepositTotal = globalDeposits.first + globalDeposits.second;
   const formattedPending = money(pending);
   // A tabular digit is roughly .6em wide; currency punctuation is narrower.
   // Reserve enough room for the entire total rather than wrapping digits.
@@ -475,11 +492,43 @@ export function CoupleBalanceModule() {
       </div>}
       {modal.type === "global" && <div className="cd-form">
         <div className="cd-global-total"><span>Saldo neto por compensar</span><strong>{formattedPending}</strong></div>
-        {transfers.length ? <><p className="cd-hint">Liquida cada saldo con un pago o ajustando los aportes a la conjunta.</p>
-          {transfers.map(transfer => <div className="cd-transfer" key={transfer.from + transfer.to}>
-            <AccountRoute from={transfer.from} to={transfer.to} names={names}/>
-            <div className="cd-transfer-footer"><strong>{money(transfer.cents)}</strong>
-              {!readOnly && <button className="cd-secondary cd-transfer-action" disabled={!enabled} onClick={() => open({ type: "entry", draft: blank("transfer", transfer, true) })}>Registrar pago <ChevronRight size={15}/></button>}
+        {transfers.length ? <>
+          <button type="button" className="cd-global-switch" role="switch" aria-label="Ajustar aportes a la conjunta" aria-checked={globalAdjusted} disabled={busy} onClick={() => setGlobalAdjusted(value => !value)}>
+            <span className="cd-global-switch-copy"><strong>Ajustar aportes</strong><small>Sin retirar dinero de la conjunta</small></span>
+            <span className="cd-switch-track" aria-hidden="true"><span/></span>
+          </button>
+          <div className="cd-global-overview cd-settlement-summary" data-joint={globalAdjusted} aria-label={globalAdjusted ? "Aportaciones previstas" : "Saldo por persona"} aria-live="polite">
+            <div className="cd-settlement-result-head">
+              <strong>{globalAdjusted ? "Total a la conjunta" : net.joint > 0 ? "Conjunta recibe" : net.joint < 0 ? "Conjunta debe" : "Conjunta al día"}</strong>
+              <strong className="cd-global-preview-total">{money(globalAdjusted ? globalDepositTotal : Math.abs(net.joint))}</strong>
+            </div>
+            <div className="cd-settlement-values">
+              {(["first", "second"] as const).map(account => {
+                const amount = globalAdjusted ? globalDeposits[account] : Math.abs(net[account]);
+                const verb = globalAdjusted ? "Ingresa" : net[account] > 0 ? "Recibe" : net[account] < 0 ? "Paga" : "Al día";
+                const formatted = money(amount);
+                return <div key={account} data-contribution={account}>
+                  <span className="cd-settlement-cell-name" title={name(account)}><AccountMark account={account} names={names} small/><span>{name(account)}</span></span>
+                  <span className="cd-global-person-verb">{verb}</span>
+                  <strong style={{ "--cd-result-width": formatted.length * .65 } as CSSProperties}>{formatted}</strong>
+                </div>;
+              })}
+            </div>
+          </div>
+          {globalProposals.map(({ transfer, proposal }) => <div className="cd-transfer cd-global-transfer" key={transfer.from + transfer.to}>
+            <div className="cd-global-debt-row">
+              <AccountRoute from={transfer.from} to={transfer.to} names={names}/>
+              <strong title="Deuda pendiente" className="cd-global-debt-amount" style={{ "--cd-result-width": money(transfer.cents).length * .65 } as CSSProperties}>{money(transfer.cents)}</strong>
+            </div>
+            <div className="cd-transfer-footer">
+              <div className="cd-global-transfer-amount">
+                {globalAdjusted && proposal ? <>
+                  <span title={name(proposal.payer) + " ingresa"}>{name(proposal.payer)} ingresa</span>
+                  <strong style={{ "--cd-result-width": money(proposal.totalCents).length * .65 } as CSSProperties}>{money(proposal.totalCents)}</strong>
+                  {proposal.settledCents < transfer.cents && <small>Compensa {money(proposal.settledCents)}</small>}
+                </> : <span>Pago directo</span>}
+              </div>
+              {!readOnly && <button className="cd-secondary cd-transfer-action" disabled={!enabled} onClick={() => open({ type: "entry", draft: globalPaymentFor(transfer, globalAdjusted) })}>{globalAdjusted && proposal ? "Registrar ingreso" : "Registrar pago"} <ChevronRight size={15}/></button>}
             </div>
           </div>)}</> : <div className="cd-global-zero"><CircleCheck size={23}/><div><strong>{openCount ? "Sin transferencias necesarias" : "Todo compensado"}</strong><p>{openCount ? "Los gastos pendientes se contrarrestan. Puedes cerrarlos por compensación sin mover dinero." : "No hay importes pendientes."}</p></div></div>}
         {pending === 0 && openCount > 0 && !readOnly && <button className="cd-primary" disabled={!enabled || busy || stale} onClick={() => void mutate({ revision, op: "save", entry: { id: crypto.randomUUID(), kind: "offset", date: today(), concept: "Compensación de gastos" } }, { type: "global" })}>Compensar pendientes</button>}

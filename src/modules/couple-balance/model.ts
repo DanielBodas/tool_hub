@@ -210,6 +210,25 @@ export function balances(movements: Movement[]): Record<Account, number> {
   }
   return result;
 }
+// Preview the real deposit needed to settle one suggested balance without
+// withdrawing money. Use the same capped preset as the editable payment form.
+export function contributionProposal(transfer: Transfer) {
+  const target = Math.min(transfer.cents, MAX_CENTS);
+  const debtor = transfer.from;
+  const creditor = transfer.to;
+  if (creditor === "joint" && debtor !== "joint")
+    return { payer: debtor, totalCents: target, settledCents: target, target, method: "direct" as const };
+  if (debtor === "joint" && creditor !== "joint") {
+    const plan = planJointReimbursement(target, target);
+    if (plan) return { payer: creditor === "first" ? "second" as const : "first" as const, totalCents: plan.totalCents, settledCents: plan.settledCents, target, method: "joint-reimbursement" as const };
+  }
+  if (debtor !== "joint" && creditor !== "joint" && debtor !== creditor) {
+    const plan = planJointSettlement(Math.min(MAX_CENTS, 2 * target), target);
+    if (plan) return { payer: debtor, totalCents: plan.totalCents, settledCents: plan.settledCents, target, method: "joint-contributions" as const };
+  }
+  return null;
+}
+
 export function suggestedTransfers(movements: Movement[]): Transfer[] {
   const net = balances(movements);
   const transfers: Transfer[] = [];
