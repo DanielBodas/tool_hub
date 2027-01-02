@@ -94,6 +94,10 @@ try {
       for(const el of document.querySelectorAll("dialog[open] .cd-choice-option,dialog[open] .cd-transfer,dialog[open] .cd-detail-summary,dialog[open] .cd-global-total,dialog[open] .cd-form-actions,dialog[open] .cd-account,dialog[open] .cd-detail-top,dialog[open] .cd-contribution-breakdown,dialog[open] .cd-contribution-person,dialog[open] .cd-settlement-result,dialog[open] .cd-settlement-values > div,dialog[open] .cd-settlement-summary,dialog[open] .cd-settlement-result-head,dialog[open] .cd-settlement-status,dialog[open] .cd-method-option")) {
         if(el.scrollWidth>el.clientWidth+1) issues.push("Overflow: "+(el.className || el.parentElement?.className)+" ("+el.scrollWidth+" > "+el.clientWidth+")");
       }
+      for(const target of document.querySelectorAll("dialog[open] .cd-contribution-person .cd-route-party:last-child > span:last-child")){
+        const r=document.createRange();r.selectNodeContents(target);
+        if(r.getClientRects().length!==1||r.getBoundingClientRect().width>target.getBoundingClientRect().width+1) issues.push("Joint destination wraps: "+target.textContent);
+      }
       for(const el of document.querySelectorAll("dialog[open] .cd-settlement-values > div,dialog[open] .cd-settlement-summary,dialog[open] .cd-settlement-result-head")) {
         if(el.scrollHeight>el.clientHeight+1) issues.push("Vertical overflow: "+(el.className || el.parentElement?.className)+" ("+el.scrollHeight+" > "+el.clientHeight+")");
       }

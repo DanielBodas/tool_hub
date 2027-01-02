@@ -165,7 +165,7 @@ function ContributionBreakdown({ names, debtor, creditor, plan }: { names: Names
     <div className="cd-contribution-grid">
       {([[debtor, plan?.debtorCents], [creditor, plan?.creditorCents]] as const).map(([account, cents]) => {
         const formatted = cents === undefined ? "—" : money(cents);
-        return <div key={account} className="cd-contribution-person" data-contribution={account}>
+        return <div key={account} className="cd-contribution-person" data-contribution={account} data-wide={formatted.length > 10 || accountName(names, account).length + formatted.length > 23}>
           {cents !== undefined && cents > 0
             ? <AccountRoute from={account} to="joint" names={names}/>
             : <span className="cd-contribution-none"><AccountMark account={account} names={names} small/><span>{accountName(names, account)}<small>{cents === 0 ? "Sin ingreso" : "Importe no disponible"}</small></span></span>}
