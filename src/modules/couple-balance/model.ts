@@ -4,10 +4,12 @@ export type Names = Record<"first" | "second", string>;
 export type EntryKind = "expense" | "transfer";
 type Base = { id: string; date: string; concept: string };
 export type Expense = Base & { kind: "expense"; cents: number; from: Account; to: Account };
-// A linked reimbursement can be deposited into the joint account by agreement.
-// creditedTo is the personal creditor whose contribution the deposit represents;
-// "to" always retains the actual bank destination for the audit trail.
-export type Payment = Base & { kind: "transfer"; cents: number; from: Account; to: Account; expenseId?: string; creditedTo?: "first" | "second" };
+// A personal debt may be settled via a real deposit into the joint account.
+// Keep the actual debtor deposit in cents and its bank destination in to.
+// Legacy creditedTo-only records credited the whole deposit as the creditor's
+// contribution. New records describe the actual 50/50 arrangement explicitly.
+export type JointPaymentMode = "shared-extra" | "adjusted-contributions";
+export type Payment = Base & { kind: "transfer"; cents: number; from: Account; to: Account; expenseId?: string; creditedTo?: "first" | "second"; jointMode?: JointPaymentMode; contributionBaseCents?: number };
 export type Offset = Base & { kind: "offset" };
 export type FinancialMovement = Expense | Payment;
 export type Movement = FinancialMovement | Offset;
@@ -22,6 +24,24 @@ export type Mutation =
   | { revision: string | null; op: "names"; names: Names };
 export const MAX_CENTS = 100_000_000;
 export const MAX_MOVEMENTS = 10_000;
+
+export function contributionPlan(baseCents: number, settledCents: number) {
+  if (!Number.isSafeInteger(baseCents) || !Number.isSafeInteger(settledCents) || baseCents <= 0 ||
+      settledCents <= 0 || settledCents > baseCents || baseCents + settledCents > MAX_CENTS) return null;
+  return { debtorCents: baseCents + settledCents, creditorCents: baseCents - settledCents, totalCents: 2 * baseCents };
+}
+
+// A shared extra deposit benefits the other person by half. An odd cent
+// remains on the depositor's side so we never overstate a settled debt.
+export function sharedExtraCredit(cents: number) { return Math.floor(cents / 2); }
+
+export function accountingCents(entry: FinancialMovement): number {
+  if (entry.kind === "transfer") {
+    if (entry.jointMode === "shared-extra") return sharedExtraCredit(entry.cents);
+    if (entry.jointMode === "adjusted-contributions") return entry.cents - (entry.contributionBaseCents ?? entry.cents);
+  }
+  return entry.cents;
+}
 
 export function empty(): Snapshot {
   return { revision: null, names: { first: "Persona 1", second: "Persona 2" }, movements: [] };
@@ -70,7 +90,7 @@ export function validateEntry(value: unknown): Movement | null {
   if (!object(value) || !id(value.id) || !isDate(value.date) || !label(value.concept, 120)) return null;
   const base = { id: value.id, date: value.date, concept: value.concept.trim() };
   if (value.kind === "offset") {
-    return value.expenseId === undefined && value.creditedTo === undefined && value.cents === undefined && value.from === undefined && value.to === undefined
+    return value.expenseId === undefined && value.creditedTo === undefined && value.jointMode === undefined && value.contributionBaseCents === undefined && value.cents === undefined && value.from === undefined && value.to === undefined
       ? { ...base, kind: "offset" } : null;
   }
   if ((value.kind !== "expense" && value.kind !== "transfer") ||
@@ -78,12 +98,21 @@ export function validateEntry(value: unknown): Movement | null {
       value.cents <= 0 || value.cents > MAX_CENTS || !isAccount(value.from) ||
       !isAccount(value.to) || value.from === value.to ||
       (value.expenseId !== undefined && (value.kind !== "transfer" || !id(value.expenseId))) ||
-      (value.creditedTo !== undefined && (value.kind !== "transfer" || !id(value.expenseId) || value.to !== "joint" ||
-        value.from === "joint" || (value.creditedTo !== "first" && value.creditedTo !== "second") || value.creditedTo === value.from))) return null;
+      (value.creditedTo !== undefined && (value.kind !== "transfer" || value.to !== "joint" ||
+        value.from === "joint" || (value.creditedTo !== "first" && value.creditedTo !== "second") || value.creditedTo === value.from ||
+        (value.jointMode === undefined && !id(value.expenseId)))) ||
+      (value.jointMode !== undefined && (value.kind !== "transfer" || value.creditedTo === undefined ||
+        (value.jointMode !== "shared-extra" && value.jointMode !== "adjusted-contributions"))) ||
+      (value.jointMode === "shared-extra" && (value.cents < 2 || value.contributionBaseCents !== undefined)) ||
+      (value.jointMode === "adjusted-contributions" && (typeof value.contributionBaseCents !== "number" ||
+        !contributionPlan(value.contributionBaseCents, value.cents - value.contributionBaseCents))) ||
+      (value.jointMode !== "adjusted-contributions" && value.contributionBaseCents !== undefined)) return null;
   const financial = { ...base, cents: value.cents, from: value.from, to: value.to };
   return value.kind === "expense" ? { ...financial, kind: "expense" }
     : { ...financial, kind: "transfer", ...(typeof value.expenseId === "string" ? { expenseId: value.expenseId } : {}),
-      ...(value.creditedTo === "first" || value.creditedTo === "second" ? { creditedTo: value.creditedTo } : {}) };
+      ...(value.creditedTo === "first" || value.creditedTo === "second" ? { creditedTo: value.creditedTo } : {}),
+      ...(value.jointMode === "shared-extra" || value.jointMode === "adjusted-contributions" ? { jointMode: value.jointMode } : {}),
+      ...(typeof value.contributionBaseCents === "number" ? { contributionBaseCents: value.contributionBaseCents } : {}) };
 }
 export function validateMutation(value: unknown): Mutation | null {
   if (!object(value) || (value.revision !== null && !id(value.revision))) return null;
@@ -110,8 +139,9 @@ export function balances(movements: Movement[]): Record<Account, number> {
   const result = { first: 0, second: 0, joint: 0 };
   for (const movement of movements) {
     if (movement.kind === "offset") continue;
-    result[movement.from] += movement.cents;
-    result[accountingRecipient(movement)] -= movement.cents;
+    const cents = accountingCents(movement);
+    result[movement.from] += cents;
+    result[accountingRecipient(movement)] -= cents;
   }
   return result;
 }
@@ -202,8 +232,12 @@ export function reconcile(movements: Movement[]): Reconciliation {
   }
   for (const entry of movements) {
     if (entry.kind === "offset") { clearCycles(entry.id); continue; }
-    net[entry.from] += entry.cents;
-    net[accountingRecipient(entry)] -= entry.cents;
+    if (entry.kind === "transfer" && (entry.creditedTo || entry.jointMode || entry.contributionBaseCents !== undefined) && !validateEntry(entry))
+      return { valid: false, expenses };
+    const accounted = accountingCents(entry);
+    const recipient = accountingRecipient(entry);
+    net[entry.from] += accounted;
+    net[recipient] -= accounted;
     if (entry.kind === "expense") {
       const state: ExpenseState = { remaining: entry.cents, allocations: [] };
       expenses.set(entry.id, state);
@@ -222,21 +256,21 @@ export function reconcile(movements: Movement[]): Reconciliation {
       add(edge);
     } else if (entry.expenseId) {
       const edge = expenseEdges.get(entry.expenseId);
-      if (!edge || edge.from !== entry.from || edge.to !== accountingRecipient(entry) || edge.remaining < entry.cents ||
+      if (!edge || edge.from !== entry.from || edge.to !== recipient || edge.remaining < accounted ||
           (entry.creditedTo && (entry.to !== "joint" || entry.from === "joint" || entry.creditedTo === entry.from)))
         return { valid: false, expenses };
-      take(edge, entry.cents, entry.id, "individual");
+      take(edge, accounted, entry.id, "individual");
     } else {
-      if (entry.creditedTo) return { valid: false, expenses };
-      let remaining = entry.cents;
+      if (entry.creditedTo && !entry.jointMode) return { valid: false, expenses };
+      let remaining = accounted;
       while (remaining > 0) {
-        const edges = path(entry.from, entry.to);
+        const edges = path(entry.from, recipient);
         if (!edges) break;
         const cents = Math.min(remaining, ...edges.map(e => e.remaining));
         for (const edge of edges) take(edge,cents,entry.id,"global");
         remaining -= cents;
       }
-      if (remaining > 0) add({ from: entry.to, to: entry.from, remaining, entryId: entry.id });
+      if (remaining > 0) add({ from: recipient, to: entry.from, remaining, entryId: entry.id });
       // Recording the final global payment also closes mutually offset debts.
       if (accounts.every(a => net[a] === 0)) clearCycles(entry.id);
     }
@@ -264,6 +298,16 @@ export function applyMutation(snapshot: Snapshot, mutation: Mutation, revision: 
     const existing = movements.find(m => m.id === mutation.entry.id);
     const next = mutation.entry;
     if (!existing && movements.length >= MAX_MOVEMENTS) return null;
+    // Do not create ambiguous full-credit deposits under the old model.
+    // Previously saved records remain replayable and editable as such.
+    if (next.kind === "transfer" && next.creditedTo && !next.jointMode &&
+        !(existing?.kind === "transfer" && existing.creditedTo && !existing.jointMode)) return null;
+    if (!existing && next.kind === "transfer" && next.jointMode && !next.expenseId) {
+      // A global joint settlement must correspond to an outstanding personal
+      // balance, not create an unrequested advance or a new joint-account debt.
+      const net = balances(movements);
+      if (accountingCents(next) > Math.min(-net[next.from], net[accountingRecipient(next)])) return null;
+    }
     if (existing && (existing.kind !== next.kind ||
       (existing.kind === "transfer" && next.kind === "transfer" && existing.expenseId !== next.expenseId))) return null;
     if (!existing && next.kind === "offset") {
@@ -280,7 +324,11 @@ export function applyMutation(snapshot: Snapshot, mutation: Mutation, revision: 
 }
 export function expenseType(entry: Movement) {
   if (entry.kind === "offset") return "Compensación";
-  if (entry.kind === "transfer") return entry.creditedTo ? "Pago individual en conjunta" : entry.expenseId ? "Pago individual" : "Pago global";
+  if (entry.kind === "transfer") {
+    if (entry.jointMode === "shared-extra") return "Ingreso extra en conjunta";
+    if (entry.jointMode === "adjusted-contributions") return "Aportaciones ajustadas";
+    return entry.creditedTo ? "Aportación atribuida (anterior)" : entry.expenseId ? "Pago individual" : "Pago global";
+  }
   if (entry.to === "joint") return "Gasto conjunto";
   if (entry.from === "joint") return "Gasto personal desde conjunta";
   return "Adelanto personal";

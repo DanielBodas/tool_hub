@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyMutation, balances, empty, parseCents, suggestedTransfers, validateEntry, validateMutation, validateNames, reconcile, expenseStatus, type Account, type Expense, type Payment, type FinancialMovement, type EntryKind, type Movement } from "./model.ts";
+import { applyMutation, accountingCents, balances, contributionPlan, empty, parseCents, suggestedTransfers, validateEntry, validateMutation, validateNames, reconcile, expenseStatus, type Account, type Expense, type Payment, type FinancialMovement, type EntryKind, type Movement } from "./model.ts";
 
 let count = 0;
 const uuid = () => "00000000-0000-4000-8000-" + String(++count).padStart(12, "0");
@@ -185,4 +185,67 @@ test("an ordinary deposit in the joint account does not silently waive personal 
   assert.deepEqual(balances([expense,deposit]),{first:3000,second:0,joint:-3000});
   assert.equal(reconcile([expense,deposit]).expenses.get(expense.id)?.remaining,3000);
   assert.deepEqual(suggestedTransfers([expense,deposit]),[{from:"joint",to:"first",cents:3000}]);
+});
+
+
+test("twenty euros deposited as extra shared money settles ten, not twenty", () => {
+  const debt=entry("first","second",2000);
+  const extra: Payment={...entry("second","joint",2000,"transfer"),expenseId:debt.id,creditedTo:"first",jointMode:"shared-extra"};
+  assert.deepEqual(validateEntry(extra),extra);
+  assert.equal(accountingCents(extra),1000);
+  assert.deepEqual(balances([debt,extra]),{first:1000,second:-1000,joint:0});
+  assert.equal(reconcile([debt,extra]).expenses.get(debt.id)?.remaining,1000);
+  const second: Payment={...extra,id:uuid()};
+  assert.equal(reconcile([debt,extra,second]).expenses.get(debt.id)?.remaining,0);
+  assert.deepEqual(balances([debt,extra,second]),{first:0,second:0,joint:0});
+  const full:Payment={...extra,cents:4000};
+  assert.equal(reconcile([debt,full]).expenses.get(debt.id)?.remaining,0);
+  assert.equal(reconcile([debt,{...full,cents:4002}]).valid,false);
+  const odd:Payment={...extra,cents:2001};
+  assert.equal(accountingCents(odd),1000);
+  assert.equal(validateEntry({...extra,cents:1}),null);
+});
+
+test("50 plus 50 becomes 70 plus 30 and settles the full 20 without changing the total", () => {
+  const debt=entry("first","second",2000);
+  const plan=contributionPlan(5000,2000)!;
+  assert.deepEqual(plan,{debtorCents:7000,creditorCents:3000,totalCents:10000});
+  const payment:Payment={...entry("second","joint",plan.debtorCents,"transfer"),expenseId:debt.id,creditedTo:"first",jointMode:"adjusted-contributions",contributionBaseCents:5000};
+  assert.deepEqual(validateEntry(payment),payment);
+  assert.equal(accountingCents(payment),2000);
+  assert.deepEqual(balances([debt,payment]),{first:0,second:0,joint:0});
+  assert.deepEqual(reconcile([debt,payment]).expenses.get(debt.id),{remaining:0,allocations:[{movementId:payment.id,cents:2000,source:"individual"}]});
+  const snapshot={...empty(),movements:[debt,payment],revision:uuid()};
+  const edit=applyMutation(snapshot,{revision:snapshot.revision,op:"save",entry:{...payment,cents:6000}},uuid())!;
+  assert.equal(reconcile(edit.movements).expenses.get(debt.id)?.remaining,1000);
+  const deleted=applyMutation(edit,{revision:edit.revision,op:"delete",id:payment.id},uuid())!;
+  assert.equal(reconcile(deleted.movements).expenses.get(debt.id)?.remaining,2000);
+  assert.equal(applyMutation(snapshot,{revision:snapshot.revision,op:"save",entry:{...payment,cents:7100}},uuid()),null);
+  assert.deepEqual(contributionPlan(2000,2000),{debtorCents:4000,creditorCents:0,totalCents:4000});
+  assert.equal(contributionPlan(1000,2000),null);
+  assert.equal(contributionPlan(100000000,1),null);
+});
+
+test("joint settlement metadata must describe valid actual deposits and a personal creditor", () => {
+  const debt=entry("first","second",2000);
+  const adjusted:Payment={...entry("second","joint",7000,"transfer"),expenseId:debt.id,creditedTo:"first",jointMode:"adjusted-contributions",contributionBaseCents:5000};
+  for (const patch of [{contributionBaseCents:undefined},{contributionBaseCents:0},{contributionBaseCents:1000},{contributionBaseCents:7000},{contributionBaseCents:5000.5},{creditedTo:undefined},{creditedTo:"second"},{from:"joint"},{to:"first"},{jointMode:"other"},{jointMode:undefined},{jointMode:"shared-extra"}]) assert.equal(validateEntry({...adjusted,...patch}),null);
+  assert.equal(validateEntry({...debt,jointMode:"shared-extra"}),null);
+  const legacy:Payment={...entry("second","joint",2000,"transfer"),expenseId:debt.id,creditedTo:"first"};
+  const snapshot={...empty(),movements:[debt]};
+  assert.equal(applyMutation(snapshot,{revision:null,op:"save",entry:legacy},uuid()),null);
+  assert.equal(reconcile([debt,legacy]).expenses.get(debt.id)?.remaining,0);
+});
+
+test("global personal settlement through joint contributions uses the effective credit", () => {
+  const first=entry("first","second",2500), second=entry("second","first",500);
+  const deposit:Payment={...entry("second","joint",4000,"transfer"),creditedTo:"first",jointMode:"shared-extra"};
+  const ledger={...empty(),movements:[first,second]};
+  const next=applyMutation(ledger,{revision:null,op:"save",entry:deposit},uuid())!;
+  assert.deepEqual(balances(next.movements),{first:0,second:0,joint:0});
+  assert.ok([...reconcile(next.movements).expenses.values()].every(s=>s.remaining===0));
+  assert.equal(applyMutation(ledger,{revision:null,op:"save",entry:{...deposit,cents:4002}},uuid()),null);
+  const adjustment:Payment={...deposit,cents:7000,jointMode:"adjusted-contributions",contributionBaseCents:5000};
+  const adjusted=applyMutation(ledger,{revision:null,op:"save",entry:adjustment},uuid())!;
+  assert.deepEqual(balances(adjusted.movements),{first:0,second:0,joint:0});
 });

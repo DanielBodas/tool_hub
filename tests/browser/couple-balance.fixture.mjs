@@ -78,7 +78,7 @@ try {
       if(net&&net.scrollWidth>net.clientWidth+1)issues.push("Balance header overflows");
       for(const row of document.querySelectorAll("dialog[open] .cd-choice-row")) {
         const options=[...row.querySelectorAll(".cd-choice-option")].map(rect);
-        if(options.some(r=>Math.abs(r.top-options[0].top)>1||Math.abs(r.width-options[0].width)>1||Math.abs(r.height-options[0].height)>1||r.height<43)) issues.push("Unequal account options");
+        if(options.some(r=>Math.abs(r.width-options[0].width)>1||r.height<43) || options.some(r=>options.some(other=>Math.abs(r.top-other.top)<1&&Math.abs(r.height-other.height)>1))) issues.push("Unequal account options");
         const avatars=[...row.querySelectorAll(".cd-avatar")].map(rect);
         if(row.dataset.options==="3"&&avatars.some(r=>Math.abs(r.top-avatars[0].top)>1))issues.push("Misaligned avatars");
       }
@@ -87,7 +87,7 @@ try {
         if(arrow.left-from.right>9||to.left-arrow.right>9||arrow.left<from.right-1||to.left<arrow.right-1)issues.push("Transfer route has excessive gap or overlap");
         if(Math.abs((from.top+from.height/2)-(arrow.top+arrow.height/2))>1||Math.abs((to.top+to.height/2)-(arrow.top+arrow.height/2))>1)issues.push("Transfer items misaligned");
       }
-      for(const el of document.querySelectorAll("dialog[open] .cd-choice-option,dialog[open] .cd-transfer,dialog[open] .cd-detail-summary,dialog[open] .cd-global-total,dialog[open] .cd-form-actions,dialog[open] .cd-account,dialog[open] .cd-detail-top")) {
+      for(const el of document.querySelectorAll("dialog[open] .cd-choice-option,dialog[open] .cd-transfer,dialog[open] .cd-detail-summary,dialog[open] .cd-global-total,dialog[open] .cd-form-actions,dialog[open] .cd-account,dialog[open] .cd-detail-top,dialog[open] .cd-contribution-breakdown,dialog[open] .cd-contribution-person")) {
         if(el.scrollWidth>el.clientWidth+1) issues.push("Overflow: "+el.className);
       }
       return issues;
@@ -303,32 +303,81 @@ try {
   await page.getByRole("button",{name:/^Pendientes/}).click();
   await button("Liquidar Farmacia").waitFor();
   assert.equal(await button("Liquidar Supermercado").count(),0);
-  // Test the three reimbursement situations on an isolated fresh ledger.
+  // A real extra deposit and an adjustment of equal contributions are
+  // distinct transactions. Reproduce the user's 20 / 50 / 70 / 30 example.
   snapshot={...empty(),names:snapshot.names,revision:randomUUID()};
   await page.reload();
   await button("Nuevo gasto").waitFor();
-  await addExpense("Compra personal adelantada","30,00","Alex","Sam");
+  await addExpense("Compra personal adelantada","20,00","Alex","Sam");
   await button("Liquidar Compra personal adelantada").click();
-  const personalGeometry=await entryGeometry();
-  await selectValue("Destino del pago","joint");
-  await stable(personalGeometry,"Changing to joint repayment");
-  await dialog().getByLabel("Importe (€)").fill("12,00");
-  await dialog().getByText(/mediante un ingreso en la conjunta/).waitFor();
+  await selectValue("Cómo liquidar","shared-extra");
+  assert.equal(await dialog().getByLabel("Ingreso real (€)").inputValue(),"40,00");
+  const extraGeometry=await entryGeometry();
+  await dialog().getByLabel("Ingreso real (€)").fill("20,00");
+  await stable(extraGeometry,"Extra amount change");
+  assert.match(await dialog().getByLabel("Resultado del ingreso").innerText(),/Liquida\s+10,00/);
+  assert.match(await dialog().getByLabel("Resultado del ingreso").innerText(),/Queda pendiente\s+10,00/);
+  await checkModal("joint-extra",true);
+  await button("Guardar pago").click();
+  await dialog().waitFor({state:"hidden"});
+  assert.equal(snapshot.movements.at(-1).cents,2000);
+  assert.equal(snapshot.movements.at(-1).jointMode,"shared-extra");
+  assert.equal(snapshot.movements.at(-1).creditedTo,"first");
+  assert.deepEqual(balances(snapshot.movements),{first:1000,second:-1000,joint:0});
+  await button("Liquidar Compra personal adelantada").click();
+  assert.equal(await dialog().getByLabel("Importe (€)").inputValue(),"10,00");
+  await button("Guardar pago").click();
+  await page.getByText("Sin gastos pendientes").waitFor();
+  assert.deepEqual(balances(snapshot.movements),{first:0,second:0,joint:0});
+
+  await addExpense("Ajuste de aportaciones","20,00","Alex","Sam");
+  await button("Liquidar Ajuste de aportaciones").click();
+  await selectValue("Cómo liquidar","adjusted-contributions");
+  assert.equal(await dialog().getByLabel("Importe a liquidar (€)").inputValue(),"20,00");
+  const adjustedGeometry=await entryGeometry();
+  await dialog().getByLabel("Aportación habitual por persona (€)").fill("10,00");
+  await button("Registrar aportaciones").click();
+  await dialog().getByRole("alert").waitFor();
+  assert.deepEqual(balances(snapshot.movements),{first:2000,second:-2000,joint:0});
+  await dialog().getByLabel("Aportación habitual por persona (€)").fill("50,00");
+  await stable(adjustedGeometry,"Contribution calculation");
+  assert.match(await dialog().locator('[data-contribution="second"]').innerText(),/70,00/);
+  assert.match(await dialog().locator('[data-contribution="first"]').innerText(),/30,00/);
+  assert.match(await dialog().getByLabel("Aportaciones calculadas").innerText(),/Total a la conjunta\s+100,00/);
   await checkModal("joint-payment",true);
   await page.emulateMedia({colorScheme:"dark"});
   await layout();
   await screenshot("joint-payment-dark");
   await page.emulateMedia({colorScheme:"light"});
-  await button("Guardar pago").click();
+  await button("Registrar aportaciones").click();
   await dialog().waitFor({state:"hidden"});
-  assert.equal(snapshot.movements.at(-1).to,"joint");
-  assert.equal(snapshot.movements.at(-1).creditedTo,"first");
-  assert.deepEqual(balances(snapshot.movements),{first:1800,second:-1800,joint:0});
-  await button("Liquidar Compra personal adelantada").click();
-  assert.equal(await dialog().getByLabel("Importe (€)").inputValue(),"18,00");
-  await button("Guardar pago").click();
-  await page.getByText("Sin gastos pendientes").waitFor();
+  assert.equal(snapshot.movements.at(-1).cents,7000);
+  assert.equal(snapshot.movements.at(-1).contributionBaseCents,5000);
+  assert.equal(snapshot.movements.at(-1).jointMode,"adjusted-contributions");
   assert.deepEqual(balances(snapshot.movements),{first:0,second:0,joint:0});
+  await button("Historial").click();
+  await button("Ver Liquidación: Ajuste de aportaciones").click();
+  await checkModal("adjusted-detail",true);
+  assert.match(await dialog().locator('[data-contribution="second"]').innerText(),/70,00/);
+  await button("Editar").click();
+  assert.equal(await dialog().getByLabel("Importe a liquidar (€)").inputValue(),"20,00");
+  assert.equal(await dialog().getByLabel("Aportación habitual por persona (€)").inputValue(),"50,00");
+  await button("Registrar aportaciones").click();
+  await dialog().waitFor({state:"hidden"});
+
+  // The same option works for a global personal-to-person balance.
+  await addExpense("Global A","30,00","Alex","Sam");
+  await addExpense("Global B","10,00","Sam","Alex");
+  await button("Liquidación global").click();
+  await button("Registrar pago").click();
+  await selectValue("Cómo liquidar","adjusted-contributions");
+  await dialog().getByLabel("Aportación habitual por persona (€)").fill("50,00");
+  assert.match(await dialog().locator('[data-contribution="second"]').innerText(),/70,00/);
+  await button("Registrar aportaciones").click();
+  await dialog().getByText("Todo compensado").waitFor();
+  await button("Cerrar").click();
+  assert.deepEqual(balances(snapshot.movements),{first:0,second:0,joint:0});
+  await page.getByText("Sin gastos pendientes").waitFor();
   await addExpense("Compra desde conjunta","22,00","Conjunta","Sam");
   await button("Liquidación global").click();
   await button("Registrar devolución").click();
