@@ -326,8 +326,6 @@ export function CoupleBalanceModule() {
   const minimumValue = globalMinimumDraft ?? inputAmount(minimumProposal?.totalCents ?? 0);
   const minimumCents = parseCents(minimumValue,true,2*MAX_CENTS);
   const minimumPlan = useMinimum && minimumCents!==null ? planMinimumSettlement(transfers,minimumCents) : null;
-  const minimumDefault = minimumProposal ? planMinimumSettlement(transfers,minimumProposal.totalCents) : null;
-  const minimumDefaultCount = minimumDefault ? (["first","second"] as const).filter(a=>minimumDefault.deposits[a]>0).length : transfers.length;
   const minimumCount = minimumPlan ? (["first","second"] as const).filter(a=>minimumPlan.deposits[a]>0).length : 0;
   const globalSettles = useMinimum ? minimumPlan?.settledCents : globalValid ? payingRows.reduce((sum,row)=>sum+row.plan!.settledCents,0) : undefined;
   const globalRemaining = globalSettles === undefined ? undefined : pending - globalSettles;
@@ -527,17 +525,20 @@ export function CoupleBalanceModule() {
         {transfers.length ? <>
           <div className="cd-global-modebar">
             <button type="button" className="cd-global-minimum-switch" role="switch" aria-label="Simplificar transferencias" aria-checked={useMinimum} disabled={busy || !minimumProposal} onClick={()=>{setGlobalSimplified(v=>!v);setModalError("");}}>
-              <span className="cd-global-minimum-text"><strong>Simplificar transferencias</strong><small>{minimumProposal ? useMinimum && minimumPlan ? minimumCount + (minimumCount===1 ? " transferencia" : " transferencias") : minimumDefaultCount<transfers.length ? transfers.length+" → "+minimumDefaultCount+" transferencias" : "Sin retirar" : "Ya es el mínimo"}</small></span><span className="cd-global-switch-track" aria-hidden="true"><span/></span>
+              <span className="cd-global-minimum-text">Simplificar transferencias</span><span className="cd-global-switch-track" aria-hidden="true"><span/></span>
             </button>
           </div>
           <div className="cd-global-plan-area" data-count={transfers.length} data-minimum={useMinimum} data-available={!!minimumProposal}>
             {useMinimum ? <div className="cd-global-minimum" aria-label="Transferencias simplificadas">
-              <div className="cd-global-total-input">
+              <div className="cd-global-ledger-row cd-global-total-input">
                 <label htmlFor="cd-minimum-total">Total a la conjunta</label>
                 <span className="cd-amount-control cd-global-row-amount"><input id="cd-minimum-total" aria-label="Total simplificado a la conjunta (€)" value={minimumValue} inputMode="decimal" maxLength={10} data-long={minimumValue.length>7} aria-invalid={!minimumPlan} disabled={busy || readOnly || minimumProposal?.debts.length===0} onChange={event=>{setGlobalMinimumDraft(event.target.value);setModalError("");}} onBlur={()=>{if(minimumCents!==null)setGlobalMinimumDraft(inputAmount(minimumCents));}}/><span aria-hidden="true">€</span></span>
               </div>
               <div className="cd-global-actual" aria-label="Movimientos reales" aria-live="polite">
-                {minimumPlan ? minimumCount>0 ? (["first","second"] as const).map(account=><div key={account} className="cd-global-actual-row" aria-label={name(account)+" a Conjunta"} data-actual-transfer={minimumPlan.deposits[account]>0?account:undefined} data-zero={minimumPlan.deposits[account]===0}><span className="cd-global-actual-name"><AccountMark account={account} names={names} small/><span title={name(account)}>{name(account)}</span></span><strong>{money(minimumPlan.deposits[account])}</strong></div>) : <div className="cd-global-no-transfers"><CircleCheck size={18}/><span>Sin transferencias necesarias</span></div> : <div className="cd-global-no-transfers cd-global-error">Revisa el importe total.</div>}
+                {minimumPlan ? minimumCount>0 ? (["first","second"] as const).map(account=><div key={account} className="cd-global-ledger-row cd-global-actual-row" data-actual-transfer={minimumPlan.deposits[account]>0?account:undefined} data-zero={minimumPlan.deposits[account]===0}>
+                  <div className="cd-global-route-row"><AccountRoute from={account} to="joint" names={names}/></div>
+                  <span className="cd-global-actual-amount"><strong style={{"--cd-result-width":money(minimumPlan.deposits[account]).length*.65} as CSSProperties}>{money(minimumPlan.deposits[account])}</strong></span>
+                </div>) : <div className="cd-global-no-transfers"><CircleCheck size={18}/><span>Sin transferencias necesarias</span></div> : <div className="cd-global-no-transfers cd-global-error">Revisa el importe total.</div>}
               </div>
               <div className="cd-global-allocation" aria-label="Deudas que se compensan">
                 <span className="cd-global-allocation-title">Deudas compensadas</span>

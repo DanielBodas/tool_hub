@@ -131,6 +131,19 @@ try {
         }
       }
       if(global){
+        const toggle=global.querySelector(".cd-global-minimum-switch");
+        if(toggle?.innerText.trim()!=="Simplificar transferencias")issues.push("Simplification switch contains redundant text");
+        const total=global.querySelector(".cd-global-total-input .cd-global-row-amount");
+        if(total){
+          const t=rect(total);
+          for(const cell of global.querySelectorAll(".cd-global-actual-amount")){
+            const a=rect(cell);
+            if(Math.abs(a.left-t.left)>1||Math.abs(a.right-t.right)>1)issues.push("Simplified transfer amounts do not share the total column");
+            if(cell.scrollWidth>cell.clientWidth+1)issues.push("Simplified transfer amount overflows");
+          }
+        }
+      }
+      if(global){
         const form=global.querySelector(".cd-global-form"),submit=global.querySelector("button[type=submit]");
         if(submit&&Math.abs(rect(form).width-rect(submit).width)>1)issues.push("Global primary action differs from other PayPong modals");
       }
@@ -557,6 +570,24 @@ try {
   const simplify=()=>dialog().getByRole("switch",{name:"Simplificar transferencias"});
   const globalSummary=()=>dialog().getByLabel("Resultado de la liquidación");
   const globalDialogGeometry=()=>dialog().evaluate(el=>{const r=el.getBoundingClientRect();return [r.x,r.y,r.width,r.height,el.querySelector(".cd-sheet-body").scrollHeight]});
+  // Measure the actual inner coordinates, not only the outer dialog. The
+  // content may scroll in landscape while Playwright focuses a control, so
+  // compare positions in the scrollable body's own coordinate system.
+  const globalInnerGeometry=(routes=false)=>dialog().evaluate((el,withRoutes)=>{
+    const body=el.querySelector(".cd-sheet-body"),origin=body.getBoundingClientRect();
+    const geometry=node=>{const r=node.getBoundingClientRect();return [r.x-origin.x,r.y-origin.y+body.scrollTop,r.width,r.height];};
+    const selectors=".cd-global-payment,.cd-global-result,.cd-global-controls,.cd-global-row-amount,.cd-global-method-buttons,.cd-global-method-option,.cd-global-include,.cd-global-result-note,.cd-global-breakdown-status,.cd-global-date,button[type=submit]";
+    const fixed=[...el.querySelectorAll(selectors)].map(geometry);
+    // Actual route names are allowed to change width, but the left edge
+    // and baseline must remain fixed when a payment method changes.
+    if(withRoutes)fixed.push(...[...el.querySelectorAll(".cd-global-route-row .cd-route")].map(node=>{const [x,y,,h]=geometry(node);return [x,y,h];}));
+    return fixed;
+  },routes);
+  const assertGlobalFixed=async(before,label,routes=false)=>{
+    const after=await globalInnerGeometry(routes);
+    assert.ok(after.length===before.length&&after.every((row,i)=>row.every((v,j)=>Math.abs(v-before[i][j])<1.1)),label+" shifted inner controls: "+JSON.stringify({before,after}));
+  };
+  const globalAmountColumn=locator=>locator.evaluate(el=>{const r=el.getBoundingClientRect(),stage=el.closest(".cd-global-plan-area").getBoundingClientRect();return [r.left-stage.left,r.right-stage.left,r.width]});
   await addExpense("Global A","30,00","Alex","Sam");
   await addExpense("Global B","10,00","Sam","Alex");
   await button("Liquidación global").click();
@@ -579,7 +610,9 @@ try {
   for(const size of screens) {
     await page.setViewportSize(size);
     await waitForCentered();
+    await layout();
     const before=await globalDialogGeometry();
+    const innerBefore=await globalInnerGeometry(true);
     await toggleMethod(jointCard());
     assert.equal(await selectedMethod(jointCard()),"contributions");
     assert.equal(await selectedMethod(personalCard()),"direct");
@@ -593,11 +626,14 @@ try {
     await layout();
     const after=await globalDialogGeometry();
     assert.ok(after.every((value,i)=>Math.abs(value-before[i])<1.1),"Global method moved the modal: "+JSON.stringify({before,after}));
+    await assertGlobalFixed(innerBefore,"Reembolso → Sin retirar",true);
     await toggleMethod(jointCard());
+    await assertGlobalFixed(innerBefore,"Sin retirar → Reembolso",true);
     await personalCard().getByRole("checkbox").uncheck();
     assert.equal(await button("Registrar pago").count(),1);
     assert.match(await globalSummary().innerText(),/Restan\s+130,00/);
     assert.ok((await globalDialogGeometry()).every((value,i)=>Math.abs(value-before[i])<1.1));
+    await assertGlobalFixed(innerBefore,"Partial selection",true);
     await personalCard().getByRole("checkbox").check();
     await layout();
   }
@@ -608,12 +644,15 @@ try {
   await page.emulateMedia({colorScheme:"dark"});
   await screenshot("global-adjusted-dark");
   await page.emulateMedia({colorScheme:"light"});
+  const splitControls=await globalInnerGeometry();
   await globalAmount("Conjunta","Alex",true).fill("140,00");
+  await assertGlobalFixed(splitControls,"One contribution → two contributions");
   assert.match(await globalCell(jointCard(),"second").innerText(),/90,00/);
   assert.match(await globalCell(jointCard(),"first").innerText(),/50,00/);
   await checkModal("global-adjusted-split",true);
   assert.equal(await dialog().locator(".cd-global-total-label[data-visible=true]").count(),1);
   await globalAmount("Conjunta","Alex",true).fill("20,00");
+  await assertGlobalFixed(splitControls,"Two contributions → partial contribution");
   assert.equal(await globalAmount("Conjunta","Alex",true).inputValue(),"20,00");
   assert.match(await globalCell(jointCard(),"first").innerText(),/Alex no ingresa/);
   assert.match(await globalSummary().innerText(),/Restan\s+20,00/);
@@ -694,9 +733,13 @@ try {
   for(const size of screens){
     await page.setViewportSize(size);
     await waitForCentered();
+    await layout();
     const before=await globalDialogGeometry();
+    const normalColumn=await globalAmountColumn(personalCard().locator(".cd-global-row-amount"));
     await simplify().click();
     assert.equal(await minimumTotal().inputValue(),"300,00");
+    const simpleColumn=await globalAmountColumn(dialog().locator(".cd-global-total-input .cd-global-row-amount"));
+    assert.ok(simpleColumn.every((value,i)=>Math.abs(value-normalColumn[i])<1.1),"Simplified mode changed the amount column");
     assert.equal(await realMoves().locator("[data-actual-transfer]").count(),1);
     assert.equal(await realMoves().getByLabel("Sam a Conjunta",{exact:true}).count(),1);
     assert.equal(await realMoves().getByLabel("Alex a Conjunta",{exact:true}).count(),1);
@@ -928,6 +971,12 @@ try {
   }
   await simplify().click();
   await checkModal("global-daniel-cristina-minimum",true);
+  for(const size of [{width:320,height:568},{width:390,height:844}]){
+    await page.setViewportSize(size);
+    await layout();
+    const truncated=await dialog().locator(".cd-global-actual-row .cd-route-party > span:last-child").evaluateAll(els=>els.filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>({name:el.textContent,width:el.clientWidth,needed:el.scrollWidth})));
+    assert.deepEqual(truncated,[],"Simplified routes must remain fully readable at "+size.width+"px");
+  }
   await button("Cerrar").click();
   await page.goto(origin+"/individual");
   await page.getByText("Un espacio para los dos").waitFor();
