@@ -125,7 +125,10 @@ try {
       }
       for(const row of document.querySelectorAll("dialog[open] .cd-global-plan-area[data-count='2'] .cd-global-payment")){
         const method=row.querySelector(".cd-global-method-buttons"),field=row.querySelector(".cd-global-row-amount");
-        if(method&&field){const a=rect(method),b=rect(field);if(Math.abs((a.top+a.height/2)-(b.top+b.height/2))>1 || Math.abs(a.height-b.height)>1) issues.push("Global method selector and amount field misaligned");}
+        const route=row.querySelector(".cd-global-result"),line=row.querySelector(".cd-global-line");
+        if(method&&field){const a=rect(method),b=rect(field),r=rect(route),l=rect(line);
+          if(a.top<b.bottom-1||Math.abs(a.left-l.left)>1||Math.abs(a.right-l.right)>1||Math.abs(b.right-l.right)>1||Math.abs(r.top-b.top)>1)issues.push("Global transfer amount or dedicated method row misaligned");
+        }
       }
       if(global){
         const form=global.querySelector(".cd-global-form"),submit=global.querySelector("button[type=submit]");
@@ -905,6 +908,25 @@ try {
   await dialog().getByRole("heading",{name:"Balance de cuentas"}).waitFor();
   await dialog().getByText("Conjunta",{exact:true}).waitFor();
   await checkModal("balance",true);
+  await button("Cerrar").click();
+  // Representative names and amounts from the intended couple workflow,
+  // using only synthetic expenses. Capture the full ledger in both modes.
+  snapshot={...empty(),names:{first:"Daniel",second:"Cristina"},revision:randomUUID(),
+    movements:[{id:randomUUID(),kind:"expense",concept:"Compra personal",date:today(),cents:13000,from:"first",to:"second"},
+      {id:randomUUID(),kind:"expense",concept:"Compra compartida",date:today(),cents:4000,from:"first",to:"joint"}]};
+  await page.reload();
+  await button("Nuevo gasto").waitFor();
+  await button("Liquidación global").click();
+  await checkModal("global-daniel-cristina",true);
+  await toggleMethod(globalCard("Conjunta","Daniel"));
+  await checkModal("global-daniel-cristina-adjusted",true);
+  for(const size of [{width:320,height:568},{width:390,height:844}]){
+    await page.setViewportSize(size);
+    await layout();
+    assert.ok(await dialog().locator(".cd-global-route-row .cd-route-party > span:last-child").evaluateAll(els=>els.every(el=>el.scrollWidth<=el.clientWidth+1)),"Typical participant names must remain fully readable");
+  }
+  await simplify().click();
+  await checkModal("global-daniel-cristina-minimum",true);
   await button("Cerrar").click();
   await page.goto(origin+"/individual");
   await page.getByText("Un espacio para los dos").waitFor();
