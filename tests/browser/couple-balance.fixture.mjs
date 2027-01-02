@@ -275,6 +275,19 @@ try {
   await page.getByRole("button",{name:/^Pendientes/}).click();
   await button("Liquidación global").click();
   await checkModal("global",true);
+  const singleSimplify=dialog().getByRole("switch",{name:"Simplificar transferencias"});
+  for(const size of screens) {
+    await page.setViewportSize(size);
+    await waitForCentered();
+    const before=await entryGeometry();
+    await singleSimplify.click();
+    assert.equal(await dialog().getByLabel("Total simplificado a la conjunta (€)").inputValue(),"60,00");
+    assert.equal(await dialog().locator("[data-actual-transfer]").count(),1);
+    await stable(before,"Single-debt simplification");
+    await singleSimplify.click();
+    await stable(before,"Return to single direct payment");
+  }
+  await page.setViewportSize({width:390,height:844});
   const globalDirectAmount=()=>dialog().getByLabel("Importe Conjunta a Alex (€)",{exact:true});
   assert.equal(await globalDirectAmount().inputValue(),"60,00");
   await globalDirectAmount().fill("25,00");

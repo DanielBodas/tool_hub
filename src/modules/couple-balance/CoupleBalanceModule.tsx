@@ -326,6 +326,8 @@ export function CoupleBalanceModule() {
   const minimumValue = globalMinimumDraft ?? inputAmount(minimumProposal?.totalCents ?? 0);
   const minimumCents = parseCents(minimumValue,true,2*MAX_CENTS);
   const minimumPlan = useMinimum && minimumCents!==null ? planMinimumSettlement(transfers,minimumCents) : null;
+  const minimumDefault = minimumProposal ? planMinimumSettlement(transfers,minimumProposal.totalCents) : null;
+  const minimumDefaultCount = minimumDefault ? (["first","second"] as const).filter(a=>minimumDefault.deposits[a]>0).length : transfers.length;
   const minimumCount = minimumPlan ? (["first","second"] as const).filter(a=>minimumPlan.deposits[a]>0).length : 0;
   const globalSettles = useMinimum ? minimumPlan?.settledCents : globalValid ? payingRows.reduce((sum,row)=>sum+row.plan!.settledCents,0) : undefined;
   const globalRemaining = globalSettles === undefined ? undefined : pending - globalSettles;
@@ -525,12 +527,8 @@ export function CoupleBalanceModule() {
         {transfers.length ? <>
           <div className="cd-global-modebar">
             <button type="button" className="cd-global-minimum-switch" role="switch" aria-label="Simplificar transferencias" aria-checked={useMinimum} disabled={busy || !minimumProposal} onClick={()=>{setGlobalSimplified(v=>!v);setModalError("");}}>
-              <span className="cd-global-minimum-text"><strong>Simplificar todo</strong><small>{minimumProposal ? "Sin retirar de la conjunta" : "Ya es el mínimo"}</small></span><span className="cd-global-switch-track" aria-hidden="true"><span/></span>
+              <span className="cd-global-minimum-text"><strong>Simplificar todo</strong><small>{minimumProposal ? useMinimum && minimumPlan ? minimumCount + (minimumCount===1 ? " transferencia" : " transferencias") + " · Sin retirar dinero" : minimumDefaultCount<transfers.length ? transfers.length+" → "+minimumDefaultCount+" transferencias" : "Sin retirar de la conjunta" : "Ya es el mínimo"}</small></span><span className="cd-global-switch-track" aria-hidden="true"><span/></span>
             </button>
-          </div>
-          <div className="cd-global-plan-heading">
-            <span>{useMinimum ? "Transferencias a realizar" : "Pagos por separado"}</span>
-            <strong>{useMinimum && minimumPlan ? minimumCount + (minimumCount===1?" pago":" pagos") : payingRows.length + (payingRows.length===1?" deuda":" deudas")}</strong>
           </div>
           <div className="cd-global-plan-area" data-count={transfers.length} data-minimum={useMinimum} data-available={!!minimumProposal}>
             {useMinimum ? <div className="cd-global-minimum" aria-label="Transferencias simplificadas">
@@ -584,7 +582,7 @@ export function CoupleBalanceModule() {
                         <option value="direct">{transfer.from==="joint"?"Reembolso":"Pago directo"}</option>
                         <option value="contributions">A la conjunta</option>
                       </select><ChevronDown size={13} aria-hidden="true"/></label> : <span className="cd-global-fixed">Ingreso</span>}
-                      <span className="cd-global-debt-note" title={debtLabel+" · "+money(transfer.cents)}>{adjusted ? name(transfer.from)+" → "+name(transfer.to)+" · " : "Deuda · "}{money(transfer.cents)}</span>
+                      {(adjusted || remaining>0 && included) && <span className="cd-global-debt-note" title={debtLabel+" · "+money(transfer.cents)}>{adjusted ? name(transfer.from)+" → "+name(transfer.to)+" · " : "Deuda · "}{money(transfer.cents)}</span>}
                     </div>
                   </div>
                 </section>;
