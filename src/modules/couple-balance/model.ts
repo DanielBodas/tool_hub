@@ -15,6 +15,7 @@ export type FinancialMovement = Expense | Payment;
 export type Movement = FinancialMovement | Offset;
 export type Snapshot = { revision: string | null; names: Names; movements: Movement[] };
 export type Transfer = { from: Account; to: Account; cents: number };
+export type GlobalPaymentChoice = Transfer & { method: "direct" | "contributions" };
 export type Allocation = { movementId: string; cents: number; source: "individual" | "global" | "offset" };
 export type ExpenseState = { remaining: number; allocations: Allocation[] };
 export type Reconciliation = { valid: boolean; expenses: Map<string, ExpenseState> };
@@ -23,7 +24,8 @@ export type Mutation =
   | { revision: string | null; op: "delete"; id: string }
   | { revision: string | null; op: "names"; names: Names }
   | { revision: string | null; op: "global-settlement"; mode: "direct"; date: string; ids: string[]; transfers: Transfer[] }
-  | { revision: string | null; op: "global-settlement"; mode: "contributions"; date: string; ids: string[]; totalCents: number };
+  | { revision: string | null; op: "global-settlement"; mode: "contributions"; date: string; ids: string[]; totalCents: number }
+  | { revision: string | null; op: "global-settlement"; mode: "individual"; date: string; ids: string[]; choices: GlobalPaymentChoice[] };
 export const MAX_CENTS = 100_000_000;
 export const MAX_MOVEMENTS = 10_000;
 
@@ -195,6 +197,19 @@ export function validateMutation(value: unknown): Mutation | null {
     if (value.mode === "contributions" && typeof value.totalCents === "number" &&
         Number.isSafeInteger(value.totalCents) && value.totalCents > 0 && value.totalCents <= 2 * MAX_CENTS)
       return { ...base, mode: "contributions", totalCents: value.totalCents };
+    if (value.mode === "individual" && Array.isArray(value.choices) && value.choices.length > 0 && value.choices.length <= 2) {
+      const choices: GlobalPaymentChoice[] = [];
+      for (const t of value.choices) {
+        if (!object(t) || !isAccount(t.from) || !isAccount(t.to) || t.from === t.to ||
+            (t.method !== "direct" && t.method !== "contributions") ||
+            typeof t.cents !== "number" || !Number.isSafeInteger(t.cents) || t.cents <= 0 ||
+            t.cents > (t.method === "direct" ? MAX_CENTS : 2 * MAX_CENTS) ||
+            (t.method === "contributions" && t.to === "joint") ||
+            choices.some(previous => previous.from === t.from && previous.to === t.to)) return null;
+        choices.push({from:t.from,to:t.to,cents:t.cents,method:t.method});
+      }
+      return { ...base, mode:"individual", choices };
+    }
     if (value.mode === "direct" && Array.isArray(value.transfers) && value.transfers.length > 0 && value.transfers.length <= 2) {
       const transfers: Transfer[] = [];
       for (const t of value.transfers) {
@@ -270,6 +285,23 @@ function contributionLeg(debt: Transfer, cash: number, requested: number, method
     ? {kind:"transfer",from:"joint",to:debt.to,cents:plan.settledCents,jointMode:method,jointTotalCents:cash}
     : {kind:"transfer",from:debt.from,to:"joint",cents:plan.debtorCents,creditedTo:debt.to,jointMode:method,counterpartyCents:plan.creditorCents};
   return {debt,payment,deposits,settledCents:plan.settledCents};
+}
+
+// Each suggested debt has an independent payment method. The amount is
+// actual cash transferred, not the credit against the original debt.
+export function planGlobalPayment(debt: Transfer, choice: GlobalPaymentChoice): GlobalLeg | null {
+  if (choice.from !== debt.from || choice.to !== debt.to || !Number.isSafeInteger(choice.cents) ||
+      choice.cents <= 0 || choice.from === choice.to) return null;
+  if (choice.method === "direct") {
+    if (choice.cents > debt.cents || choice.cents > MAX_CENTS) return null;
+    const deposits = {first:0,second:0};
+    if (choice.to === "joint" && choice.from !== "joint") deposits[choice.from] = choice.cents;
+    return {debt,payment:{kind:"transfer",from:choice.from,to:choice.to,cents:choice.cents},deposits,settledCents:choice.cents};
+  }
+  if (choice.method !== "contributions" || debt.to === "joint") return null;
+  const proposal = contributionProposal(debt);
+  if (!proposal || proposal.method === "direct") return null;
+  return contributionLeg(debt, choice.cents, proposal.target, proposal.method);
 }
 
 // A global deposit is allocated to the actual outstanding balances. Prioritize
@@ -463,6 +495,17 @@ export function applyMutation(snapshot: Snapshot, mutation: Mutation, revision: 
       const plan = planGlobalContributions(debts, mutation.totalCents);
       if (!plan) return null;
       payments = plan.legs.map(leg => leg.payment);
+    } else if (mutation.mode === "individual") {
+      const choices = mutation.choices;
+      if (!choices.length || choices.length > debts.length ||
+          choices.some((t,i) => choices.slice(0,i).some(previous => previous.from === t.from && previous.to === t.to))) return null;
+      payments = [];
+      for (const choice of choices) {
+        const debt = debts.find(t => t.from === choice.from && t.to === choice.to);
+        const plan = debt && planGlobalPayment(debt,choice);
+        if (!plan) return null;
+        payments.push(plan.payment);
+      }
     } else {
       if (!mutation.transfers.length || mutation.transfers.length > debts.length ||
           mutation.transfers.some((t,i) => t.cents <= 0 || t.cents > MAX_CENTS ||
