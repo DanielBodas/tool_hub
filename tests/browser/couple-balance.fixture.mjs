@@ -98,6 +98,9 @@ try {
         const r=document.createRange();r.selectNodeContents(target);
         if(r.getClientRects().length!==1||r.getBoundingClientRect().width>target.getBoundingClientRect().width+1) issues.push("Joint destination wraps: "+target.textContent);
       }
+      for(const stage of document.querySelectorAll("dialog[open] .cd-global-plan-area")){
+        if(stage.scrollHeight>stage.clientHeight+1) issues.push("Transfer stage requires internal scrolling");
+      }
       for(const row of document.querySelectorAll("dialog[open] .cd-global-payment")){
         const route=row.querySelector(".cd-global-route-row .cd-route"),field=row.querySelector(".cd-global-row-amount");
         if(route&&field){const a=rect(route),b=rect(field);if(Math.abs((a.top+a.height/2)-(b.top+b.height/2))>5) issues.push("Global route and amount misaligned");}
@@ -653,6 +656,8 @@ try {
     assert.equal(await minimumTotal().inputValue(),"300,00");
     assert.equal(await realMoves().locator("[data-actual-transfer]").count(),1);
     assert.equal(await realMoves().getByLabel("Sam a Conjunta",{exact:true}).count(),1);
+    assert.equal(await realMoves().getByLabel("Alex a Conjunta",{exact:true}).count(),1);
+    assert.match(await realMoves().locator("[data-zero=true]").innerText(),/0,00/);
     assert.match(await realMoves().innerText(),/300,00/);
     await layout();
     const after=await globalDialogGeometry();
