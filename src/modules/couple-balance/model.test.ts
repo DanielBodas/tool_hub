@@ -295,6 +295,9 @@ test("unified joint deposits support global liquidation but cannot exceed the ne
 });
 
 test("joint contribution planner splits the total and offsets the desired debt automatically", () => {
+  assert.deepEqual(planJointSettlement(30000,15000),{debtorCents:30000,creditorCents:0,totalCents:30000,settledCents:15000});
+  assert.deepEqual(planJointSettlement(40000,15000),{debtorCents:35000,creditorCents:5000,totalCents:40000,settledCents:15000});
+  assert.deepEqual(planJointSettlement(20000,15000),{debtorCents:20000,creditorCents:0,totalCents:20000,settledCents:10000});
   assert.deepEqual(planJointSettlement(10000,2000),{debtorCents:7000,creditorCents:3000,totalCents:10000,settledCents:2000});
   assert.deepEqual(planJointSettlement(10000,500),{debtorCents:5500,creditorCents:4500,totalCents:10000,settledCents:500});
   assert.deepEqual(planJointSettlement(2000,2000),{debtorCents:2000,creditorCents:0,totalCents:2000,settledCents:1000});

@@ -138,7 +138,7 @@ function SettlementResult({ method, names, debtor, creditor, credit, entered, li
   ];
   return <div className="cd-settlement-result" aria-label="Resultado del pago">
     <div className="cd-settlement-rule">
-      {joint ? <SettlementAmount label="Deuda a compensar" ariaLabel="Importe a liquidar (€)" value={amount} disabled={disabled} onChange={onAmountChange}/>
+      {joint ? <SettlementAmount label="Compensar hasta" ariaLabel="Importe a liquidar (€)" value={amount} disabled={disabled} onChange={onAmountChange}/>
         : method === "legacy" ? <span className="cd-settlement-explanation">Registro anterior: atribuye el ingreso completo.</span>
         : <div className="cd-settlement-destination"><span>Destinatario del pago</span><strong><AccountMark account={creditor} names={names} small/><span>{accountName(names, creditor)}</span></strong></div>}
     </div>
@@ -318,13 +318,19 @@ export function CoupleBalanceModule() {
     return target?.kind === "expense" ? (reconciled.expenses.get(target.id)?.remaining ?? 0) + (original?.kind === "transfer" ? accountingCents(original) : 0) : draft.max;
   }
   function changeMethod(draft: Draft, creditor: "first" | "second", method: PaymentMethod) {
+    const outstanding = maxDebt(draft);
+    const requested = parseCents(draft.amount);
+    const target = Math.min(requested ?? outstanding ?? 0, outstanding ?? MAX_CENTS, MAX_CENTS);
     patchDraft({
       to: method === "direct" ? creditor : "joint",
       creditedTo: method === "direct" ? undefined : creditor,
       jointMode: method === "joint-contributions" ? method : undefined,
-      // Keep the entered total when comparing methods; never guess planned deposits.
+      // The minimum joint deposit that settles a personal debt is twice
+      // the requested credit. Prefill it once; manual totals and historical
+      // contributions are preserved when changing methods or editing.
       ...(method === "joint-contributions" && draft.jointTotal === undefined
-        ? { jointTotal: "" } : {}),
+        ? { jointTotal: target > 0 ? inputAmount(Math.min(MAX_CENTS, 2 * target)) : "",
+            ...(target > 0 ? { amount: inputAmount(target) } : {}) } : {}),
     });
   }
   function submitEntry(event: FormEvent, draft: Draft) {
