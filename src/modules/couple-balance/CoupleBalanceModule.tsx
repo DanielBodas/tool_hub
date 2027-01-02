@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from "react";
 import { ArrowRight, ArrowLeftRight, Check, ChevronDown, ChevronRight, CircleCheck, Plus, RefreshCw, Search, Settings2, Trash2, Users, X, PencilLine, Wallet, ShoppingBag } from "lucide-react";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import { ToolOpening } from "@/components/ToolOpening";
@@ -200,6 +200,10 @@ export function CoupleBalanceModule() {
   const { names, movements, revision } = snapshot;
   const name = (account: Account) => accountName(names, account);
   const { net, transfers, pending, openCount, byId } = summary;
+  const formattedPending = money(pending);
+  // A tabular digit is roughly .6em wide; currency punctuation is narrower.
+  // Reserve enough room for the entire total rather than wrapping digits.
+  const balanceStyle = { "--cd-net-width": formattedPending.length * .62 } as CSSProperties;
   const filtered = !!normalizedQuery || accountFilter !== "all";
   function resetList() {
     setVisibleLimit(PAGE_SIZE);
@@ -242,10 +246,10 @@ export function CoupleBalanceModule() {
     group.push(entry);
     groups.set(entry.date, group);
   }
-  return <section className="cd-workspace" aria-label="PayPong">
+  return <section className="cd-workspace" style={balanceStyle} aria-label="PayPong">
     <section className="cd-balance-panel" aria-label="Balance">
       <button className="cd-balance-trigger" aria-label="Ver balance de cuentas" aria-haspopup="dialog" onClick={() => open({ type: "balance" })}>
-        <span className="cd-total"><span>Saldo neto</span><strong className="cd-pending">{money(pending)}</strong></span>
+        <span className="cd-total"><span>Saldo neto</span><strong className="cd-pending">{formattedPending}</strong></span>
         <ChevronDown size={17} className="cd-balance-chevron"/>
       </button>
       <button className="cd-global-link" onClick={() => open({ type: "global" })}><ArrowLeftRight size={17}/><span>Liquidación global</span></button>
@@ -304,7 +308,7 @@ export function CoupleBalanceModule() {
 
     {modal && <Sheet title={modal.type === "names" ? "Configurar nombres" : modal.type === "balance" ? "Balance de cuentas" : modal.type === "global" ? "Liquidación global" : modal.type === "detail" ? "Detalle del movimiento" : modal.type === "delete" ? "Eliminar movimiento" : modal.draft.expenseId ? (modal.draft.editing ? "Editar pago individual" : "Liquidar gasto") : modal.draft.editing ? "Editar movimiento" : modal.draft.kind === "transfer" ? (modal.draft.newEntry ? "Registrar devolución" : "Registrar pago") : "Nuevo gasto"} busy={busy} onClose={close}>
       {modal.type === "balance" && <div className="cd-form">
-        <div className="cd-global-total"><span>Saldo neto por compensar</span><strong>{money(pending)}</strong></div>
+        <div className="cd-global-total"><span>Saldo neto por compensar</span><strong>{formattedPending}</strong></div>
         <div className="cd-balances" aria-label="Saldo de las cuentas">
           {accounts.map(account => <div className="cd-account" key={account} data-account={account}>
             <div className="cd-account-identity"><AccountMark account={account} names={names}/><span className="cd-account-name">{name(account)}</span></div>
@@ -316,13 +320,13 @@ export function CoupleBalanceModule() {
         </div>
         <button className="cd-primary" onClick={() => open({ type: "global" })}><ArrowLeftRight size={17}/> Liquidación global</button>
         <div className="cd-form-actions">
-          <button className="cd-secondary" disabled={refreshing} onClick={() => void refresh()}><RefreshCw size={17} className={refreshing ? "cd-spin" : ""}/> Actualizar saldo</button>
-          {!readOnly && <button className="cd-secondary" disabled={!enabled} onClick={() => open({ type: "names", names: { ...names } })}><Settings2 size={17}/> Configurar nombres</button>}
+          <button className="cd-secondary" aria-label="Actualizar saldo" disabled={refreshing} onClick={() => void refresh()}><RefreshCw size={17} className={refreshing ? "cd-spin" : ""}/> Actualizar</button>
+          {!readOnly && <button className="cd-secondary" aria-label="Configurar nombres" disabled={!enabled} onClick={() => open({ type: "names", names: { ...names } })}><Settings2 size={17}/> Nombres</button>}
         </div>
         {error && <p className="cd-error" role="alert">{error}</p>}
       </div>}
       {modal.type === "global" && <div className="cd-form">
-        <div className="cd-global-total"><span>Saldo neto por compensar</span><strong>{money(pending)}</strong></div>
+        <div className="cd-global-total"><span>Saldo neto por compensar</span><strong>{formattedPending}</strong></div>
         {transfers.length ? <><p className="cd-hint">Registra solo las transferencias realizadas. Puedes introducir un pago parcial.</p>
           {transfers.map(transfer => <div className="cd-transfer" key={transfer.from + transfer.to}>
             <AccountRoute from={transfer.from} to={transfer.to} names={names}/>

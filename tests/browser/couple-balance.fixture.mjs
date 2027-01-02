@@ -28,7 +28,7 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 const browser = await chromium.launch({headless:true,executablePath:process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || undefined});
 let snapshot = empty();
 try {
-  const page = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+  const page = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true,deviceScaleFactor:1,locale:"es-ES"});
   const errors = [];
   page.on("pageerror",error=>errors.push(error.message));
   await page.route("**/api/couple-balance", async route=>{
@@ -64,6 +64,13 @@ try {
     const issues = await page.evaluate(()=>{
       const issues=[];
       const rect=e=>e.getBoundingClientRect();
+      for(const total of document.querySelectorAll(".cd-pending,dialog[open] .cd-global-total strong")){
+        const r=document.createRange();r.selectNodeContents(total);
+        const text=r.getBoundingClientRect(),box=rect(total);
+        if(r.getClientRects().length!==1||text.width>box.width+1) issues.push("Total wraps or overflows: "+total.textContent);
+      }
+      const net=document.querySelector(".cd-balance-trigger");
+      if(net&&net.scrollWidth>net.clientWidth+1)issues.push("Balance header overflows");
       for(const row of document.querySelectorAll("dialog[open] .cd-choice-row")) {
         const options=[...row.querySelectorAll(".cd-choice-option")].map(rect);
         if(options.some(r=>Math.abs(r.top-options[0].top)>1||Math.abs(r.width-options[0].width)>1||Math.abs(r.height-options[0].height)>1||r.height<43)) issues.push("Unequal account options");
@@ -248,6 +255,10 @@ try {
   await dialog().getByLabel("Importe (€)").fill("12,00");
   await dialog().getByText(/mediante un ingreso en la conjunta/).waitFor();
   await checkModal("joint-payment",true);
+  await page.emulateMedia({colorScheme:"dark"});
+  await layout();
+  await screenshot("joint-payment-dark");
+  await page.emulateMedia({colorScheme:"light"});
   await button("Guardar pago").click();
   await dialog().waitFor({state:"hidden"});
   assert.equal(snapshot.movements.at(-1).to,"joint");
