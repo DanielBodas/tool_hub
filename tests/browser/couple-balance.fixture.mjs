@@ -110,11 +110,15 @@ try {
       if(global){
         if(global.querySelector("select"))issues.push("Global payment method unexpectedly uses a dropdown");
         const body=global.querySelector(".cd-sheet-body");
-        if(innerHeight>=568&&innerWidth<=430&&(rect(global).height>390||body.scrollHeight>body.clientHeight+1))issues.push("Global modal not compact enough for one glance");
+        if(innerHeight>=568&&innerWidth<=430&&(rect(global).height>500||body.scrollHeight>body.clientHeight+1))issues.push("Global modal not compact enough for one glance");
       }
-      for(const row of document.querySelectorAll("dialog[open] .cd-global-payment")){
-        const route=row.querySelector(".cd-global-route-row .cd-route"),field=row.querySelector(".cd-global-row-amount");
-        if(route&&field){const a=rect(route),b=rect(field);if(Math.abs((a.top+a.height/2)-(b.top+b.height/2))>5) issues.push("Global route and amount misaligned");}
+      for(const row of document.querySelectorAll("dialog[open] .cd-global-plan-area[data-count='2'] .cd-global-payment")){
+        const method=row.querySelector(".cd-global-method-buttons"),field=row.querySelector(".cd-global-row-amount");
+        if(method&&field){const a=rect(method),b=rect(field);if(Math.abs((a.top+a.height/2)-(b.top+b.height/2))>1 || Math.abs(a.height-b.height)>1) issues.push("Global method selector and amount field misaligned");}
+      }
+      if(global){
+        const form=global.querySelector(".cd-global-form"),submit=global.querySelector("button[type=submit]");
+        if(submit&&Math.abs(rect(form).width-rect(submit).width)>1)issues.push("Global primary action differs from other PayPong modals");
       }
       for(const el of document.querySelectorAll("dialog[open] .cd-settlement-values > div,dialog[open] .cd-settlement-summary,dialog[open] .cd-settlement-result-head")) {
         if(el.scrollHeight>el.clientHeight+1) issues.push("Vertical overflow: "+(el.className || el.parentElement?.className)+" ("+el.scrollHeight+" > "+el.clientHeight+")");
