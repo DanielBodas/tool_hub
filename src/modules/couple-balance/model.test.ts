@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyMutation, accountingCents, balances, contributionPlan, jointDeposits, planJointSettlement, paymentDeposits, empty, parseCents, suggestedTransfers, validateEntry, validateMutation, validateNames, reconcile, expenseStatus, type Account, type Expense, type Payment, type FinancialMovement, type EntryKind, type Movement } from "./model.ts";
+import { applyMutation, accountingCents, balances, contributionPlan, jointDeposits, planJointSettlement, planJointReimbursement, contributionParties, paymentDeposits, empty, parseCents, suggestedTransfers, validateEntry, validateMutation, validateNames, reconcile, expenseStatus, type Account, type Expense, type Payment, type FinancialMovement, type EntryKind, type Movement } from "./model.ts";
 
 let count = 0;
 const uuid = () => "00000000-0000-4000-8000-" + String(++count).padStart(12, "0");
@@ -315,4 +315,51 @@ test("automatically calculated deposits round-trip previous actual deposits, inc
     const actual=jointDeposits(debtor,creditor)!;
     assert.deepEqual(planJointSettlement(actual.totalCents,actual.settledCents),actual);
   }
+});
+
+test("joint-account advances count toward contributions: a 40 reimbursement requires only 40 of new cash", () => {
+  for (const [total, other, creditor, credit] of [[4000,4000,0,4000],[10000,7000,3000,4000],[2000,2000,0,2000],[4001,4001,0,4000],[1,1,0,1]]) {
+    assert.deepEqual(planJointReimbursement(total,4000),{debtorCents:other,creditorCents:creditor,totalCents:total,settledCents:credit});
+  }
+  assert.equal(planJointReimbursement(0,4000),null);
+  assert.equal(planJointReimbursement(100000000,100000001),null);
+  assert.equal(planJointReimbursement(200000000,4000),null);
+  const expense=entry("first","joint",4000);
+  const payment:Payment={...entry("joint","first",2000,"transfer"),expenseId:expense.id,jointMode:"joint-reimbursement",jointTotalCents:2000};
+  assert.deepEqual(validateEntry(payment),payment);
+  assert.deepEqual(paymentDeposits(payment),planJointReimbursement(2000,4000));
+  assert.deepEqual(contributionParties(payment),{debtor:"second",creditor:"first"});
+  assert.equal(accountingCents(payment),2000);
+  assert.deepEqual(balances([expense,payment]),{first:2000,second:0,joint:-2000});
+  assert.equal(reconcile([expense,payment]).expenses.get(expense.id)?.remaining,2000);
+  const snapshot={...empty(),movements:[expense,payment],revision:uuid()};
+  const full={...payment,cents:4000,jointTotalCents:10000};
+  const settled=applyMutation(snapshot,{revision:snapshot.revision,op:"save",entry:full},uuid())!;
+  assert.deepEqual(balances(settled.movements),{first:0,second:0,joint:0});
+  assert.equal(reconcile(settled.movements).expenses.get(expense.id)?.remaining,0);
+  const restored=applyMutation(settled,{revision:settled.revision,op:"delete",id:payment.id},uuid())!;
+  assert.equal(reconcile(restored.movements).expenses.get(expense.id)?.remaining,4000);
+  assert.equal(applyMutation(snapshot,{revision:snapshot.revision,op:"save",entry:{...full,cents:4001}},uuid()),null);
+  for(const patch of [{jointTotalCents:undefined},{jointTotalCents:1999},{jointTotalCents:2000.5},{from:"second"},{to:"joint"},{creditedTo:"first"},{counterpartyCents:0},{contributionBaseCents:0},{jointMode:undefined}])
+    assert.equal(validateEntry({...payment,...patch}),null);
+  assert.equal(validateEntry({...expense,jointTotalCents:2000}),null);
+});
+
+test("global joint contribution adjustment settles only the joint debt, not the personal balance", () => {
+  const personal=entry("first","second",13000), shared=entry("first","joint",4000);
+  const snapshot={...empty(),movements:[personal,shared]};
+  const payment:Payment={...entry("joint","first",4000,"transfer"),jointMode:"joint-reimbursement",jointTotalCents:10000};
+  const saved=applyMutation(snapshot,{revision:null,op:"save",entry:payment},uuid())!;
+  assert.deepEqual(suggestedTransfers(saved.movements),[{from:"second",to:"first",cents:13000}]);
+  assert.equal(reconcile(saved.movements).expenses.get(shared.id)?.remaining,0);
+  assert.equal(reconcile(saved.movements).expenses.get(personal.id)?.remaining,13000);
+  assert.equal(applyMutation(snapshot,{revision:null,op:"save",entry:{...payment,cents:4001}},uuid()),null);
+  assert.equal(applyMutation(saved,{revision:saved.revision,op:"save",entry:{...payment,id:uuid()}},uuid()),null);
+  assert.equal(applyMutation(saved,{revision:saved.revision,op:"save",entry:{...payment,cents:4001}},uuid()),null);
+  const final=applyMutation(saved,{revision:saved.revision,op:"save",entry:{...entry("second","joint",26000,"transfer"),creditedTo:"first",jointMode:"joint-contributions",counterpartyCents:0}},uuid())!;
+  assert.deepEqual(balances(final.movements),{first:0,second:0,joint:0});
+  assert.ok([...reconcile(final.movements).expenses.values()].every(s=>s.remaining===0));
+  // Reverse the creditor: actual contributions also reverse.
+  const reverse:Payment={...payment,to:"second"};
+  assert.deepEqual(contributionParties(reverse),{debtor:"first",creditor:"second"});
 });

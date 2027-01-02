@@ -8,8 +8,8 @@ export type Expense = Base & { kind: "expense"; cents: number; from: Account; to
 // Keep the actual debtor deposit in cents and its bank destination in to.
 // Legacy creditedTo-only records credited the whole deposit as the creditor's
 // contribution. New records describe the actual 50/50 arrangement explicitly.
-export type JointPaymentMode = "shared-extra" | "adjusted-contributions" | "joint-contributions";
-export type Payment = Base & { kind: "transfer"; cents: number; from: Account; to: Account; expenseId?: string; creditedTo?: "first" | "second"; jointMode?: JointPaymentMode; contributionBaseCents?: number; counterpartyCents?: number };
+export type JointPaymentMode = "shared-extra" | "adjusted-contributions" | "joint-contributions" | "joint-reimbursement";
+export type Payment = Base & { kind: "transfer"; cents: number; from: Account; to: Account; expenseId?: string; creditedTo?: "first" | "second"; jointMode?: JointPaymentMode; contributionBaseCents?: number; counterpartyCents?: number; jointTotalCents?: number };
 export type Offset = Base & { kind: "offset" };
 export type FinancialMovement = Expense | Payment;
 export type Movement = FinancialMovement | Offset;
@@ -55,8 +55,33 @@ export function planJointSettlement(totalCents: number, requestedCents: number) 
   return jointDeposits(totalCents - half + settled, half - settled);
 }
 
+// A joint expense already paid personally counts as that person's contribution.
+// The joint account owes the whole advance, so the other person deposits that
+// amount first, then any additional money is split evenly. No cash leaves
+// the joint account. On odd cents the extra ordinary cent goes to the payer.
+export function planJointReimbursement(totalCents: number, requestedCents: number) {
+  if (!Number.isSafeInteger(totalCents) || !Number.isSafeInteger(requestedCents) ||
+      totalCents <= 0 || totalCents > 2 * MAX_CENTS || requestedCents <= 0 || requestedCents > MAX_CENTS) return null;
+  const settledCents = Math.min(totalCents, requestedCents);
+  const creditorCents = Math.floor((totalCents - settledCents) / 2);
+  const debtorCents = totalCents - creditorCents;
+  if (debtorCents > MAX_CENTS || creditorCents > MAX_CENTS) return null;
+  return { debtorCents, creditorCents, totalCents, settledCents };
+}
+
+// For a joint reimbursement, from/to are the accounting debt being cleared,
+// cents is the credit against it, and jointTotalCents is actual new cash in.
+export function contributionParties(entry: Payment): { debtor: "first" | "second"; creditor: "first" | "second" } | null {
+  if (entry.jointMode === "joint-reimbursement" && entry.from === "joint" && entry.to !== "joint")
+    return { debtor: entry.to === "first" ? "second" : "first", creditor: entry.to };
+  if (entry.jointMode && entry.from !== "joint" && entry.creditedTo)
+    return { debtor: entry.from, creditor: entry.creditedTo };
+  return null;
+}
+
 // Read previous formats without rewriting their stored records or balances.
 export function paymentDeposits(entry: Payment) {
+  if (entry.jointMode === "joint-reimbursement") return planJointReimbursement(entry.jointTotalCents ?? 0, entry.cents);
   if (entry.jointMode === "joint-contributions") return jointDeposits(entry.cents, entry.counterpartyCents ?? -1);
   if (entry.jointMode === "shared-extra") return jointDeposits(entry.cents, 0);
   if (entry.jointMode === "adjusted-contributions") return jointDeposits(entry.cents, 2 * (entry.contributionBaseCents ?? 0) - entry.cents);
@@ -119,7 +144,7 @@ export function validateEntry(value: unknown): Movement | null {
   if (!object(value) || !id(value.id) || !isDate(value.date) || !label(value.concept, 120)) return null;
   const base = { id: value.id, date: value.date, concept: value.concept.trim() };
   if (value.kind === "offset") {
-    return value.expenseId === undefined && value.creditedTo === undefined && value.jointMode === undefined && value.contributionBaseCents === undefined && value.counterpartyCents === undefined && value.cents === undefined && value.from === undefined && value.to === undefined
+    return value.expenseId === undefined && value.creditedTo === undefined && value.jointMode === undefined && value.contributionBaseCents === undefined && value.counterpartyCents === undefined && value.jointTotalCents === undefined && value.cents === undefined && value.from === undefined && value.to === undefined
       ? { ...base, kind: "offset" } : null;
   }
   if ((value.kind !== "expense" && value.kind !== "transfer") ||
@@ -130,8 +155,14 @@ export function validateEntry(value: unknown): Movement | null {
       (value.creditedTo !== undefined && (value.kind !== "transfer" || value.to !== "joint" ||
         value.from === "joint" || (value.creditedTo !== "first" && value.creditedTo !== "second") || value.creditedTo === value.from ||
         (value.jointMode === undefined && !id(value.expenseId)))) ||
-      (value.jointMode !== undefined && (value.kind !== "transfer" || value.creditedTo === undefined ||
-        (value.jointMode !== "shared-extra" && value.jointMode !== "adjusted-contributions" && value.jointMode !== "joint-contributions"))) ||
+      (value.jointMode !== undefined && (value.kind !== "transfer" ||
+        (value.jointMode === "joint-reimbursement"
+          ? value.from !== "joint" || value.to === "joint" || value.creditedTo !== undefined ||
+            typeof value.jointTotalCents !== "number" ||
+            planJointReimbursement(value.jointTotalCents, value.cents)?.settledCents !== value.cents
+          : value.creditedTo === undefined ||
+            (value.jointMode !== "shared-extra" && value.jointMode !== "adjusted-contributions" && value.jointMode !== "joint-contributions")))) ||
+      (value.jointMode !== "joint-reimbursement" && value.jointTotalCents !== undefined) ||
       (value.jointMode === "shared-extra" && (value.cents < 2 || value.contributionBaseCents !== undefined)) ||
       (value.jointMode === "adjusted-contributions" && (typeof value.contributionBaseCents !== "number" ||
         !contributionPlan(value.contributionBaseCents, value.cents - value.contributionBaseCents))) ||
@@ -143,9 +174,10 @@ export function validateEntry(value: unknown): Movement | null {
   return value.kind === "expense" ? { ...financial, kind: "expense" }
     : { ...financial, kind: "transfer", ...(typeof value.expenseId === "string" ? { expenseId: value.expenseId } : {}),
       ...(value.creditedTo === "first" || value.creditedTo === "second" ? { creditedTo: value.creditedTo } : {}),
-      ...(value.jointMode === "shared-extra" || value.jointMode === "adjusted-contributions" || value.jointMode === "joint-contributions" ? { jointMode: value.jointMode } : {}),
+      ...(value.jointMode === "shared-extra" || value.jointMode === "adjusted-contributions" || value.jointMode === "joint-contributions" || value.jointMode === "joint-reimbursement" ? { jointMode: value.jointMode } : {}),
       ...(typeof value.contributionBaseCents === "number" ? { contributionBaseCents: value.contributionBaseCents } : {}),
-      ...(typeof value.counterpartyCents === "number" ? { counterpartyCents: value.counterpartyCents } : {}) };
+      ...(typeof value.counterpartyCents === "number" ? { counterpartyCents: value.counterpartyCents } : {}),
+      ...(typeof value.jointTotalCents === "number" ? { jointTotalCents: value.jointTotalCents } : {}) };
 }
 export function validateMutation(value: unknown): Mutation | null {
   if (!object(value) || (value.revision !== null && !id(value.revision))) return null;
@@ -265,7 +297,7 @@ export function reconcile(movements: Movement[]): Reconciliation {
   }
   for (const entry of movements) {
     if (entry.kind === "offset") { clearCycles(entry.id); continue; }
-    if (entry.kind === "transfer" && (entry.creditedTo || entry.jointMode || entry.contributionBaseCents !== undefined || entry.counterpartyCents !== undefined) && !validateEntry(entry))
+    if (entry.kind === "transfer" && (entry.creditedTo || entry.jointMode || entry.contributionBaseCents !== undefined || entry.counterpartyCents !== undefined || entry.jointTotalCents !== undefined) && !validateEntry(entry))
       return { valid: false, expenses };
     const accounted = accountingCents(entry);
     const recipient = accountingRecipient(entry);
@@ -335,10 +367,11 @@ export function applyMutation(snapshot: Snapshot, mutation: Mutation, revision: 
     // Previously saved records remain replayable and editable as such.
     if (next.kind === "transfer" && next.creditedTo && !next.jointMode &&
         !(existing?.kind === "transfer" && existing.creditedTo && !existing.jointMode)) return null;
-    if (!existing && next.kind === "transfer" && next.jointMode && !next.expenseId) {
-      // A global joint settlement must correspond to an outstanding personal
-      // balance, not create an unrequested advance or a new joint-account debt.
-      const net = balances(movements);
+    if (next.kind === "transfer" && next.jointMode && !next.expenseId &&
+        (!existing || next.jointMode === "joint-reimbursement")) {
+      // Global adjustments settle an actual outstanding balance. For edited
+      // joint reimbursements, validate against the original chronological slot.
+      const net = balances(existing ? movements.slice(0, movements.indexOf(existing)) : movements);
       if (accountingCents(next) > Math.min(-net[next.from], net[accountingRecipient(next)])) return null;
     }
     if (existing && (existing.kind !== next.kind ||
@@ -358,6 +391,7 @@ export function applyMutation(snapshot: Snapshot, mutation: Mutation, revision: 
 export function expenseType(entry: Movement) {
   if (entry.kind === "offset") return "Compensación";
   if (entry.kind === "transfer") {
+    if (entry.jointMode === "joint-reimbursement") return "Ajuste de aportaciones";
     if (entry.jointMode) return "Pago a la conjunta";
     return entry.creditedTo ? "Aportación atribuida (anterior)" : entry.expenseId ? "Pago individual" : "Pago global";
   }

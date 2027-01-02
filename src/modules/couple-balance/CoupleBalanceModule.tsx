@@ -4,13 +4,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { ArrowRight, ArrowLeftRight, Check, ChevronDown, ChevronRight, CircleCheck, Plus, RefreshCw, Search, Settings2, Trash2, Users, X, PencilLine, Wallet, ShoppingBag } from "lucide-react";
 import { useWorkspace } from "@/components/WorkspaceProvider";
 import { ToolOpening } from "@/components/ToolOpening";
-import { accounts, accountName, accountingCents, balances, jointDeposits, planJointSettlement, paymentDeposits, MAX_CENTS, dateLabel, expenseStatus, expenseType, inputAmount, money, parseCents, reconcile, suggestedTransfers, today, validateNames, type Account, type EntryKind, type Expense, type FinancialMovement, type Movement, type Mutation, type Names, type Snapshot, type Transfer } from "./model";
+import { accounts, accountName, accountingCents, balances, jointDeposits, planJointSettlement, planJointReimbursement, contributionParties, paymentDeposits, MAX_CENTS, dateLabel, expenseStatus, expenseType, inputAmount, money, parseCents, reconcile, suggestedTransfers, today, validateNames, type Account, type EntryKind, type Expense, type FinancialMovement, type Movement, type Mutation, type Names, type Snapshot, type Transfer } from "./model";
 import "./workspace.css";
 
 const api = "/api/couple-balance";
 const PAGE_SIZE = 50;
 const searchable = (value: string) => value.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLocaleLowerCase("es").trim();
-type Draft = { id: string; kind: EntryKind; date: string; concept: string; amount: string; from: Account | ""; to: Account | ""; editing: boolean; expenseId?: string; max?: number; returnGlobal?: boolean; creditedTo?: "first" | "second"; jointMode?: "joint-contributions"; jointTotal?: string; newEntry?: boolean };
+type Draft = { id: string; kind: EntryKind; date: string; concept: string; amount: string; from: Account | ""; to: Account | ""; editing: boolean; expenseId?: string; max?: number; returnGlobal?: boolean; creditedTo?: "first" | "second"; jointMode?: "joint-contributions" | "joint-reimbursement"; jointTotal?: string; newEntry?: boolean };
 type Modal = { type: "entry"; draft: Draft } | { type: "detail"; id: string } | { type: "global" } | { type: "balance" } | { type: "names"; names: Names } | { type: "delete"; entry: Movement };
 function blank(kind: EntryKind, transfer?: Transfer, returnGlobal = false): Draft {
   return { id: crypto.randomUUID(), kind, date: today(), concept: kind === "transfer" ? "Liquidación" : "", amount: transfer ? inputAmount(transfer.cents) : "", from: transfer?.from ?? "", to: transfer?.to ?? "", editing: false, max: transfer?.cents, returnGlobal };
@@ -20,7 +20,7 @@ function edit(entry: FinancialMovement): Draft {
   return { id: entry.id, kind: entry.kind, date: entry.date, concept: entry.concept,
     amount: inputAmount(accountingCents(entry)), from: entry.from, to: entry.to, editing: true,
     ...(entry.kind === "transfer" ? { expenseId: entry.expenseId, creditedTo: entry.creditedTo,
-      ...(deposits ? { jointMode: "joint-contributions" as const, jointTotal: inputAmount(deposits.totalCents) } : {}) } : {}) };
+      ...(deposits ? { jointMode: entry.jointMode === "joint-reimbursement" ? "joint-reimbursement" as const : "joint-contributions" as const, jointTotal: inputAmount(deposits.totalCents) } : {}) } : {}) };
 }
 function paymentFor(expense: Expense, remaining: number): Draft {
   return { ...blank("transfer", { from: expense.to, to: expense.from, cents: remaining }), concept: ("Liquidación: " + expense.concept).slice(0, 120), expenseId: expense.id };
@@ -88,13 +88,14 @@ function AccountChoice({ label, names, value, options = allAccountOptions, disab
   </fieldset>;
 }
 
-type PaymentMethod = "direct" | "joint-contributions" | "legacy";
+type PaymentMethod = "direct" | "joint-contributions" | "joint-reimbursement" | "legacy";
+const isJointMethod = (method: PaymentMethod) => method === "joint-contributions" || method === "joint-reimbursement";
 function methodFor(draft: Draft): PaymentMethod { return draft.jointMode ?? (draft.creditedTo ? "legacy" : "direct"); }
 
-function PaymentMethodChoice({ value, legacy, disabled, onChange }: { value: PaymentMethod; legacy: boolean; disabled: boolean; onChange: (value: PaymentMethod) => void }) {
+function PaymentMethodChoice({ value, legacy, jointDebt, disabled, onChange }: { value: PaymentMethod; legacy: boolean; jointDebt: boolean; disabled: boolean; onChange: (value: PaymentMethod) => void }) {
   const options: { value: PaymentMethod; label: string }[] = [
-    { value: "direct", label: "Pago directo" },
-    { value: "joint-contributions", label: "Cuenta conjunta" },
+    { value: "direct", label: jointDebt ? "Reembolso" : "Pago directo" },
+    { value: jointDebt ? "joint-reimbursement" : "joint-contributions", label: jointDebt ? "Ajustar aportes" : "Cuenta conjunta" },
   ];
   if (legacy) options.push({ value: "legacy", label: "Anterior" });
   return <fieldset className="cd-choice" disabled={disabled}>
@@ -125,12 +126,13 @@ function SettlementResult({ method, names, debtor, creditor, credit, entered, li
   amount: string; onAmountChange: (value: string) => void; disabled: boolean; error: string;
 }) {
   const withinLimit = credit !== null && (limit === undefined || entered !== null && entered <= limit);
-  const joint = method === "joint-contributions";
+  const joint = isJointMethod(method);
+  const contributor = method === "joint-reimbursement" ? creditor === "first" ? "second" : "first" : debtor;
   const values = joint && withinLimit ? plan : null;
   const remaining = withinLimit && limit !== undefined ? limit - credit : null;
   const normalShare = total !== null && total % 2 === 0 ? money(total / 2) + " cada uno" : "50/50";
   const cells = joint ? [
-    { account: debtor, label: accountName(names, debtor), cents: values?.debtorCents },
+    { account: contributor, label: accountName(names, contributor), cents: values?.debtorCents },
     { account: creditor, label: accountName(names, creditor), cents: values?.creditorCents },
   ] : [
     { account: undefined, label: "Deuda que saldas", cents: withinLimit ? credit : undefined },
@@ -145,7 +147,7 @@ function SettlementResult({ method, names, debtor, creditor, credit, entered, li
     <div className="cd-settlement-summary" data-joint={joint}>
       <div className="cd-settlement-result-head">
         <strong>{joint ? "Debéis ingresar" : "Después del pago"}</strong>
-        {joint && <span title={"Reparto sin deuda: " + normalShare}>Sin deuda: {normalShare}</span>}
+        {joint && (method === "joint-reimbursement" ? <span title="El gasto adelantado cuenta como aportación">Sin retirar dinero</span> : <span title={"Reparto sin deuda: " + normalShare}>Sin deuda: {normalShare}</span>)}
       </div>
       <div className="cd-settlement-values">
         {error ? <p className="cd-error cd-settlement-inline-error" role="alert">{error}</p> : cells.map(cell => <div key={cell.label} data-contribution={cell.account}>
@@ -222,8 +224,8 @@ export function CoupleBalanceModule() {
   }, [snapshot, reconciled]);
   const normalizedQuery = searchable(query);
   const rows = useMemo(() => summary.ordered.filter(movement => (tab === "history" || (movement.kind === "expense" && (reconciled.expenses.get(movement.id)?.remaining ?? movement.cents) > 0))
-    && (accountFilter === "all" || (movement.kind !== "offset" && (movement.from === accountFilter || movement.to === accountFilter || (movement.kind === "transfer" && movement.creditedTo === accountFilter))))
-    && (!normalizedQuery || searchable([movement.concept, ...(movement.kind === "offset" || !snapshot ? [] : [accountName(snapshot.names, movement.from), accountName(snapshot.names, movement.to), ...(movement.kind === "transfer" && movement.creditedTo ? [accountName(snapshot.names, movement.creditedTo)] : [])]), expenseType(movement), dateLabel(movement.date), movement.date].join(" ")).includes(normalizedQuery))), [summary, reconciled, snapshot, tab, accountFilter, normalizedQuery]);
+    && (accountFilter === "all" || (movement.kind !== "offset" && (movement.from === accountFilter || movement.to === accountFilter || (movement.kind === "transfer" && (movement.creditedTo === accountFilter || movement.jointMode === "joint-reimbursement")))))
+    && (!normalizedQuery || searchable([movement.concept, ...(movement.kind === "offset" || !snapshot ? [] : [accountName(snapshot.names, movement.from), accountName(snapshot.names, movement.to), ...(movement.kind === "transfer" && movement.creditedTo ? [accountName(snapshot.names, movement.creditedTo)] : []), ...(movement.kind === "transfer" && movement.jointMode === "joint-reimbursement" ? [snapshot.names.first, snapshot.names.second] : [])]), expenseType(movement), dateLabel(movement.date), movement.date].join(" ")).includes(normalizedQuery))), [summary, reconciled, snapshot, tab, accountFilter, normalizedQuery]);
 
   const refresh = useCallback(async () => {
     const epoch = ++generation.current;
@@ -315,31 +317,37 @@ export function CoupleBalanceModule() {
   function maxDebt(draft: Draft): number | undefined {
     const target = draft.expenseId ? byId.get(draft.expenseId) : undefined;
     const original = draft.editing ? byId.get(draft.id) : undefined;
-    return target?.kind === "expense" ? (reconciled.expenses.get(target.id)?.remaining ?? 0) + (original?.kind === "transfer" ? accountingCents(original) : 0) : draft.max;
+    if (target?.kind === "expense") return (reconciled.expenses.get(target.id)?.remaining ?? 0) + (original?.kind === "transfer" ? accountingCents(original) : 0);
+    if (original?.kind === "transfer" && original.jointMode === "joint-reimbursement") {
+      const previous = balances(movements.slice(0, movements.indexOf(original)));
+      return Math.max(0, Math.min(-previous.joint, previous[original.to]));
+    }
+    return draft.max;
   }
   function changeMethod(draft: Draft, creditor: "first" | "second", method: PaymentMethod) {
     const outstanding = maxDebt(draft);
     const requested = parseCents(draft.amount);
     const target = Math.min(requested ?? outstanding ?? 0, outstanding ?? MAX_CENTS, MAX_CENTS);
+    const reimburse = method === "joint-reimbursement";
     patchDraft({
-      to: method === "direct" ? creditor : "joint",
-      creditedTo: method === "direct" ? undefined : creditor,
-      jointMode: method === "joint-contributions" ? method : undefined,
-      // The minimum joint deposit that settles a personal debt is twice
-      // the requested credit. Prefill it once; manual totals and historical
-      // contributions are preserved when changing methods or editing.
-      ...(method === "joint-contributions" && draft.jointTotal === undefined
-        ? { jointTotal: target > 0 ? inputAmount(Math.min(MAX_CENTS, 2 * target)) : "",
+      to: method === "direct" || reimburse ? creditor : "joint",
+      creditedTo: method === "direct" || reimburse ? undefined : creditor,
+      jointMode: isJointMethod(method) ? (reimburse ? "joint-reimbursement" : "joint-contributions") : undefined,
+      // A joint debt is an advance already contributed; a personal debt
+      // requires twice the credit. Prefill once and keep any manual total.
+      ...(isJointMethod(method) && draft.jointTotal === undefined
+        ? { jointTotal: target > 0 ? inputAmount(Math.min(MAX_CENTS, (reimburse ? 1 : 2) * target)) : "",
             ...(target > 0 ? { amount: inputAmount(target) } : {}) } : {}),
     });
   }
   function submitEntry(event: FormEvent, draft: Draft) {
     event.preventDefault();
-    const joint = draft.jointMode === "joint-contributions";
+    const joint = draft.jointMode !== undefined;
+    const reimburse = draft.jointMode === "joint-reimbursement";
     const requested = parseCents(draft.amount);
     const total = parseCents(draft.jointTotal ?? "", false, 2 * MAX_CENTS);
-    const plan = joint && total !== null && requested !== null ? planJointSettlement(total, requested) : null;
-    const entered = joint ? plan?.debtorCents ?? null : requested;
+    const plan = joint && total !== null && requested !== null ? (reimburse ? planJointReimbursement(total, requested) : planJointSettlement(total, requested)) : null;
+    const entered = joint ? (reimburse ? plan?.settledCents : plan?.debtorCents) ?? null : requested;
     if (!draft.from || !draft.to || draft.from === draft.to || !draft.concept.trim() || requested === null) {
       setModalError("Completa el concepto, el importe y las dos cuentas."); return;
     }
@@ -349,7 +357,7 @@ export function CoupleBalanceModule() {
     const settled = joint ? plan!.settledCents : entered!;
     if (settled <= 0) { setModalError("La aportación total debe permitir liquidar al menos un céntimo."); return; }
     const common = { id: draft.id, date: draft.date, concept: draft.concept.trim(), cents: entered!, from: draft.from, to: draft.to };
-    const entry: FinancialMovement = draft.kind === "expense" ? { ...common, kind: "expense" } : { ...common, kind: "transfer", ...(draft.expenseId ? { expenseId: draft.expenseId } : {}), ...(draft.creditedTo ? { creditedTo: draft.creditedTo } : {}), ...(joint && plan ? { jointMode: "joint-contributions" as const, counterpartyCents: plan.creditorCents } : {}) };
+    const entry: FinancialMovement = draft.kind === "expense" ? { ...common, kind: "expense" } : { ...common, kind: "transfer", ...(draft.expenseId ? { expenseId: draft.expenseId } : {}), ...(draft.creditedTo ? { creditedTo: draft.creditedTo } : {}), ...(joint && plan ? reimburse ? { jointMode: "joint-reimbursement" as const, jointTotalCents: plan.totalCents } : { jointMode: "joint-contributions" as const, counterpartyCents: plan.creditorCents } : {}) };
     void mutate({ revision, op: "save", entry }, draft.returnGlobal ? { type: "global" } : null, draft.newEntry ? draft.kind : undefined);
   }
   const enabled = !readOnly && !refreshing && !error && reconciled.valid;
@@ -360,14 +368,14 @@ export function CoupleBalanceModule() {
   const originalPayment = draft?.editing ? byId.get(draft.id) : undefined;
   const historicCredit = originalPayment?.kind === "transfer" && originalPayment.creditedTo ? originalPayment.creditedTo : undefined;
   const settlementParties = linked?.kind === "expense" ? { debtor: linked.to, creditor: linked.from }
-    : draft?.kind === "transfer" && (draft.max !== undefined || historicCredit) ? { debtor: draft.from, creditor: historicCredit || draft.creditedTo || draft.to } : undefined;
+    : draft?.kind === "transfer" && (draft.max !== undefined || historicCredit || (originalPayment?.kind === "transfer" && originalPayment.jointMode === "joint-reimbursement")) ? { debtor: draft.from, creditor: historicCredit || draft.creditedTo || draft.to } : undefined;
   const personalSettlement = settlementParties && settlementParties.debtor && settlementParties.creditor &&
-    settlementParties.debtor !== "joint" && settlementParties.creditor !== "joint" ? { debtor: settlementParties.debtor, creditor: settlementParties.creditor } : undefined;
+    settlementParties.creditor !== "joint" ? { debtor: settlementParties.debtor, creditor: settlementParties.creditor } : undefined;
   const paymentMethod = draft ? methodFor(draft) : "direct";
-  const jointMethod = paymentMethod === "joint-contributions";
+  const jointMethod = isJointMethod(paymentMethod);
   const draftEntered = draft ? parseCents(draft.amount) : null;
   const draftJointTotal = draft ? parseCents(draft.jointTotal ?? "", false, 2 * MAX_CENTS) : null;
-  const draftPlan = jointMethod && draftJointTotal !== null && draftEntered !== null ? planJointSettlement(draftJointTotal, draftEntered) : null;
+  const draftPlan = jointMethod && draftJointTotal !== null && draftEntered !== null ? (paymentMethod === "joint-reimbursement" ? planJointReimbursement(draftJointTotal, draftEntered) : planJointSettlement(draftJointTotal, draftEntered)) : null;
   const draftLimit = draft ? maxDebt(draft) : undefined;
   const draftCredit = jointMethod ? draftPlan?.settledCents ?? null : draftEntered;
   const allowLegacy = originalPayment?.kind === "transfer" && !!originalPayment.creditedTo && !originalPayment.jointMode;
@@ -416,8 +424,10 @@ export function CoupleBalanceModule() {
             const partial = entry.kind === "expense" && remaining > 0 && remaining < entry.cents;
             const canPay = tab === "pending" && entry.kind === "expense" && remaining > 0 && !readOnly;
             const deposits = entry.kind === "transfer" ? paymentDeposits(entry) : null;
+            const depositParties = entry.kind === "transfer" ? contributionParties(entry) : null;
             const direction = entry.kind === "expense" ? name(entry.to) + " debe a " + name(entry.from)
-              : entry.kind === "transfer" ? name(entry.from) + (deposits && deposits.creditorCents > 0 && entry.creditedTo ? " y " + name(entry.creditedTo) : "") + " → " + name(entry.to)
+              : depositParties ? name(depositParties.debtor) + (deposits && deposits.creditorCents > 0 ? " y " + name(depositParties.creditor) : "") + " → " + name("joint")
+              : entry.kind === "transfer" ? name(entry.from) + " → " + name(entry.to)
               : "Sin transferencia";
             const category = entry.kind === "expense" ? entry.to === "joint" ? "joint" : "personal" : "payment";
             return <article className="cd-movement" key={entry.id} data-movement-id={entry.id} data-kind={entry.kind} data-status={entry.kind === "expense" ? remaining === 0 ? "done" : partial ? "partial" : "pending" : "recorded"}>
@@ -465,7 +475,7 @@ export function CoupleBalanceModule() {
       </div>}
       {modal.type === "global" && <div className="cd-form">
         <div className="cd-global-total"><span>Saldo neto por compensar</span><strong>{formattedPending}</strong></div>
-        {transfers.length ? <><p className="cd-hint">Registra solo las transferencias realizadas. Puedes introducir un pago parcial.</p>
+        {transfers.length ? <><p className="cd-hint">Liquida cada saldo con un pago o ajustando los aportes a la conjunta.</p>
           {transfers.map(transfer => <div className="cd-transfer" key={transfer.from + transfer.to}>
             <AccountRoute from={transfer.from} to={transfer.to} names={names}/>
             <div className="cd-transfer-footer"><strong>{money(transfer.cents)}</strong>
@@ -487,9 +497,11 @@ export function CoupleBalanceModule() {
             {state.remaining > 0 && !readOnly && <button className="cd-primary" disabled={!enabled} onClick={() => open({ type: "entry", draft: paymentFor(detail, state.remaining) })}>Liquidar {money(state.remaining)}</button>}
           </>;
         })()}
-        {detail.kind === "transfer" && detail.creditedTo && (detail.jointMode
-          ? <ContributionBreakdown names={names} debtor={detail.from} creditor={detail.creditedTo} plan={paymentDeposits(detail)}/>
-          : <p className="cd-note">Registro anterior: se atribuyó el ingreso íntegro a {name(detail.creditedTo)}. Edítalo si quieres aplicar el nuevo cálculo.</p>)}
+        {detail.kind === "transfer" && (() => {
+          const parties = contributionParties(detail);
+          return parties ? <ContributionBreakdown names={names} {...parties} plan={paymentDeposits(detail)}/>
+            : detail.creditedTo ? <p className="cd-note">Registro anterior: se atribuyó el ingreso íntegro a {name(detail.creditedTo)}. Edítalo si quieres aplicar el nuevo cálculo.</p> : null;
+        })()}
         {detail.kind === "transfer" && detail.expenseId && <button className="cd-secondary cd-related" onClick={() => open({ type: "detail", id: detail.expenseId! })}><span>Gasto: {byId.get(detail.expenseId)?.concept ?? "Vinculado"}</span><ChevronRight size={15}/></button>}
         {detail.kind === "offset" && <p className="cd-note">Compensación contable de deudas recíprocas. No se ha registrado una transferencia bancaria.</p>}
         {!readOnly && <div className="cd-form-actions">{detail.kind !== "offset" && <button className="cd-secondary" disabled={!enabled} onClick={() => open({ type: "entry", draft: edit(detail) })}><PencilLine size={16}/> Editar</button>}<button className="cd-danger" disabled={!enabled || (detail.kind === "expense" && movements.some(e => e.kind === "transfer" && e.expenseId === detail.id))} onClick={() => open({ type: "delete", entry: detail })}><Trash2 size={16}/> Eliminar</button></div>}
@@ -508,7 +520,7 @@ export function CoupleBalanceModule() {
             {modal.draft.from && modal.draft.to && <AccountRoute from={modal.draft.from} to={modal.draft.to} names={names}/>}
           </>}
         </div>}
-        {personalSettlement && <PaymentMethodChoice value={paymentMethod} legacy={allowLegacy} disabled={busy} onChange={method => changeMethod(modal.draft, personalSettlement.creditor as "first" | "second", method)}/>}
+        {personalSettlement && <PaymentMethodChoice value={paymentMethod} legacy={allowLegacy} jointDebt={personalSettlement.debtor === "joint"} disabled={busy} onChange={method => changeMethod(modal.draft, personalSettlement.creditor as "first" | "second", method)}/>}
         {modal.draft.kind === "transfer" && !personalSettlement && !modal.draft.expenseId && modal.draft.max === undefined && <p className="cd-hint">Registra solo una devolución o ingreso que ya se haya realizado.</p>}
         {!modal.draft.expenseId && <label>Concepto<input value={modal.draft.concept} required maxLength={120} placeholder={modal.draft.kind === "expense" ? "Ej. Supermercado" : "Devolución"} disabled={busy} onChange={event => patchDraft({ concept: event.target.value })}/></label>}
         {personalSettlement ? <>
