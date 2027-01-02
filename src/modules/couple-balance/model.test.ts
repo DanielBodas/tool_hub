@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyMutation, accountingCents, balances, contributionPlan, jointDeposits, planJointSettlement, planJointReimbursement, contributionProposal, globalContributionDefault, planGlobalContributions, planGlobalPayment, contributionParties, paymentDeposits, empty, parseCents, suggestedTransfers, validateEntry, validateMutation, validateNames, reconcile, expenseStatus, type Account, type Expense, type Payment, type FinancialMovement, type EntryKind, type Movement } from "./model.ts";
+import { applyMutation, accountingCents, balances, contributionPlan, jointDeposits, planJointSettlement, planJointReimbursement, contributionProposal, globalContributionDefault, planGlobalContributions, planGlobalPayment, minimumSettlementProposal, planMinimumSettlement, contributionParties, paymentDeposits, empty, parseCents, suggestedTransfers, validateEntry, validateMutation, validateNames, reconcile, expenseStatus, type Account, type Expense, type Payment, type FinancialMovement, type EntryKind, type Movement } from "./model.ts";
 
 let count = 0;
 const uuid = () => "00000000-0000-4000-8000-" + String(++count).padStart(12, "0");
@@ -456,4 +456,61 @@ test("global payment methods can be chosen independently, without redirecting th
   assert.equal(validateMutation({...base,choices:[adjusted,adjusted]}),null);
   assert.equal(validateMutation({...base,choices:[{...adjusted,cents:0}]}),null);
   assert.equal(snapshot.movements.length,2);
+});
+
+test("minimum settlement combines personal and joint balances into one actual bank deposit", () => {
+  for (const [personal,joint,total] of [[13000,4000,30000],[17000,5000,39000]] as const) {
+    const moves=[entry("first","second",personal),entry(joint===4000?"first":"joint",joint===4000?"joint":"second",joint)];
+    const snapshot={...empty(),movements:moves};
+    const debts=suggestedTransfers(moves), proposal=minimumSettlementProposal(debts)!;
+    assert.equal(proposal.totalCents,total);
+    const plan=planMinimumSettlement(debts,total)!;
+    assert.deepEqual(plan.deposits,{first:0,second:total});
+    assert.equal(plan.remainingCents,0);
+    const mutation={revision:null,op:"global-settlement" as const,mode:"minimum" as const,totalCents:total,ids:[uuid(),uuid()],date:"2027-01-02"};
+    assert.deepEqual(validateMutation(mutation),mutation);
+    const saved=applyMutation(snapshot,mutation,uuid())!;
+    assert.deepEqual(balances(saved.movements),{first:0,second:0,joint:0});
+    assert.ok([...reconcile(saved.movements).expenses.values()].every(s=>s.remaining===0));
+    const bigger=planMinimumSettlement(debts,total+10000)!;
+    assert.deepEqual(bigger.deposits,{first:5000,second:total+5000});
+    const smaller=planMinimumSettlement(debts,total-2000)!;
+    assert.equal(smaller.remainingCents,1000);
+  }
+  assert.equal(minimumSettlementProposal([{from:"first",to:"second",cents:10000}]),null);
+  assert.equal(minimumSettlementProposal([{from:"first",to:"joint",cents:10000},{from:"second",to:"joint",cents:5000}]),null);
+});
+test("matching joint advances settle without moving money; only the difference is deposited", () => {
+  for (const [a,b] of [[4000,3000],[3000,4000],[4000,4000]] as const) {
+    const moves=[entry("first","joint",a),entry("second","joint",b)];
+    const snapshot={...empty(),movements:moves}, debts=suggestedTransfers(moves);
+    const min=minimumSettlementProposal(debts)!;
+    assert.equal(min.offsetCents,Math.min(a,b));
+    assert.equal(min.totalCents,Math.abs(a-b));
+    const plan=planMinimumSettlement(debts,min.totalCents)!;
+    assert.deepEqual(plan.deposits,{first:Math.max(0,b-a),second:Math.max(0,a-b)});
+    assert.equal(plan.remainingCents,0);
+    const mutation={revision:null,op:"global-settlement" as const,mode:"minimum" as const,totalCents:min.totalCents,ids:[uuid(),uuid()],date:"2027-01-02"};
+    const saved=applyMutation(snapshot,mutation,uuid())!;
+    assert.deepEqual(balances(saved.movements),{first:0,second:0,joint:0});
+    assert.ok([...reconcile(saved.movements).expenses.values()].every(e=>e.remaining===0));
+    const offset=saved.movements[2];
+    assert.equal(offset.kind,"offset");
+    assert.equal(offset.kind==="offset"?offset.jointCreditCents:0,Math.min(a,b));
+    assert.equal(saved.movements.length,a===b?3:4);
+    assert.deepEqual(validateEntry(offset),offset);
+    assert.equal(applyMutation(saved,mutation,uuid()),null);
+    assert.equal(applyMutation(snapshot,{revision:null,op:"save",entry:{...offset,jointCreditCents:Math.min(a,b)+1}},uuid()),null);
+  }
+});
+test("minimum settlement offsets indirect joint advances against actual outstanding debt paths", () => {
+  const snapshot={...empty(),movements:[entry("first","joint",9000),entry("second","first",3000),entry("second","joint",2000)]};
+  const debts=suggestedTransfers(snapshot.movements);
+  assert.deepEqual(debts,[{from:"joint",to:"first",cents:6000},{from:"joint",to:"second",cents:5000}]);
+  const m={revision:null,op:"global-settlement" as const,mode:"minimum" as const,totalCents:1000,ids:[uuid(),uuid()],date:"2027-01-02"};
+  const result=applyMutation(snapshot,m,uuid())!;
+  assert.deepEqual(balances(result.movements),{first:0,second:0,joint:0});
+  assert.ok([...reconcile(result.movements).expenses.values()].every(e=>e.remaining===0));
+  const partial=applyMutation(snapshot,{...m,totalCents:0},uuid())!;
+  assert.deepEqual(balances(partial.movements),{first:1000,second:0,joint:-1000});
 });

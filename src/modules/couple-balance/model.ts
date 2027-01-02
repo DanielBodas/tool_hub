@@ -10,7 +10,9 @@ export type Expense = Base & { kind: "expense"; cents: number; from: Account; to
 // contribution. New records describe the actual 50/50 arrangement explicitly.
 export type JointPaymentMode = "shared-extra" | "adjusted-contributions" | "joint-contributions" | "joint-reimbursement";
 export type Payment = Base & { kind: "transfer"; cents: number; from: Account; to: Account; expenseId?: string; creditedTo?: "first" | "second"; jointMode?: JointPaymentMode; contributionBaseCents?: number; counterpartyCents?: number; jointTotalCents?: number };
-export type Offset = Base & { kind: "offset" };
+// Matching advances are already equal contributions; this accounting event
+// recognises both without pretending a bank transfer took place.
+export type Offset = Base & { kind: "offset"; jointCreditCents?: number };
 export type FinancialMovement = Expense | Payment;
 export type Movement = FinancialMovement | Offset;
 export type Snapshot = { revision: string | null; names: Names; movements: Movement[] };
@@ -25,6 +27,7 @@ export type Mutation =
   | { revision: string | null; op: "names"; names: Names }
   | { revision: string | null; op: "global-settlement"; mode: "direct"; date: string; ids: string[]; transfers: Transfer[] }
   | { revision: string | null; op: "global-settlement"; mode: "contributions"; date: string; ids: string[]; totalCents: number }
+  | { revision: string | null; op: "global-settlement"; mode: "minimum"; date: string; ids: string[]; totalCents: number }
   | { revision: string | null; op: "global-settlement"; mode: "individual"; date: string; ids: string[]; choices: GlobalPaymentChoice[] };
 export const MAX_CENTS = 100_000_000;
 export const MAX_MOVEMENTS = 10_000;
@@ -149,9 +152,12 @@ export function validateEntry(value: unknown): Movement | null {
   const base = { id: value.id, date: value.date, concept: value.concept.trim() };
   if (value.kind === "offset") {
     return value.expenseId === undefined && value.creditedTo === undefined && value.jointMode === undefined && value.contributionBaseCents === undefined && value.counterpartyCents === undefined && value.jointTotalCents === undefined && value.cents === undefined && value.from === undefined && value.to === undefined
-      ? { ...base, kind: "offset" } : null;
+      ? value.jointCreditCents === undefined ? { ...base, kind: "offset" }
+        : typeof value.jointCreditCents === "number" && Number.isSafeInteger(value.jointCreditCents) && value.jointCreditCents > 0 && value.jointCreditCents <= MAX_CENTS * MAX_MOVEMENTS
+          ? { ...base, kind: "offset", jointCreditCents: value.jointCreditCents } : null
+      : null;
   }
-  if ((value.kind !== "expense" && value.kind !== "transfer") ||
+  if ((value.kind !== "expense" && value.kind !== "transfer") || value.jointCreditCents !== undefined ||
       typeof value.cents !== "number" || !Number.isSafeInteger(value.cents) ||
       value.cents <= 0 || value.cents > MAX_CENTS || !isAccount(value.from) ||
       !isAccount(value.to) || value.from === value.to ||
@@ -194,6 +200,9 @@ export function validateMutation(value: unknown): Mutation | null {
     if (!isDate(value.date) || !Array.isArray(value.ids) || value.ids.length !== 2 ||
         !value.ids.every(id) || new Set(value.ids).size !== 2) return null;
     const base = { revision, op: "global-settlement" as const, date: value.date, ids: value.ids as string[] };
+    if (value.mode === "minimum" && typeof value.totalCents === "number" &&
+        Number.isSafeInteger(value.totalCents) && value.totalCents >= 0 && value.totalCents <= 2 * MAX_CENTS)
+      return { ...base, mode:"minimum", totalCents:value.totalCents };
     if (value.mode === "contributions" && typeof value.totalCents === "number" &&
         Number.isSafeInteger(value.totalCents) && value.totalCents > 0 && value.totalCents <= 2 * MAX_CENTS)
       return { ...base, mode: "contributions", totalCents: value.totalCents };
@@ -239,7 +248,11 @@ export function accountingRecipient(entry: FinancialMovement): Account {
 export function balances(movements: Movement[]): Record<Account, number> {
   const result = { first: 0, second: 0, joint: 0 };
   for (const movement of movements) {
-    if (movement.kind === "offset") continue;
+    if (movement.kind === "offset") {
+      const credit=movement.jointCreditCents ?? 0;
+      result.first -= credit; result.second -= credit; result.joint += 2*credit;
+      continue;
+    }
     const cents = accountingCents(movement);
     result[movement.from] += cents;
     result[accountingRecipient(movement)] -= cents;
@@ -341,6 +354,29 @@ export function planGlobalContributions(transfers: Transfer[], totalCents: numbe
   return {legs,deposits,totalCents,settledCents,remainingCents:transfers.reduce((sum,t)=>sum+t.cents,0)-settledCents};
 }
 
+// A single direct transfer is already minimal. If joint is a recipient of
+// two direct debts, each person must still pay their own share. Otherwise a
+// common joint destination combines personal + joint debt, or avoids a
+// withdrawal. Equal advances by both can be recognised as matching deposits.
+export function minimumSettlementProposal(transfers: Transfer[]) {
+  const personal = transfers.some(t=>t.from!=="joint" && t.to!=="joint");
+  if (!transfers.some(t=>t.from==="joint") && !(transfers.length===2 && personal)) return null;
+  const jointDebts=transfers.filter(t=>t.from==="joint" && t.to!=="joint");
+  const offsetCents=jointDebts.length===2?Math.min(jointDebts[0].cents,jointDebts[1].cents):0;
+  const debts=transfers.map(t=>({...t,cents:t.cents-(t.from==="joint"?offsetCents:0)})).filter(t=>t.cents>0);
+  return {offsetCents, debts, totalCents:globalContributionDefault(debts)};
+}
+
+export function planMinimumSettlement(transfers: Transfer[], totalCents: number) {
+  const proposal=minimumSettlementProposal(transfers);
+  if (!proposal || !Number.isSafeInteger(totalCents) || totalCents<0 || totalCents>2*MAX_CENTS) return null;
+  const plan=totalCents>0?planGlobalContributions(proposal.debts,totalCents):null;
+  if (totalCents>0&&!plan || !proposal.offsetCents&&!plan) return null;
+  const settledCents=2*proposal.offsetCents+(plan?.settledCents??0);
+  return {offsetCents:proposal.offsetCents,legs:plan?.legs??[],deposits:plan?.deposits??{first:0,second:0},
+    totalCents,settledCents,remainingCents:transfers.reduce((sum,t)=>sum+t.cents,0)-settledCents};
+}
+
 export function suggestedTransfers(movements: Movement[]): Transfer[] {
   const net = balances(movements);
   const transfers: Transfer[] = [];
@@ -427,7 +463,25 @@ export function reconcile(movements: Movement[]): Reconciliation {
     }
   }
   for (const entry of movements) {
-    if (entry.kind === "offset") { clearCycles(entry.id); continue; }
+    if (entry.kind === "offset") {
+      const credit=entry.jointCreditCents;
+      if (credit !== undefined) {
+        if (!validateEntry(entry) || net.first<credit || net.second<credit || -net.joint<2*credit) return {valid:false,expenses};
+        for (const to of ["first","second"] as const) {
+          let remaining=credit;
+          while (remaining>0) {
+            const edges=path("joint",to);
+            if (!edges) return {valid:false,expenses};
+            const cents=Math.min(remaining,...edges.map(edge=>edge.remaining));
+            for (const edge of edges) take(edge,cents,entry.id,"offset");
+            remaining-=cents;
+          }
+          net[to]-=credit;
+          net.joint+=credit;
+        }
+      }
+      clearCycles(entry.id); continue;
+    }
     if (entry.kind === "transfer" && (entry.creditedTo || entry.jointMode || entry.contributionBaseCents !== undefined || entry.counterpartyCents !== undefined || entry.jointTotalCents !== undefined) && !validateEntry(entry))
       return { valid: false, expenses };
     const accounted = accountingCents(entry);
@@ -490,8 +544,12 @@ export function applyMutation(snapshot: Snapshot, mutation: Mutation, revision: 
     if (mutation.ids.length !== 2 || new Set(mutation.ids).size !== 2 ||
         mutation.ids.some(entryId => movements.some(m => m.id === entryId))) return null;
     const debts = suggestedTransfers(movements);
-    let payments: GlobalLeg["payment"][];
-    if (mutation.mode === "contributions") {
+    let payments: (GlobalLeg["payment"] | {kind:"offset";jointCreditCents:number})[];
+    if (mutation.mode === "minimum") {
+      const plan=planMinimumSettlement(debts,mutation.totalCents);
+      if (!plan) return null;
+      payments=[...(plan.offsetCents>0?[{kind:"offset" as const,jointCreditCents:plan.offsetCents}]:[]),...plan.legs.map(leg=>leg.payment)];
+    } else if (mutation.mode === "contributions") {
       const plan = planGlobalContributions(debts, mutation.totalCents);
       if (!plan) return null;
       payments = plan.legs.map(leg => leg.payment);
@@ -515,7 +573,7 @@ export function applyMutation(snapshot: Snapshot, mutation: Mutation, revision: 
     }
     let working = snapshot;
     for (const [index,payment] of payments.entries()) {
-      const entry = validateEntry({...payment,id:mutation.ids[index],date:mutation.date,concept:"Liquidación global"});
+      const entry = validateEntry({...payment,id:mutation.ids[index],date:mutation.date,concept:payment.kind==="offset"?"Compensación de anticipos":"Liquidación global"});
       if (!entry) return null;
       const next = applyMutation(working,{revision:working.revision,op:"save",entry},revision);
       if (!next) return null;
@@ -546,7 +604,9 @@ export function applyMutation(snapshot: Snapshot, mutation: Mutation, revision: 
       (existing.kind === "transfer" && next.kind === "transfer" && existing.expenseId !== next.expenseId))) return null;
     if (!existing && next.kind === "offset") {
       const net = balances(movements);
-      if (accounts.some(a => net[a] !== 0) ||
+      if (next.jointCreditCents !== undefined) {
+        if (!validateEntry(next) || net.first<next.jointCreditCents || net.second<next.jointCreditCents || -net.joint<2*next.jointCreditCents) return null;
+      } else if (accounts.some(a => net[a] !== 0) ||
           ![...reconcile(movements).expenses.values()].some(e => e.remaining > 0)) return null;
     }
     movements = existing
@@ -557,7 +617,7 @@ export function applyMutation(snapshot: Snapshot, mutation: Mutation, revision: 
   return { revision, names, movements };
 }
 export function expenseType(entry: Movement) {
-  if (entry.kind === "offset") return "Compensación";
+  if (entry.kind === "offset") return entry.jointCreditCents ? "Anticipos compensados" : "Compensación";
   if (entry.kind === "transfer") {
     if (entry.jointMode === "joint-reimbursement") return "Ajuste de aportaciones";
     if (entry.jointMode) return "Pago a la conjunta";

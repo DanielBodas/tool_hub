@@ -91,7 +91,7 @@ try {
         if(arrow.left-from.right>9||to.left-arrow.right>9||arrow.left<from.right-1||to.left<arrow.right-1)issues.push("Transfer route has excessive gap or overlap");
         if(Math.abs((from.top+from.height/2)-(arrow.top+arrow.height/2))>1||Math.abs((to.top+to.height/2)-(arrow.top+arrow.height/2))>1)issues.push("Transfer items misaligned");
       }
-      for(const el of document.querySelectorAll("dialog[open] .cd-choice-option,dialog[open] .cd-transfer,dialog[open] .cd-detail-summary,dialog[open] .cd-global-total,dialog[open] .cd-form-actions,dialog[open] .cd-account,dialog[open] .cd-detail-top,dialog[open] .cd-contribution-breakdown,dialog[open] .cd-contribution-person,dialog[open] .cd-settlement-result,dialog[open] .cd-settlement-values > div,dialog[open] .cd-settlement-summary,dialog[open] .cd-settlement-result-head,dialog[open] .cd-settlement-status,dialog[open] .cd-method-option,dialog[open] .cd-global-payment,dialog[open] .cd-global-line,dialog[open] .cd-global-controls,dialog[open] .cd-global-result,dialog[open] .cd-global-top,dialog[open] .cd-global-switch,dialog[open] .cd-global-deposit-line,dialog[open] .cd-global-breakdown-status")) {
+      for(const el of document.querySelectorAll("dialog[open] .cd-choice-option,dialog[open] .cd-transfer,dialog[open] .cd-detail-summary,dialog[open] .cd-global-total,dialog[open] .cd-form-actions,dialog[open] .cd-account,dialog[open] .cd-detail-top,dialog[open] .cd-contribution-breakdown,dialog[open] .cd-contribution-person,dialog[open] .cd-settlement-result,dialog[open] .cd-settlement-values > div,dialog[open] .cd-settlement-summary,dialog[open] .cd-settlement-result-head,dialog[open] .cd-settlement-status,dialog[open] .cd-method-option,dialog[open] .cd-global-payment,dialog[open] .cd-global-line,dialog[open] .cd-global-controls,dialog[open] .cd-global-result,dialog[open] .cd-global-modebar,dialog[open] .cd-global-minimum-switch,dialog[open] .cd-global-method-select,dialog[open] .cd-global-plan-area,dialog[open] .cd-global-total-input,dialog[open] .cd-global-actual-row,dialog[open] .cd-global-allocation-row,dialog[open] .cd-global-deposit-line,dialog[open] .cd-global-breakdown-status")) {
         if(el.scrollWidth>el.clientWidth+1) issues.push("Overflow: "+(el.className || el.parentElement?.className)+" ("+el.scrollWidth+" > "+el.clientWidth+")");
       }
       for(const target of document.querySelectorAll("dialog[open] .cd-contribution-person .cd-route-party:last-child > span:last-child")){
@@ -506,13 +506,15 @@ try {
   const globalAmount=(from,to,adjusted=false)=>dialog().getByLabel((adjusted?"Total a la conjunta":"Importe")+" "+from+" a "+to+" (€)",{exact:true});
   const globalCell=(card,account)=>card.locator('[data-contribution="'+account+'"]');
   const globalResult=card=>card.locator(".cd-global-result");
-  const globalMethod=card=>card.getByRole("switch");
+  const globalMethod=card=>card.getByRole("combobox",{name:/Forma de pago/});
+  const toggleMethod=async card=>{const sel=globalMethod(card);await sel.selectOption((await sel.inputValue())==="direct"?"contributions":"direct");};
+  const simplify=()=>dialog().getByRole("switch",{name:"Simplificar transferencias"});
   const globalSummary=()=>dialog().getByLabel("Resultado de la liquidación");
   const globalDialogGeometry=()=>dialog().evaluate(el=>{const r=el.getBoundingClientRect();return [r.x,r.y,r.width,r.height,el.querySelector(".cd-sheet-body").scrollHeight]});
   await addExpense("Global A","30,00","Alex","Sam");
   await addExpense("Global B","10,00","Sam","Alex");
   await button("Liquidación global").click();
-  await globalMethod(personalCard()).click();
+  await toggleMethod(personalCard());
   assert.equal(await globalAmount("Sam","Alex",true).inputValue(),"40,00");
   await globalAmount("Sam","Alex",true).fill("100,00");
   assert.match(await globalCell(personalCard(),"second").innerText(),/70,00/);
@@ -532,9 +534,9 @@ try {
     await page.setViewportSize(size);
     await waitForCentered();
     const before=await globalDialogGeometry();
-    await globalMethod(jointCard()).click();
-    assert.equal(await globalMethod(jointCard()).getAttribute("aria-checked"),"true");
-    assert.equal(await globalMethod(personalCard()).getAttribute("aria-checked"),"false");
+    await toggleMethod(jointCard());
+    assert.equal(await globalMethod(jointCard()).inputValue(),"contributions");
+    assert.equal(await globalMethod(personalCard()).inputValue(),"direct");
     assert.equal(await globalAmount("Conjunta","Alex",true).inputValue(),"40,00");
     assert.equal(await globalAmount("Sam","Alex").inputValue(),"130,00");
     assert.equal(await globalCell(jointCard(),"second").getByLabel("Sam a Conjunta",{exact:true}).count(),1);
@@ -545,7 +547,7 @@ try {
     await layout();
     const after=await globalDialogGeometry();
     assert.ok(after.every((value,i)=>Math.abs(value-before[i])<1.1),"Global method moved the modal: "+JSON.stringify({before,after}));
-    await globalMethod(jointCard()).click();
+    await toggleMethod(jointCard());
     await personalCard().getByRole("checkbox").uncheck();
     assert.equal(await button("Registrar pago").count(),1);
     assert.match(await globalSummary().innerText(),/Restan\s+130,00/);
@@ -554,7 +556,7 @@ try {
     await layout();
   }
   await page.setViewportSize({width:390,height:844});
-  await globalMethod(jointCard()).click();
+  await toggleMethod(jointCard());
   await checkModal("global-adjusted",true);
   assert.equal(await dialog().locator(".cd-global-total-label[data-visible=true]").count(),0);
   await page.emulateMedia({colorScheme:"dark"});
@@ -569,8 +571,8 @@ try {
   assert.equal(await globalAmount("Conjunta","Alex",true).inputValue(),"20,00");
   assert.match(await globalCell(jointCard(),"first").innerText(),/Alex no ingresa/);
   assert.match(await globalSummary().innerText(),/Restan\s+20,00/);
-  await globalMethod(jointCard()).click();
-  await globalMethod(jointCard()).click();
+  await toggleMethod(jointCard());
+  await toggleMethod(jointCard());
   assert.equal(await globalAmount("Conjunta","Alex",true).inputValue(),"20,00");
   await globalAmount("Conjunta","Alex",true).fill("140,00");
   await button("Registrar pagos").click();
@@ -620,7 +622,7 @@ try {
   await button("Liquidación global").click();
   assert.equal(await globalAmount("Sam","Alex").inputValue(),"170,00");
   assert.equal(await globalAmount("Sam","Conjunta").inputValue(),"50,00");
-  await globalMethod(personalCard()).click();
+  await toggleMethod(personalCard());
   assert.equal(await globalAmount("Sam","Alex",true).inputValue(),"340,00");
   assert.equal(await globalAmount("Sam","Conjunta").inputValue(),"50,00");
   assert.equal(await globalCell(personalCard(),"second").getByLabel("Sam a Conjunta",{exact:true}).count(),1);
@@ -631,8 +633,78 @@ try {
   await dialog().getByRole("region",{name:"Sam debe a Alex",exact:true}).waitFor();
   await page.waitForFunction(()=>document.querySelectorAll("dialog[open] .cd-global-payment").length===1);
   assert.deepEqual(balances(snapshot.movements),{first:17000,second:-17000,joint:0});
-  await globalMethod(personalCard()).click();
+  await toggleMethod(personalCard());
   await button("Registrar pago").click();
+  await dialog().getByText("Todo compensado").waitFor();
+  await button("Cerrar").click();
+  assert.deepEqual(balances(snapshot.movements),{first:0,second:0,joint:0});
+  // The global switch minimises actual bank transfers without discarding the
+  // independently configured payment methods. Decreasing the total leaves debt.
+  await addExpense("Personal para simplificar","130,00","Alex","Sam");
+  await addExpense("Conjunta para simplificar","40,00","Alex","Conjunta");
+  await button("Liquidación global").click();
+  const minimumTotal=()=>dialog().getByLabel("Total simplificado a la conjunta (€)",{exact:true});
+  const realMoves=()=>dialog().getByLabel("Movimientos reales");
+  for(const size of screens){
+    await page.setViewportSize(size);
+    await waitForCentered();
+    const before=await globalDialogGeometry();
+    await simplify().click();
+    assert.equal(await minimumTotal().inputValue(),"300,00");
+    assert.equal(await realMoves().locator("[data-actual-transfer]").count(),1);
+    assert.equal(await realMoves().getByLabel("Sam a Conjunta",{exact:true}).count(),1);
+    assert.match(await realMoves().innerText(),/300,00/);
+    await layout();
+    const after=await globalDialogGeometry();
+    assert.ok(after.every((value,i)=>Math.abs(value-before[i])<1.1),"Global simplification moved modal: "+JSON.stringify({before,after}));
+    await simplify().click();
+    assert.equal(await globalAmount("Sam","Alex").inputValue(),"130,00");
+  }
+  await page.setViewportSize({width:390,height:844});
+  await personalCard().getByRole("checkbox").uncheck();
+  await simplify().click();
+  await checkModal("global-minimum",true);
+  await page.emulateMedia({colorScheme:"dark"});
+  await screenshot("global-minimum-dark");
+  await page.emulateMedia({colorScheme:"light"});
+  await minimumTotal().fill("400,00");
+  assert.equal(await realMoves().locator("[data-actual-transfer]").count(),2);
+  assert.match(await realMoves().innerText(),/350,00/);
+  assert.match(await realMoves().innerText(),/50,00/);
+  await checkModal("global-minimum-split",true);
+  await minimumTotal().fill("200,00");
+  assert.match(await globalSummary().innerText(),/Restan\s+50,00/);
+  await simplify().click();
+  assert.equal(await personalCard().getByRole("checkbox").isChecked(),false);
+  await simplify().click();
+  assert.equal(await minimumTotal().inputValue(),"200,00");
+  await minimumTotal().fill("300,00");
+  await button("Registrar pago").click();
+  await dialog().getByText("Todo compensado").waitFor();
+  await button("Cerrar").click();
+  assert.deepEqual(balances(snapshot.movements),{first:0,second:0,joint:0});
+  // Equal advances count as already contributed. A difference needs just one
+  // payment, and equal advances need no bank transfer at all.
+  await addExpense("Anticipo A","40,00","Alex","Conjunta");
+  await addExpense("Anticipo B","30,00","Sam","Conjunta");
+  await button("Liquidación global").click();
+  await simplify().click();
+  assert.equal(await minimumTotal().inputValue(),"10,00");
+  assert.equal(await realMoves().locator("[data-actual-transfer]").count(),1);
+  assert.match(await realMoves().innerText(),/10,00/);
+  await checkModal("global-minimum-advances",true);
+  await button("Registrar pago").click();
+  await dialog().getByText("Todo compensado").waitFor();
+  await button("Cerrar").click();
+  assert.deepEqual(balances(snapshot.movements),{first:0,second:0,joint:0});
+  await addExpense("Anticipos iguales A","20,00","Alex","Conjunta");
+  await addExpense("Anticipos iguales B","20,00","Sam","Conjunta");
+  await button("Liquidación global").click();
+  await simplify().click();
+  assert.equal(await minimumTotal().inputValue(),"0,00");
+  assert.equal(await realMoves().locator("[data-actual-transfer]").count(),0);
+  await checkModal("global-minimum-zero",true);
+  await button("Registrar compensación").click();
   await dialog().getByText("Todo compensado").waitFor();
   await button("Cerrar").click();
   assert.deepEqual(balances(snapshot.movements),{first:0,second:0,joint:0});
