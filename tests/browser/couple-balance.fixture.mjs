@@ -307,45 +307,49 @@ try {
   await page.getByRole("button",{name:/^Pendientes/}).click();
   await button("Liquidar Farmacia").waitFor();
   assert.equal(await button("Liquidar Supermercado").count(),0);
-  // A real extra deposit and an adjustment of equal contributions are
-  // distinct transactions. Reproduce the user's 20 / 50 / 70 / 30 example.
+  // The same joint-account option covers both one-sided and two-sided deposits.
   snapshot={...empty(),names:snapshot.names,revision:randomUUID()};
   await page.reload();
   await button("Nuevo gasto").waitFor();
   await addExpense("Compra personal adelantada","20,00","Alex","Sam");
   await button("Liquidar Compra personal adelantada").click();
-  // Switching methods, entering a normal contribution and returning to direct
-  // payment must preserve modal and button geometry on every supported size.
+  assert.equal(await accountGroup("Cómo liquidar").getByRole("radio").count(),2);
+  const debtorInput=()=>dialog().getByLabel("Sam ingresa (€)",{exact:true});
+  const creditorInput=()=>dialog().getByLabel("Alex ingresa (€)",{exact:true});
+  // Switching methods, filling both inputs and returning preserves geometry.
   for(const size of screens) {
     await page.setViewportSize(size);
     await waitForCentered();
     const before=await entryGeometry();
-    await selectValue("Cómo liquidar","adjusted-contributions");
-    await stable(before,"Direct to adjusted contributions");
-    await dialog().getByLabel("Aportación habitual por persona (€)").fill("50,00");
-    await stable(before,"Filling contribution field");
-    await selectValue("Cómo liquidar","shared-extra");
-    await stable(before,"Adjusted to extra deposit");
+    await selectValue("Cómo liquidar","joint-contributions");
+    await stable(before,"Direct to joint account");
+    await debtorInput().fill("70,00");
+    await stable(before,"Filling debtor deposit");
+    await creditorInput().fill("30,00");
+    await stable(before,"Filling creditor deposit");
     await selectValue("Cómo liquidar","direct");
-    await stable(before,"Extra deposit to direct payment");
+    await stable(before,"Joint account to direct payment");
   }
   await page.setViewportSize({width:390,height:844});
   await waitForCentered();
   await screenshot("direct-payment");
   const directGeometry=await entryGeometry();
-  await selectValue("Cómo liquidar","shared-extra");
-  await stable(directGeometry,"Direct to extra deposit");
-  assert.equal(await dialog().getByLabel("Ingreso real (€)").inputValue(),"40,00");
-  const extraGeometry=await entryGeometry();
-  await dialog().getByLabel("Ingreso real (€)").fill("20,00");
-  await stable(extraGeometry,"Extra amount change");
-  assert.match(await dialog().getByLabel("Resultado del ingreso").innerText(),/Liquida\s+10,00/);
-  assert.match(await dialog().getByLabel("Resultado del ingreso").innerText(),/Queda pendiente\s+10,00/);
+  await selectValue("Cómo liquidar","joint-contributions");
+  await stable(directGeometry,"Direct to joint deposit");
+  // Toggling back does not discard the two values.
+  assert.equal(await debtorInput().inputValue(),"70,00");
+  assert.equal(await creditorInput().inputValue(),"30,00");
+  await debtorInput().fill("20,00");
+  await creditorInput().fill("0,00");
+  await stable(directGeometry,"One-sided deposit");
+  assert.match(await dialog().getByLabel("Resultado del pago").innerText(),/Liquida\s+10,00/);
+  assert.match(await dialog().getByLabel("Resultado del pago").innerText(),/Queda pendiente\s+10,00/);
   await checkModal("joint-extra",true);
   await button("Guardar pago").click();
   await dialog().waitFor({state:"hidden"});
   assert.equal(snapshot.movements.at(-1).cents,2000);
-  assert.equal(snapshot.movements.at(-1).jointMode,"shared-extra");
+  assert.equal(snapshot.movements.at(-1).counterpartyCents,0);
+  assert.equal(snapshot.movements.at(-1).jointMode,"joint-contributions");
   assert.equal(snapshot.movements.at(-1).creditedTo,"first");
   assert.deepEqual(balances(snapshot.movements),{first:1000,second:-1000,joint:0});
   await button("Liquidar Compra personal adelantada").click();
@@ -354,40 +358,48 @@ try {
   await page.getByText("Sin gastos pendientes").waitFor();
   assert.deepEqual(balances(snapshot.movements),{first:0,second:0,joint:0});
 
-  await addExpense("Ajuste de aportaciones","20,00","Alex","Sam");
-  await button("Liquidar Ajuste de aportaciones").click();
-  await selectValue("Cómo liquidar","adjusted-contributions");
-  assert.equal(await dialog().getByLabel("Importe a liquidar (€)").inputValue(),"20,00");
-  const adjustedGeometry=await entryGeometry();
-  await dialog().getByLabel("Aportación habitual por persona (€)").fill("10,00");
-  await button("Registrar aportaciones").click();
+  await addExpense("Aportaciones a la conjunta","20,00","Alex","Sam");
+  await button("Liquidar Aportaciones a la conjunta").click();
+  await selectValue("Cómo liquidar","joint-contributions");
+  assert.equal(await debtorInput().inputValue(),"40,00");
+  assert.equal(await creditorInput().inputValue(),"0,00");
+  const jointGeometry=await entryGeometry();
+  await debtorInput().fill("10,00");
+  await creditorInput().fill("10,00");
+  await button("Guardar pago").click();
   await dialog().getByRole("alert").waitFor();
-  await stable(adjustedGeometry,"Contribution validation feedback");
+  await stable(jointGeometry,"Equal deposits validation feedback");
   assert.deepEqual(balances(snapshot.movements),{first:2000,second:-2000,joint:0});
-  await dialog().getByLabel("Aportación habitual por persona (€)").fill("50,00");
-  await stable(adjustedGeometry,"Contribution calculation");
-  assert.match(await dialog().locator('[data-contribution="second"]').innerText(),/70,00/);
-  assert.match(await dialog().locator('[data-contribution="first"]').innerText(),/30,00/);
-  assert.match(await dialog().getByLabel("Aportaciones calculadas").innerText(),/Total conjunta:\s+100,00/);
+  await creditorInput().fill("30,00");
+  assert.match(await dialog().getByLabel("Resultado del pago").innerText(),/Para saldar: Sam\s+70,00/);
+  await debtorInput().fill("72,00");
+  await button("Guardar pago").click();
+  await dialog().getByRole("alert").waitFor();
+  await stable(jointGeometry,"Overpayment validation feedback");
+  await debtorInput().fill("70,00");
+  await stable(jointGeometry,"Two-sided deposit calculation");
+  assert.match(await dialog().getByLabel("Resultado del pago").innerText(),/Liquida\s+20,00/);
+  assert.match(await dialog().getByLabel("Resultado del pago").innerText(),/Queda pendiente\s+0,00/);
   await checkModal("joint-payment",true);
   await page.emulateMedia({colorScheme:"dark"});
   await layout();
   await screenshot("joint-payment-dark");
   await page.emulateMedia({colorScheme:"light"});
-  await button("Registrar aportaciones").click();
+  await button("Guardar pago").click();
   await dialog().waitFor({state:"hidden"});
   assert.equal(snapshot.movements.at(-1).cents,7000);
-  assert.equal(snapshot.movements.at(-1).contributionBaseCents,5000);
-  assert.equal(snapshot.movements.at(-1).jointMode,"adjusted-contributions");
+  assert.equal(snapshot.movements.at(-1).counterpartyCents,3000);
+  assert.equal(snapshot.movements.at(-1).jointMode,"joint-contributions");
   assert.deepEqual(balances(snapshot.movements),{first:0,second:0,joint:0});
   await button("Historial").click();
-  await button("Ver Liquidación: Ajuste de aportaciones").click();
+  await button("Ver Liquidación: Aportaciones a la conjunta").click();
   await checkModal("adjusted-detail",true);
   assert.match(await dialog().locator('[data-contribution="second"]').innerText(),/70,00/);
+  assert.match(await dialog().getByLabel("Ingresos en la conjunta").innerText(),/Total a la conjunta\s+100,00/);
   await button("Editar").click();
-  assert.equal(await dialog().getByLabel("Importe a liquidar (€)").inputValue(),"20,00");
-  assert.equal(await dialog().getByLabel("Aportación habitual por persona (€)").inputValue(),"50,00");
-  await button("Registrar aportaciones").click();
+  assert.equal(await debtorInput().inputValue(),"70,00");
+  assert.equal(await creditorInput().inputValue(),"30,00");
+  await button("Guardar pago").click();
   await dialog().waitFor({state:"hidden"});
 
   // The same option works for a global personal-to-person balance.
@@ -395,10 +407,11 @@ try {
   await addExpense("Global B","10,00","Sam","Alex");
   await button("Liquidación global").click();
   await button("Registrar pago").click();
-  await selectValue("Cómo liquidar","adjusted-contributions");
-  await dialog().getByLabel("Aportación habitual por persona (€)").fill("50,00");
-  assert.match(await dialog().locator('[data-contribution="second"]').innerText(),/70,00/);
-  await button("Registrar aportaciones").click();
+  await selectValue("Cómo liquidar","joint-contributions");
+  await debtorInput().fill("70,00");
+  await creditorInput().fill("30,00");
+  assert.match(await dialog().getByLabel("Resultado del pago").innerText(),/Liquida\s+20,00/);
+  await button("Guardar pago").click();
   await dialog().getByText("Todo compensado").waitFor();
   await button("Cerrar").click();
   assert.deepEqual(balances(snapshot.movements),{first:0,second:0,joint:0});
@@ -452,6 +465,17 @@ try {
   await button("Cerrar").click();
   await button("Liquidar Compra de importe elevado con nombres largos").click();
   await checkModal("individual-long",true);
+  for(const size of screens) {
+    await page.setViewportSize(size);
+    await waitForCentered();
+    const direct=await entryGeometry();
+    await selectValue("Cómo liquidar","joint-contributions");
+    await dialog().getByLabel("Samantha Fernández ingresa (€)").fill("1000000,00");
+    await dialog().getByLabel("Alejandro de la Fuente ingresa (€)").fill("999999,98");
+    await stable(direct,"Long names and deposits");
+    await selectValue("Cómo liquidar","direct");
+    await stable(direct,"Back to direct with long names");
+  }
   await button("Cerrar").click();
   await button("Ver Compra de importe elevado con nombres largos").click();
   await checkModal("detail-long",true);

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyMutation, accountingCents, balances, contributionPlan, empty, parseCents, suggestedTransfers, validateEntry, validateMutation, validateNames, reconcile, expenseStatus, type Account, type Expense, type Payment, type FinancialMovement, type EntryKind, type Movement } from "./model.ts";
+import { applyMutation, accountingCents, balances, contributionPlan, jointDeposits, paymentDeposits, empty, parseCents, suggestedTransfers, validateEntry, validateMutation, validateNames, reconcile, expenseStatus, type Account, type Expense, type Payment, type FinancialMovement, type EntryKind, type Movement } from "./model.ts";
 
 let count = 0;
 const uuid = () => "00000000-0000-4000-8000-" + String(++count).padStart(12, "0");
@@ -248,4 +248,48 @@ test("global personal settlement through joint contributions uses the effective 
   const adjustment:Payment={...deposit,cents:7000,jointMode:"adjusted-contributions",contributionBaseCents:5000};
   const adjusted=applyMutation(ledger,{revision:null,op:"save",entry:adjustment},uuid())!;
   assert.deepEqual(balances(adjusted.movements),{first:0,second:0,joint:0});
+});
+
+test("one joint payment option settles half the difference between actual deposits", () => {
+  const debt=entry("first","second",2000);
+  const payment:Payment={...entry("second","joint",7000,"transfer"),expenseId:debt.id,creditedTo:"first",jointMode:"joint-contributions",counterpartyCents:3000};
+  assert.deepEqual(validateEntry(payment),payment);
+  assert.deepEqual(paymentDeposits(payment),{debtorCents:7000,creditorCents:3000,totalCents:10000,settledCents:2000});
+  assert.equal(reconcile([debt,payment]).expenses.get(debt.id)?.remaining,0);
+  assert.deepEqual(balances([debt,payment]),{first:0,second:0,joint:0});
+  const oneSided:Payment={...payment,cents:2000,counterpartyCents:0};
+  assert.deepEqual(validateEntry(oneSided),oneSided);
+  assert.equal(reconcile([debt,oneSided]).expenses.get(debt.id)?.remaining,1000);
+  assert.equal(accountingCents({...payment,cents:7001}),2000);
+  assert.equal(reconcile([debt,{...payment,cents:7002}]).valid,false);
+  assert.equal(parseCents("0,00",true),0);
+  assert.equal(parseCents("",true),null);
+  assert.equal(parseCents("0,00"),null);
+  assert.equal(jointDeposits(0,0)?.settledCents,0);
+  for(const counterpartyCents of [undefined,-1,7000,7001,6999,1.5,100000001]) assert.equal(validateEntry({...payment,counterpartyCents}),null);
+  for(const patch of [{jointMode:undefined},{jointMode:"shared-extra"},{contributionBaseCents:5000},{to:"first"},{creditedTo:undefined}]) assert.equal(validateEntry({...payment,...patch}),null);
+  assert.equal(validateEntry({...debt,counterpartyCents:0}),null);
+});
+test("editing historical joint payments in the unified format preserves actual deposits and credit", () => {
+  const debt=entry("first","second",2000);
+  const base={...entry("second","joint",7000,"transfer"),expenseId:debt.id,creditedTo:"first" as const};
+  const old:Payment[]=[{...base,jointMode:"adjusted-contributions",contributionBaseCents:5000},{...base,cents:2001,jointMode:"shared-extra"}];
+  for(const previous of old) {
+    const plan=paymentDeposits(previous)!;
+    assert.equal(plan.settledCents,accountingCents(previous));
+    const replacement:Payment={...base,cents:plan.debtorCents,jointMode:"joint-contributions",counterpartyCents:plan.creditorCents};
+    const initial={...empty(),revision:uuid(),movements:[debt,previous]};
+    const updated=applyMutation(initial,{revision:initial.revision,op:"save",entry:replacement},uuid())!;
+    assert.deepEqual(balances(updated.movements),balances(initial.movements));
+    assert.deepEqual(reconcile(updated.movements).expenses,reconcile(initial.movements).expenses);
+  }
+});
+test("unified joint deposits support global liquidation but cannot exceed the net debt", () => {
+  const first=entry("first","second",2500),second=entry("second","first",500);
+  const payment:Payment={...entry("second","joint",7000,"transfer"),creditedTo:"first",jointMode:"joint-contributions",counterpartyCents:3000};
+  const snapshot={...empty(),movements:[first,second]};
+  const next=applyMutation(snapshot,{revision:null,op:"save",entry:payment},uuid())!;
+  assert.deepEqual(balances(next.movements),{first:0,second:0,joint:0});
+  assert.ok([...reconcile(next.movements).expenses.values()].every(s=>s.remaining===0));
+  assert.equal(applyMutation(snapshot,{revision:null,op:"save",entry:{...payment,cents:7002}},uuid()),null);
 });
