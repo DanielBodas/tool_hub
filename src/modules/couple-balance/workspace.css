@@ -263,10 +263,16 @@ body:has(.cd-workspace) { height:100dvh;min-height:0;overflow:hidden; }
 /* A joint-account adjustment shows the two actual deposits and their fixed total. */
 .cd-choice-row[data-options="4"] { grid-template-columns:repeat(2,minmax(0,1fr)); }
 .cd-contribution-breakdown { display:grid;gap:7px;min-width:0;background:var(--cd-bg);border-radius:11px;padding:10px; }
-.cd-contribution-grid { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;min-width:0; }
-.cd-contribution-person { display:grid;align-content:start;gap:5px;min-width:0;background:var(--cd-surface);border:1px solid var(--cd-line);border-radius:9px;padding:8px; }
-.cd-contribution-person > span { display:flex;align-items:center;gap:5px;min-width:0;color:var(--cd-muted);font-size:12px;font-weight:650;overflow-wrap:anywhere; }
-.cd-contribution-person > strong { min-width:0;font-size:19px;font-weight:720;letter-spacing:-.02em;overflow-wrap:anywhere;font-variant-numeric:tabular-nums; }
+.cd-contribution-grid { display:grid;grid-template-columns:minmax(0,1fr);gap:0;min-width:0;background:var(--cd-surface);border:1px solid var(--cd-line);border-radius:9px; }
+.cd-contribution-person { container-type:inline-size;display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:center;gap:8px;min-width:0;min-height:44px;padding:7px 8px; }
+.cd-contribution-person + .cd-contribution-person { border-top:1px solid var(--cd-line); }
+.cd-contribution-person .cd-route { gap:5px;font-size:12px;line-height:1.2; }
+.cd-contribution-person .cd-route-party { gap:4px; }
+.cd-contribution-person .cd-route-arrow { width:13px; }
+.cd-contribution-person > strong { min-width:0;font-size:17px;font-size:min(17px,calc(42cqi / var(--cd-deposit-width,6)));font-weight:720;letter-spacing:-.02em;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums; }
+.cd-contribution-none { display:flex;align-items:center;gap:5px;min-width:0;color:var(--cd-muted);font-size:12px;font-weight:650; }
+.cd-contribution-none > span:last-child { min-width:0;overflow-wrap:anywhere; }
+.cd-contribution-none small { display:block;font-size:10px;font-weight:500;line-height:1.2; }
 .cd-contribution-total { display:flex;align-items:center;justify-content:space-between;gap:7px;min-width:0;color:var(--cd-muted);font-size:12px; }
 .cd-contribution-total > strong { color:var(--cd-text);font-size:15px;max-width:60%;text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums; }
 .cd-detail-credit-label { display:block;color:var(--cd-muted);font-size:11px;font-weight:550;letter-spacing:0; }

@@ -368,6 +368,17 @@ try {
   assert.equal(snapshot.movements.at(-1).jointMode,"joint-contributions");
   assert.equal(snapshot.movements.at(-1).creditedTo,"first");
   assert.deepEqual(balances(snapshot.movements),{first:1000,second:-1000,joint:0});
+  // A zero second deposit must not be presented as a second actual transfer.
+  const oneSidedId=snapshot.movements.at(-1).id;
+  await button("Historial").click();
+  assert.equal(await page.locator('[data-movement-id="'+oneSidedId+'"] .cd-movement-parties').innerText(),"Sam → Conjunta");
+  await button("Ver Liquidación: Compra personal adelantada").click();
+  await checkModal("joint-single-detail",true);
+  assert.equal(await dialog().getByLabel("Sam a Conjunta",{exact:true}).count(),1);
+  assert.equal(await dialog().getByLabel("Alex a Conjunta",{exact:true}).count(),0);
+  assert.match(await dialog().locator('[data-contribution="first"]').innerText(),/Alex\s+Sin ingreso\s+0,00/);
+  await button("Cerrar").click();
+  await page.getByRole("button",{name:/^Pendientes/}).click();
   await button("Liquidar Compra personal adelantada").click();
   assert.equal(await dialog().getByLabel("Importe (€)").inputValue(),"10,00");
   await button("Guardar pago").click();
@@ -407,22 +418,39 @@ try {
   await layout();
   await screenshot("joint-payment-dark");
   await page.emulateMedia({colorScheme:"light"});
+  // Regression for the reported example: 50 + 10 goes into the joint account,
+  // but only 20 of personal debt is settled. Both actual payments are shown.
+  await totalInput().fill("60,00");
+  assert.match(await planCell("second").innerText(),/50,00/);
+  assert.match(await planCell("first").innerText(),/10,00/);
   await button("Guardar pago").click();
   await dialog().waitFor({state:"hidden"});
-  assert.equal(snapshot.movements.at(-1).cents,7000);
-  assert.equal(snapshot.movements.at(-1).counterpartyCents,3000);
+  assert.equal(snapshot.movements.at(-1).cents,5000);
+  assert.equal(snapshot.movements.at(-1).counterpartyCents,1000);
   assert.equal(snapshot.movements.at(-1).jointMode,"joint-contributions");
   assert.deepEqual(balances(snapshot.movements),{first:0,second:0,joint:0});
+  const twoSidedId=snapshot.movements.at(-1).id;
   await button("Historial").click();
+  assert.equal(await page.locator('[data-movement-id="'+twoSidedId+'"] .cd-movement-parties').innerText(),"Sam y Alex → Conjunta");
   await button("Ver Liquidación: Aportaciones a la conjunta").click();
   await checkModal("adjusted-detail",true);
-  assert.match(await dialog().locator('[data-contribution="second"]').innerText(),/70,00/);
-  assert.match(await dialog().getByLabel("Ingresos en la conjunta").innerText(),/Total a la conjunta\s+100,00/);
+  const jointDetail=dialog().getByLabel("Ingresos en la conjunta");
+  assert.equal(await jointDetail.getByLabel("Sam a Conjunta",{exact:true}).count(),1);
+  assert.equal(await jointDetail.getByLabel("Alex a Conjunta",{exact:true}).count(),1);
+  assert.equal(await dialog().locator(".cd-route").count(),2);
+  assert.match(await dialog().locator('[data-contribution="second"]').innerText(),/50,00/);
+  assert.match(await dialog().locator('[data-contribution="first"]').innerText(),/10,00/);
+  assert.match(await jointDetail.innerText(),/Total a la conjunta\s+60,00/);
+  assert.match(await dialog().locator(".cd-detail-top").innerText(),/20,00.*\nLiquidado/);
+  await page.emulateMedia({colorScheme:"dark"});
+  await layout();
+  await screenshot("joint-detail-dark");
+  await page.emulateMedia({colorScheme:"light"});
   await button("Editar").click();
-  assert.equal(await totalInput().inputValue(),"100,00");
+  assert.equal(await totalInput().inputValue(),"60,00");
   assert.equal(await targetInput().inputValue(),"20,00");
-  assert.match(await planCell("second").innerText(),/70,00/);
-  assert.match(await planCell("first").innerText(),/30,00/);
+  assert.match(await planCell("second").innerText(),/50,00/);
+  assert.match(await planCell("first").innerText(),/10,00/);
   await button("Guardar pago").click();
   await dialog().waitFor({state:"hidden"});
 
@@ -506,6 +534,17 @@ try {
   await checkModal("detail-long",true);
   await button("Editar").click();
   await checkModal("edit-expense",true);
+  await button("Cerrar").click();
+  await button("Liquidar Compra de importe elevado con nombres largos").click();
+  await selectValue("Forma de pago","joint-contributions");
+  await totalInput().fill("1999999,98");
+  await targetInput().fill("0,01");
+  await button("Guardar pago").click();
+  await dialog().waitFor({state:"hidden"});
+  await button("Historial").click();
+  await button("Ver Liquidación: Compra de importe elevado con nombres largos").click();
+  await checkModal("joint-detail-long",true);
+  assert.equal(await dialog().locator(".cd-contribution-person .cd-route").count(),2);
   await button("Cerrar").click();
   // Reciprocal expenses can still be closed without a transfer.
   snapshot={...empty(),names:{first:"Alex",second:"Sam"},revision:randomUUID()};

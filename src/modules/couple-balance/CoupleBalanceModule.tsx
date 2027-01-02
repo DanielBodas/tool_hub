@@ -163,10 +163,15 @@ function SettlementResult({ method, names, debtor, creditor, credit, entered, li
 function ContributionBreakdown({ names, debtor, creditor, plan }: { names: Names; debtor: Account; creditor: Account; plan: ReturnType<typeof jointDeposits> }) {
   return <div className="cd-contribution-breakdown" aria-label="Ingresos en la conjunta">
     <div className="cd-contribution-grid">
-      {([[debtor, plan?.debtorCents], [creditor, plan?.creditorCents]] as const).map(([account, cents]) => <div key={account} className="cd-contribution-person" data-contribution={account}>
-        <span><AccountMark account={account} names={names} small/>{accountName(names, account)}</span>
-        <strong>{cents === undefined ? "—" : money(cents)}</strong>
-      </div>)}
+      {([[debtor, plan?.debtorCents], [creditor, plan?.creditorCents]] as const).map(([account, cents]) => {
+        const formatted = cents === undefined ? "—" : money(cents);
+        return <div key={account} className="cd-contribution-person" data-contribution={account}>
+          {cents !== undefined && cents > 0
+            ? <AccountRoute from={account} to="joint" names={names}/>
+            : <span className="cd-contribution-none"><AccountMark account={account} names={names} small/><span>{accountName(names, account)}<small>{cents === 0 ? "Sin ingreso" : "Importe no disponible"}</small></span></span>}
+          <strong style={{ "--cd-deposit-width": formatted.length * .65 } as CSSProperties}>{formatted}</strong>
+        </div>;
+      })}
     </div>
     <div className="cd-contribution-total"><span>Total a la conjunta</span><strong>{plan ? money(plan.totalCents) : "—"}</strong></div>
   </div>;
@@ -404,7 +409,10 @@ export function CoupleBalanceModule() {
             const status = entry.kind === "expense" && state ? expenseStatus(entry, state) : expenseType(entry);
             const partial = entry.kind === "expense" && remaining > 0 && remaining < entry.cents;
             const canPay = tab === "pending" && entry.kind === "expense" && remaining > 0 && !readOnly;
-            const direction = entry.kind === "expense" ? name(entry.to) + " debe a " + name(entry.from) : entry.kind === "transfer" ? name(entry.from) + " → " + name(entry.to) : "Sin transferencia";
+            const deposits = entry.kind === "transfer" ? paymentDeposits(entry) : null;
+            const direction = entry.kind === "expense" ? name(entry.to) + " debe a " + name(entry.from)
+              : entry.kind === "transfer" ? name(entry.from) + (deposits && deposits.creditorCents > 0 && entry.creditedTo ? " y " + name(entry.creditedTo) : "") + " → " + name(entry.to)
+              : "Sin transferencia";
             const category = entry.kind === "expense" ? entry.to === "joint" ? "joint" : "personal" : "payment";
             return <article className="cd-movement" key={entry.id} data-movement-id={entry.id} data-kind={entry.kind} data-status={entry.kind === "expense" ? remaining === 0 ? "done" : partial ? "partial" : "pending" : "recorded"}>
               <button className="cd-movement-main" aria-label={"Ver " + entry.concept} onClick={() => open({ type: "detail", id: entry.id })}>
@@ -464,7 +472,7 @@ export function CoupleBalanceModule() {
       </div>}
       {modal.type === "detail" && detail && <div className="cd-form">
         <div className="cd-detail-top"><div><strong>{detail.concept}</strong><p className="cd-hint">{dateLabel(detail.date)} · {expenseType(detail)}</p></div>{detail.kind !== "offset" && <span>{money(accountingCents(detail))}{detail.kind === "transfer" && detail.jointMode && <small className="cd-detail-credit-label">Liquidado</small>}</span>}</div>
-        {detail.kind === "expense" ? <div className="cd-detail-summary"><div><span>Pagó</span><strong className="cd-detail-identity"><AccountMark account={detail.from} names={names} small/><span>{name(detail.from)}</span></strong></div><div><span>Correspondía a</span><strong className="cd-detail-identity"><AccountMark account={detail.to} names={names} small/><span>{name(detail.to)}</span></strong></div></div> : detail.kind === "transfer" ? <AccountRoute from={detail.from} to={detail.to} names={names}/> : null}
+        {detail.kind === "expense" ? <div className="cd-detail-summary"><div><span>Pagó</span><strong className="cd-detail-identity"><AccountMark account={detail.from} names={names} small/><span>{name(detail.from)}</span></strong></div><div><span>Correspondía a</span><strong className="cd-detail-identity"><AccountMark account={detail.to} names={names} small/><span>{name(detail.to)}</span></strong></div></div> : detail.kind === "transfer" && !detail.jointMode ? <AccountRoute from={detail.from} to={detail.to} names={names}/> : null}
         {detail.kind === "expense" && (() => {
           const state = reconciled.expenses.get(detail.id) ?? { remaining: detail.cents, allocations: [] };
           return <>
