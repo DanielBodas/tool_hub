@@ -527,20 +527,22 @@ export function CoupleBalanceModule() {
         {transfers.length ? <>
           <div className="cd-global-modebar">
             <button type="button" className="cd-global-minimum-switch" role="switch" aria-label="Simplificar transferencias" aria-checked={useMinimum} disabled={busy || !minimumProposal} onClick={()=>{setGlobalSimplified(v=>!v);setModalError("");}}>
-              <span className="cd-global-minimum-text"><strong>Simplificar todo</strong><small>{minimumProposal ? useMinimum && minimumPlan ? minimumCount + (minimumCount===1 ? " transferencia" : " transferencias") + " · Sin retirar dinero" : minimumDefaultCount<transfers.length ? transfers.length+" → "+minimumDefaultCount+" transferencias" : "Sin retirar de la conjunta" : "Ya es el mínimo"}</small></span><span className="cd-global-switch-track" aria-hidden="true"><span/></span>
+              <span className="cd-global-minimum-text"><strong>Simplificar todo</strong><small>{minimumProposal ? useMinimum && minimumPlan ? minimumCount + (minimumCount===1 ? " pago" : " pagos") : minimumDefaultCount<transfers.length ? transfers.length+" → "+minimumDefaultCount+" pagos" : "Sin retirar" : "Ya es el mínimo"}</small></span><span className="cd-global-switch-track" aria-hidden="true"><span/></span>
             </button>
           </div>
           <div className="cd-global-plan-area" data-count={transfers.length} data-minimum={useMinimum} data-available={!!minimumProposal}>
             {useMinimum ? <div className="cd-global-minimum" aria-label="Transferencias simplificadas">
-              <div className="cd-global-actual" aria-label="Movimientos reales" aria-live="polite">
-                {minimumPlan ? minimumCount>0 ? ([...(["first","second"] as const)].sort((a,b)=>minimumPlan.deposits[b]-minimumPlan.deposits[a])).map(account=><div key={account} className="cd-global-actual-row" data-actual-transfer={minimumPlan.deposits[account]>0?account:undefined} data-zero={minimumPlan.deposits[account]===0}><AccountRoute from={account} to="joint" names={names}/><strong>{money(minimumPlan.deposits[account])}</strong></div>) : <div className="cd-global-no-transfers"><CircleCheck size={19}/><span>Sin transferencias necesarias</span></div> : <div className="cd-global-no-transfers cd-global-error">Revisa el importe total.</div>}
-              </div>
-              <div className="cd-global-total-input">
-                <label htmlFor="cd-minimum-total">Total a ingresar</label>
-                <span className="cd-amount-control cd-global-row-amount"><input id="cd-minimum-total" aria-label="Total simplificado a la conjunta (€)" value={minimumValue} inputMode="decimal" maxLength={10} data-long={minimumValue.length>7} aria-invalid={!minimumPlan} disabled={busy || readOnly || minimumProposal?.debts.length===0} onChange={event=>{setGlobalMinimumDraft(event.target.value);setModalError("");}} onBlur={()=>{if(minimumCents!==null)setGlobalMinimumDraft(inputAmount(minimumCents));}}/><span aria-hidden="true">€</span></span>
+              <div className="cd-global-joint-panel">
+                <div className="cd-global-total-input">
+                  <label htmlFor="cd-minimum-total"><AccountMark account="joint" names={names} small/>Total a la conjunta</label>
+                  <span className="cd-amount-control cd-global-row-amount"><input id="cd-minimum-total" aria-label="Total simplificado a la conjunta (€)" value={minimumValue} inputMode="decimal" maxLength={10} data-long={minimumValue.length>7} aria-invalid={!minimumPlan} disabled={busy || readOnly || minimumProposal?.debts.length===0} onChange={event=>{setGlobalMinimumDraft(event.target.value);setModalError("");}} onBlur={()=>{if(minimumCents!==null)setGlobalMinimumDraft(inputAmount(minimumCents));}}/><span aria-hidden="true">€</span></span>
+                </div>
+                <div className="cd-global-actual" aria-label="Movimientos reales" aria-live="polite">
+                  {minimumPlan ? minimumCount>0 ? (["first","second"] as const).map(account=><div key={account} className="cd-global-actual-row" aria-label={name(account)+" a Conjunta"} data-actual-transfer={minimumPlan.deposits[account]>0?account:undefined} data-zero={minimumPlan.deposits[account]===0}><span className="cd-global-contributor"><AccountMark account={account} names={names} small/><span title={name(account)}>{name(account)}</span></span><strong>{money(minimumPlan.deposits[account])}</strong></div>) : <div className="cd-global-no-transfers"><CircleCheck size={18}/><span>Sin transferencias necesarias</span></div> : <div className="cd-global-no-transfers cd-global-error">Revisa el importe total.</div>}
+                </div>
               </div>
               <div className="cd-global-allocation" aria-label="Deudas que se compensan">
-                <span className="cd-global-allocation-title">Deudas compensadas</span>
+                <span className="cd-global-allocation-title">Compensa</span>
                 {transfers.map(transfer=>{
                   const settled=(transfer.from==="joint"?minimumPlan?.offsetCents??0:0)+(minimumPlan?.legs.find(leg=>leg.debt.from===transfer.from&&leg.debt.to===transfer.to)?.settledCents??0);
                   return <div key={transfer.from+transfer.to} className="cd-global-allocation-row"><span title={name(transfer.from)+" debe a "+name(transfer.to)}>{name(transfer.from)} → {name(transfer.to)}</span><strong>{minimumPlan ? (settled<transfer.cents ? money(settled)+" de " : "")+money(transfer.cents) : "—"}</strong></div>;
@@ -578,10 +580,10 @@ export function CoupleBalanceModule() {
                       <label className="cd-global-amount"><span className="cd-amount-control cd-global-row-amount"><input aria-label={amountLabel+" "+name(transfer.from)+" a "+name(transfer.to)+" (€)"} aria-invalid={!row.valid} value={value} inputMode="decimal" maxLength={10} disabled={inputDisabled} data-long={value.length>7} onChange={event=>patchGlobal(key,{[method]:event.target.value})} onBlur={()=>{if(row.cents!==null)patchGlobal(key,{[method]:inputAmount(row.cents)});}}/><span aria-hidden="true">€</span></span><span className="cd-global-total-label" data-visible={split}>Total conjunta</span></label>
                     </div>
                     <div className="cd-global-row-footer">
-                      {canAdjust ? <label className="cd-global-method-select" data-adjusted={adjusted}><select aria-label={"Forma de pago: "+debtLabel} value={method} disabled={inputDisabled} onChange={event=>patchGlobal(key,{method:event.target.value as GlobalPaymentChoice["method"]})}>
-                        <option value="direct">{transfer.from==="joint"?"Reembolso":"Pago directo"}</option>
-                        <option value="contributions">A la conjunta</option>
-                      </select><ChevronDown size={13} aria-hidden="true"/></label> : <span className="cd-global-fixed">Ingreso</span>}
+                      {canAdjust ? <div className="cd-global-method-buttons" role="group" aria-label={"Forma de pago: "+debtLabel}>
+                        <button type="button" data-method="direct" aria-pressed={!adjusted} disabled={inputDisabled} onClick={()=>patchGlobal(key,{method:"direct"})}>{transfer.from==="joint"?"Reembolso":"Directo"}</button>
+                        <button type="button" data-method="contributions" aria-pressed={adjusted} disabled={inputDisabled} onClick={()=>patchGlobal(key,{method:"contributions"})}>Conjunta</button>
+                      </div> : <span className="cd-global-fixed">Ingreso a conjunta</span>}
                       {(adjusted || remaining>0 && included) && <span className="cd-global-debt-note" title={debtLabel+" · "+money(transfer.cents)}>{adjusted ? name(transfer.from)+" → "+name(transfer.to)+" · " : "Deuda · "}{money(transfer.cents)}</span>}
                     </div>
                   </div>
@@ -589,17 +591,22 @@ export function CoupleBalanceModule() {
               })}
             </div>}
           </div>
-          <label className="cd-global-date"><span>Fecha</span><input aria-label="Fecha del pago" type="date" value={globalDate} min="1900-01-01" max="9999-12-31" required disabled={busy || readOnly} onChange={event=>setGlobalDate(event.target.value)}/></label>
-          <div className="cd-global-breakdown-status" aria-label="Resultado de la liquidación" aria-live="polite">
-            <span>Liquidáis <strong>{globalSettles===undefined ? "—" : money(globalSettles)}</strong></span>
-            <span>Restan <strong data-cleared={globalRemaining===0}>{globalRemaining===undefined ? "—" : money(globalRemaining)}</strong></span>
+          <div className="cd-global-footer">
+            <label className="cd-global-date"><span>Fecha del pago</span><input aria-label="Fecha del pago" type="date" value={globalDate} min="1900-01-01" max="9999-12-31" required disabled={busy || readOnly} onChange={event=>setGlobalDate(event.target.value)}/></label>
+            <div className="cd-global-breakdown-status" aria-label="Resultado de la liquidación" aria-live="polite">
+              <span>Liquidáis <strong>{globalSettles===undefined ? "—" : money(globalSettles)}</strong></span>
+              <span>Restan <strong data-cleared={globalRemaining===0}>{globalRemaining===undefined ? "—" : money(globalRemaining)}</strong></span>
+            </div>
           </div>
           {modalFeedback}
-          {!readOnly && <button type="submit" className="cd-primary" disabled={!enabled||busy||stale||(useMinimum ? !minimumPlan : !globalValid||!payingRows.length)}>{busy ? "Guardando…" : useMinimum ? minimumCount===0?"Registrar compensación":minimumCount===1?"Registrar pago":"Registrar pagos" : payingRows.length === 1 ? "Registrar pago" : "Registrar pagos"}</button>}
+          {!readOnly && <div className="cd-global-actions">
+            <button type="button" className="cd-global-refund" aria-label="Registrar devolución" disabled={!enabled||busy||stale} onClick={() => open({ type: "entry", draft: { ...blank("transfer"), concept: "Devolución", newEntry: true } })}><Plus size={14}/> Devolución</button>
+            <button type="submit" className="cd-primary" aria-label={!busy && useMinimum && minimumCount===0?"Registrar compensación":undefined} disabled={!enabled||busy||stale||(useMinimum ? !minimumPlan : !globalValid||!payingRows.length)}>{busy ? "Guardando…" : useMinimum ? minimumCount===0?"Compensar":minimumCount===1?"Registrar pago":"Registrar pagos" : payingRows.length === 1 ? "Registrar pago" : "Registrar pagos"}</button>
+          </div>}
         </> : <div className="cd-global-zero"><CircleCheck size={23}/><div><strong>{openCount ? "Sin transferencias necesarias" : "Todo compensado"}</strong><p>{openCount ? "Los gastos pendientes se contrarrestan. Puedes cerrarlos por compensación sin mover dinero." : "No hay importes pendientes."}</p></div></div>}
         {pending === 0 && openCount > 0 && !readOnly && <button type="button" className="cd-primary" disabled={!enabled || busy || stale} onClick={() => void mutate({ revision, op: "save", entry: { id: crypto.randomUUID(), kind: "offset", date: today(), concept: "Compensación de gastos" } }, { type: "global" })}>Compensar pendientes</button>}
         {!transfers.length && modalFeedback}
-        {!readOnly && <button type="button" className="cd-global-refund" disabled={!enabled||busy||stale} onClick={() => open({ type: "entry", draft: { ...blank("transfer"), concept: "Devolución", newEntry: true } })}><Plus size={15}/> Registrar devolución</button>}
+        {!transfers.length && !readOnly && <button type="button" className="cd-global-refund" disabled={!enabled||busy||stale} onClick={() => open({ type: "entry", draft: { ...blank("transfer"), concept: "Devolución", newEntry: true } })}><Plus size={15}/> Registrar devolución</button>}
       </form>}
       {modal.type === "detail" && detail && <div className="cd-form">
         <div className="cd-detail-top"><div><strong>{detail.concept}</strong><p className="cd-hint">{dateLabel(detail.date)} · {expenseType(detail)}</p></div>{detail.kind !== "offset" && <span>{money(accountingCents(detail))}{detail.kind === "transfer" && detail.jointMode && <small className="cd-detail-credit-label">Liquidado</small>}</span>}</div>

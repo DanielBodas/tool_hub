@@ -91,7 +91,7 @@ try {
         if(arrow.left-from.right>9||to.left-arrow.right>9||arrow.left<from.right-1||to.left<arrow.right-1)issues.push("Transfer route has excessive gap or overlap");
         if(Math.abs((from.top+from.height/2)-(arrow.top+arrow.height/2))>1||Math.abs((to.top+to.height/2)-(arrow.top+arrow.height/2))>1)issues.push("Transfer items misaligned");
       }
-      for(const el of document.querySelectorAll("dialog[open] .cd-choice-option,dialog[open] .cd-transfer,dialog[open] .cd-detail-summary,dialog[open] .cd-global-total,dialog[open] .cd-form-actions,dialog[open] .cd-account,dialog[open] .cd-detail-top,dialog[open] .cd-contribution-breakdown,dialog[open] .cd-contribution-person,dialog[open] .cd-settlement-result,dialog[open] .cd-settlement-values > div,dialog[open] .cd-settlement-summary,dialog[open] .cd-settlement-result-head,dialog[open] .cd-settlement-status,dialog[open] .cd-method-option,dialog[open] .cd-global-payment,dialog[open] .cd-global-line,dialog[open] .cd-global-controls,dialog[open] .cd-global-result,dialog[open] .cd-global-modebar,dialog[open] .cd-global-minimum-switch,dialog[open] .cd-global-method-select,dialog[open] .cd-global-plan-area,dialog[open] .cd-global-total-input,dialog[open] .cd-global-actual-row,dialog[open] .cd-global-allocation-row,dialog[open] .cd-global-deposit-line,dialog[open] .cd-global-breakdown-status")) {
+      for(const el of document.querySelectorAll("dialog[open] .cd-choice-option,dialog[open] .cd-transfer,dialog[open] .cd-detail-summary,dialog[open] .cd-global-total,dialog[open] .cd-form-actions,dialog[open] .cd-account,dialog[open] .cd-detail-top,dialog[open] .cd-contribution-breakdown,dialog[open] .cd-contribution-person,dialog[open] .cd-settlement-result,dialog[open] .cd-settlement-values > div,dialog[open] .cd-settlement-summary,dialog[open] .cd-settlement-result-head,dialog[open] .cd-settlement-status,dialog[open] .cd-method-option,dialog[open] .cd-global-payment,dialog[open] .cd-global-line,dialog[open] .cd-global-controls,dialog[open] .cd-global-result,dialog[open] .cd-global-modebar,dialog[open] .cd-global-minimum-switch,dialog[open] .cd-global-method-buttons,dialog[open] .cd-global-plan-area,dialog[open] .cd-global-total-input,dialog[open] .cd-global-actual-row,dialog[open] .cd-global-allocation-row,dialog[open] .cd-global-deposit-line,dialog[open] .cd-global-breakdown-status")) {
         if(el.scrollWidth>el.clientWidth+1) issues.push("Overflow: "+(el.className || el.parentElement?.className)+" ("+el.scrollWidth+" > "+el.clientWidth+")");
       }
       for(const target of document.querySelectorAll("dialog[open] .cd-contribution-person .cd-route-party:last-child > span:last-child")){
@@ -100,6 +100,17 @@ try {
       }
       for(const stage of document.querySelectorAll("dialog[open] .cd-global-plan-area")){
         if(stage.scrollHeight>stage.clientHeight+1) issues.push("Transfer stage requires internal scrolling");
+      }
+      for(const methods of document.querySelectorAll("dialog[open] .cd-global-method-buttons")){
+        const buttons=[...methods.querySelectorAll("button")];
+        if(buttons.length!==2||buttons.filter(b=>b.getAttribute("aria-pressed")==="true").length!==1)issues.push("Invalid visible payment methods");
+        if(Math.abs(rect(buttons[0]).width-rect(buttons[1]).width)>1)issues.push("Unequal direct payment buttons");
+      }
+      const global=document.querySelector("dialog[open]:has(.cd-global-plan-area)");
+      if(global){
+        if(global.querySelector("select"))issues.push("Global payment method unexpectedly uses a dropdown");
+        const body=global.querySelector(".cd-sheet-body");
+        if(innerHeight>=568&&innerWidth<=430&&(rect(global).height>390||body.scrollHeight>body.clientHeight+1))issues.push("Global modal not compact enough for one glance");
       }
       for(const row of document.querySelectorAll("dialog[open] .cd-global-payment")){
         const route=row.querySelector(".cd-global-route-row .cd-route"),field=row.querySelector(".cd-global-row-amount");
@@ -522,8 +533,9 @@ try {
   const globalAmount=(from,to,adjusted=false)=>dialog().getByLabel((adjusted?"Total a la conjunta":"Importe")+" "+from+" a "+to+" (€)",{exact:true});
   const globalCell=(card,account)=>card.locator('[data-contribution="'+account+'"]');
   const globalResult=card=>card.locator(".cd-global-result");
-  const globalMethod=card=>card.getByRole("combobox",{name:/Forma de pago/});
-  const toggleMethod=async card=>{const sel=globalMethod(card);await sel.selectOption((await sel.inputValue())==="direct"?"contributions":"direct");};
+  const globalMethod=card=>card.getByRole("group",{name:/Forma de pago/});
+  const selectedMethod=card=>globalMethod(card).locator('button[aria-pressed="true"]').getAttribute("data-method");
+  const toggleMethod=async card=>{const method=await selectedMethod(card);await globalMethod(card).locator('button[data-method="'+(method==="direct"?"contributions":"direct")+'"]').click();};
   const simplify=()=>dialog().getByRole("switch",{name:"Simplificar transferencias"});
   const globalSummary=()=>dialog().getByLabel("Resultado de la liquidación");
   const globalDialogGeometry=()=>dialog().evaluate(el=>{const r=el.getBoundingClientRect();return [r.x,r.y,r.width,r.height,el.querySelector(".cd-sheet-body").scrollHeight]});
@@ -551,8 +563,8 @@ try {
     await waitForCentered();
     const before=await globalDialogGeometry();
     await toggleMethod(jointCard());
-    assert.equal(await globalMethod(jointCard()).inputValue(),"contributions");
-    assert.equal(await globalMethod(personalCard()).inputValue(),"direct");
+    assert.equal(await selectedMethod(jointCard()),"contributions");
+    assert.equal(await selectedMethod(personalCard()),"direct");
     assert.equal(await globalAmount("Conjunta","Alex",true).inputValue(),"40,00");
     assert.equal(await globalAmount("Sam","Alex").inputValue(),"130,00");
     assert.equal(await globalCell(jointCard(),"second").getByLabel("Sam a Conjunta",{exact:true}).count(),1);
