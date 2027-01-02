@@ -375,3 +375,19 @@ body:has(.cd-workspace) { height:100dvh;min-height:0;overflow:hidden; }
 .cd-global-breakdown-status { min-height:20px; }
 .cd-global-breakdown-status .cd-global-validation { flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
 .cd-global-payment:only-child { grid-row:1/-1; }
+/* Identical dimensions for the read-only total and editable contribution.
+   Keep the payment routes on a single line even on compact phones. */
+.cd-global-fields { grid-template-rows:65px;align-items:start; }
+.cd-global-fields > label,.cd-global-fields > .cd-global-read-total { grid-template-rows:16px 44px;gap:5px;min-height:65px; }
+.cd-global-fields > .cd-global-read-total > strong,.cd-global-fields .cd-amount-control,.cd-global-fields input[type=date] { height:44px;min-height:44px; }
+.cd-global-fields .cd-amount-control input { height:42px;min-height:42px; }
+.cd-global-payments { grid-template-rows:repeat(2,49px);height:100px; }
+.cd-global-payment { height:49px;min-height:49px; }
+.cd-global-payment:only-child { height:98px; }
+.cd-global-payment .cd-route { gap:4px;font-size:12px; }
+.cd-global-payment .cd-route-party { gap:4px; }
+.cd-global-payment .cd-route-party > span:last-child { white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+.cd-global-payment .cd-route-party:has(.cd-avatar[data-account=joint]) { flex-shrink:0; }
+.cd-global-payment .cd-route-arrow { width:13px; }
+.cd-global-payment .cd-avatar { width:20px;height:20px;flex:none; }
+@media (max-width:365px) { .cd-global-fields { grid-template-rows:65px 65px;gap:7px; } .cd-global-payment .cd-route { gap:3px;font-size:11px; } .cd-global-payment .cd-route-party { gap:3px; } .cd-global-payment .cd-avatar { width:17px;height:17px; } }

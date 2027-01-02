@@ -524,6 +524,7 @@ try {
     await page.setViewportSize(size);
     await waitForCentered();
     const before=await globalDialogGeometry();
+    const beforeParts=await dialog().locator(".cd-global-form > *").evaluateAll(els=>els.map(el=>[el.className,el.getBoundingClientRect().height]));
     await globalSwitch().click();
     assert.equal(await globalSwitch().getAttribute("aria-checked"),"true");
     assert.equal(await totalInput().inputValue(),"300,00");
@@ -535,7 +536,8 @@ try {
     assert.match(await globalBreakdown().innerText(),/40,00/);
     await layout();
     const after=await globalDialogGeometry();
-    assert.ok(after.every((value,i)=>Math.abs(value-before[i])<1.1),"Global switch moved the modal: "+JSON.stringify({before,after}));
+    const afterParts=await dialog().locator(".cd-global-form > *").evaluateAll(els=>els.map(el=>[el.className,el.getBoundingClientRect().height]));
+    assert.ok(after.every((value,i)=>Math.abs(value-before[i])<1.1),"Global switch moved the modal: "+JSON.stringify({before,after,beforeParts,afterParts}));
     await globalSwitch().click();
     assert.equal(await globalSwitch().getAttribute("aria-checked"),"false");
     assert.equal(await button("Registrar pagos").count(),1);
