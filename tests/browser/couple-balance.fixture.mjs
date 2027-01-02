@@ -126,8 +126,8 @@ try {
       for(const row of document.querySelectorAll("dialog[open] .cd-global-plan-area[data-count='2'] .cd-global-payment")){
         const method=row.querySelector(".cd-global-method-buttons"),field=row.querySelector(".cd-global-row-amount");
         const route=row.querySelector(".cd-global-result"),line=row.querySelector(".cd-global-line");
-        if(method&&field){const a=rect(method),b=rect(field),r=rect(route),l=rect(line);
-          if(a.top<b.bottom-1||Math.abs(a.left-l.left)>1||Math.abs(a.right-l.right)>1||Math.abs(b.right-l.right)>1||Math.abs(r.top-b.top)>1)issues.push("Global transfer amount or dedicated method row misaligned");
+        if(method&&field){const a=rect(method),b=rect(field),r=rect(route),l=rect(line),c=rect(row.querySelector(".cd-global-include"));
+          if(a.top<b.bottom-1||Math.abs(a.right-l.right)>1||Math.abs(b.right-l.right)>1||Math.abs(r.top-b.top)>1||a.left-c.right>9||Math.abs(a.top-c.top)>1)issues.push("Global transfer amount or dedicated method row misaligned");
         }
       }
       if(global){
@@ -923,7 +923,8 @@ try {
   for(const size of [{width:320,height:568},{width:390,height:844}]){
     await page.setViewportSize(size);
     await layout();
-    assert.ok(await dialog().locator(".cd-global-route-row .cd-route-party > span:last-child").evaluateAll(els=>els.every(el=>el.scrollWidth<=el.clientWidth+1)),"Typical participant names must remain fully readable");
+    const truncated=await dialog().locator(".cd-global-route-row .cd-route-party > span:last-child").evaluateAll(els=>els.filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>({name:el.textContent,width:el.clientWidth,needed:el.scrollWidth})));
+    assert.deepEqual(truncated,[],"Typical participant names must remain fully readable at "+size.width+"px");
   }
   await simplify().click();
   await checkModal("global-daniel-cristina-minimum",true);

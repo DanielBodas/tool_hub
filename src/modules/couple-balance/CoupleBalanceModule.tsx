@@ -559,10 +559,6 @@ export function CoupleBalanceModule() {
                 const inputDisabled = busy || readOnly || !included;
                 const remaining = transfer.cents - (included ? plan?.settledCents ?? 0 : 0);
                 return <section key={key} className="cd-global-payment" data-debt={key} data-included={included} data-adjusted={adjusted} aria-label={debtLabel}>
-                  <label className="cd-global-include" title={"Incluir "+debtLabel}>
-                    <input type="checkbox" checked={included} disabled={busy || readOnly} aria-label={"Incluir "+debtLabel} onChange={event=>patchGlobal(key,{excluded:!event.target.checked})}/>
-                    <span className="cd-global-check" aria-hidden="true"><Check size={13} strokeWidth={2.8}/></span>
-                  </label>
                   <div className="cd-global-line">
                     <div className="cd-global-result" aria-label={"Transferencias: "+debtLabel} aria-live="polite">
                       {adjusted && split ? <div className="cd-global-split">
@@ -580,10 +576,14 @@ export function CoupleBalanceModule() {
                       {!included || row.cents === 0 ? <span className="cd-global-context">Se queda pendiente</span> : !plan ? <span className="cd-global-context cd-global-error">Revisa el importe</span> : adjusted ? <span className="cd-global-debt-note" title={debtLabel+" · "+money(transfer.cents)}>Deuda: {name(transfer.from)} → {name(transfer.to)} · {money(transfer.cents)}</span> : remaining>0 ? <span className="cd-global-context">Quedan {money(remaining)}</span> : null}
                       {split && <span className="cd-global-total-label" data-visible="true">Total conjunta</span>}
                     </div>
+                    <label className="cd-global-include" title={"Incluir "+debtLabel}>
+                      <input type="checkbox" checked={included} disabled={busy || readOnly} aria-label={"Incluir "+debtLabel} onChange={event=>patchGlobal(key,{excluded:!event.target.checked})}/>
+                      <span className="cd-global-check" aria-hidden="true"><Check size={13} strokeWidth={2.8}/></span>
+                    </label>
                     <div className="cd-global-row-footer">
                       {canAdjust ? <div className="cd-method-options cd-global-method-buttons" role="group" aria-label={"Forma de pago: "+debtLabel}>
                         <button className="cd-method-option" type="button" data-method="direct" data-selected={!adjusted} aria-pressed={!adjusted} disabled={inputDisabled} onClick={()=>patchGlobal(key,{method:"direct"})}>{transfer.from==="joint"?"Reembolso":"Pago directo"}</button>
-                        <button className="cd-method-option" type="button" data-method="contributions" data-selected={adjusted} aria-pressed={adjusted} disabled={inputDisabled} onClick={()=>patchGlobal(key,{method:"contributions"})}>{transfer.from==="joint"?"Ajustar aportes":"Cuenta conjunta"}</button>
+                        <button className="cd-method-option" type="button" data-method="contributions" data-selected={adjusted} aria-pressed={adjusted} disabled={inputDisabled} onClick={()=>patchGlobal(key,{method:"contributions"})}>{transfer.from==="joint"?"Sin retirar":"Cuenta conjunta"}</button>
                       </div> : <span className="cd-global-fixed">Ingreso a conjunta</span>}
                     </div>
                   </div>
