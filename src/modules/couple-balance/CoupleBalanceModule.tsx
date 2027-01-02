@@ -509,7 +509,10 @@ export function CoupleBalanceModule() {
       </div>}
       {modal.type === "global" && <form className="cd-form cd-global-form" onSubmit={submitGlobal}>
         {transfers.length ? <>
-          <div className="cd-global-top"><span>Saldo pendiente</span><strong>{formattedPending}</strong></div>
+          <div className="cd-global-top">
+            <div className="cd-global-top-balance"><span>Saldo pendiente</span><strong>{formattedPending}</strong></div>
+            <label className="cd-global-date"><span>Fecha del pago</span><input aria-label="Fecha del pago" type="date" value={globalDate} min="1900-01-01" max="9999-12-31" required disabled={busy || readOnly} onChange={event=>setGlobalDate(event.target.value)}/></label>
+          </div>
           <div className="cd-global-payments" aria-label="Pagos pendientes">
             {globalRows.map(row => {
               const {transfer,key,method,value,plan,included,canAdjust} = row;
@@ -523,6 +526,7 @@ export function CoupleBalanceModule() {
               const inputDisabled = busy || readOnly || !included;
               const switchLabel = transfer.from === "joint" ? "Sin retirar dinero" : "Vía conjunta";
               const remaining = transfer.cents - (included ? plan?.settledCents ?? 0 : 0);
+              const modeLabel = adjusted ? "Aportes" : transfer.from === "joint" ? "Reembolso" : "Directo";
               return <section key={key} className="cd-global-payment" data-debt={key} data-included={included} data-adjusted={adjusted} aria-label={debtLabel}>
                 <label className="cd-global-include" title={"Incluir "+debtLabel}>
                   <input type="checkbox" checked={included} disabled={busy || readOnly} aria-label={"Incluir "+debtLabel} onChange={event=>patchGlobal(key,{excluded:!event.target.checked})}/>
@@ -532,29 +536,24 @@ export function CoupleBalanceModule() {
                   <div className="cd-global-result" aria-label={"Transferencias: "+debtLabel} aria-live="polite">
                     {adjusted && split ? <>
                       {([contributor,other] as const).map(account => <div key={account} className="cd-global-deposit-line" data-contribution={account} aria-label={name(account)+" a Conjunta"}>
-                        <AccountMark account={account} names={names} small/><span title={name(account)}>{name(account)}</span><strong>{money(plan!.deposits[account as "first" | "second"])}</strong>
+                        <span title={name(account)}>{name(account)}</span><strong>{money(plan!.deposits[account as "first" | "second"])}</strong>
                       </div>)}
                     </> : <>
                       <div className="cd-global-route-row" data-contribution={adjusted ? contributor : undefined}><AccountRoute from={adjusted ? contributor : transfer.from} to={adjusted ? "joint" : transfer.to} names={names}/></div>
-                      <span className="cd-global-context" data-contribution={adjusted ? other : undefined}>
-                        {!included || row.cents === 0 ? "Se queda pendiente" : !plan ? "Revisa el importe" : adjusted ? name(other)+" no ingresa" : transfer.from === "joint" ? "Reembolso" : transfer.to === "joint" ? "Ingreso" : "Pago directo"}
-                      </span>
+                      {!included || row.cents === 0 ? <span className="cd-global-context">Se queda pendiente</span> : !plan ? <span className="cd-global-context cd-global-error">Revisa el importe</span> : adjusted ? <span className="cd-global-context" data-contribution={other}>{name(other)} no ingresa</span> : remaining>0 ? <span className="cd-global-context">Quedan {money(remaining)}</span> : null}
                     </>}
+                    {adjusted && <span className="cd-global-debt-note" title={debtLabel+" · "+money(transfer.cents)}>Deuda: {name(transfer.from)} → {name(transfer.to)} · {money(transfer.cents)}</span>}
                   </div>
-                  <label className="cd-global-amount"><span>{adjusted ? "Total conjunta" : "Importe"}</span><span className="cd-amount-control cd-global-row-amount"><input aria-label={amountLabel+" "+name(transfer.from)+" a "+name(transfer.to)+" (€)"} aria-invalid={!row.valid} value={value} inputMode="decimal" maxLength={10} disabled={inputDisabled} data-long={value.length>7} onChange={event=>patchGlobal(key,{[method]:event.target.value})} onBlur={()=>{if(row.cents!==null)patchGlobal(key,{[method]:inputAmount(row.cents)});}}/><span aria-hidden="true">€</span></span></label>
-                </div>
-                <div className="cd-global-options">
-                  {canAdjust ? <button type="button" className="cd-global-switch" role="switch" aria-label={switchLabel+": "+debtLabel} aria-checked={adjusted} disabled={inputDisabled} onClick={()=>patchGlobal(key,{method:adjusted?"direct":"contributions"})}>
-                    <span className="cd-global-switch-track" aria-hidden="true"><span/></span><span>{switchLabel}</span>
-                  </button> : <span className="cd-global-fixed">Cuenta conjunta</span>}
-                  <span className="cd-global-debt-note" title={adjusted ? debtLabel+" · "+money(transfer.cents) : undefined}>
-                    {adjusted ? <><span>Deuda: {name(transfer.from)} → {name(transfer.to)}</span><strong>{money(transfer.cents)}</strong></> : remaining>0 ? <><span>Por liquidar</span><strong>{money(remaining)}</strong></> : null}
-                  </span>
+                  <div className="cd-global-controls">
+                    <label className="cd-global-amount"><span className="cd-global-total-label" data-visible={split}>Total conjunta</span><span className="cd-amount-control cd-global-row-amount"><input aria-label={amountLabel+" "+name(transfer.from)+" a "+name(transfer.to)+" (€)"} aria-invalid={!row.valid} value={value} inputMode="decimal" maxLength={10} disabled={inputDisabled} data-long={value.length>7} onChange={event=>patchGlobal(key,{[method]:event.target.value})} onBlur={()=>{if(row.cents!==null)patchGlobal(key,{[method]:inputAmount(row.cents)});}}/><span aria-hidden="true">€</span></span></label>
+                    {canAdjust ? <button type="button" className="cd-global-switch" role="switch" aria-label={switchLabel+": "+debtLabel} aria-checked={adjusted} title={adjusted ? "Cambiar a "+(transfer.from==="joint"?"reembolso":"pago directo") : "Compensar mediante aportaciones a la conjunta"} disabled={inputDisabled} onClick={()=>patchGlobal(key,{method:adjusted?"direct":"contributions"})}>
+                      <span>{modeLabel}</span><span className="cd-global-switch-track" aria-hidden="true"><span/></span>
+                    </button> : <span className="cd-global-fixed">Ingreso</span>}
+                  </div>
                 </div>
               </section>;
             })}
           </div>
-          <label className="cd-global-date">Fecha del pago<input aria-label="Fecha del pago" type="date" value={globalDate} min="1900-01-01" max="9999-12-31" required disabled={busy || readOnly} onChange={event=>setGlobalDate(event.target.value)}/></label>
           <div className="cd-global-breakdown-status" aria-label="Resultado de la liquidación" aria-live="polite">
             <span>Liquidáis <strong>{globalSettles===undefined ? "—" : money(globalSettles)}</strong></span>
             <span>Restan <strong data-cleared={globalRemaining===0}>{globalRemaining===undefined ? "—" : money(globalRemaining)}</strong></span>

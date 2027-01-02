@@ -91,12 +91,16 @@ try {
         if(arrow.left-from.right>9||to.left-arrow.right>9||arrow.left<from.right-1||to.left<arrow.right-1)issues.push("Transfer route has excessive gap or overlap");
         if(Math.abs((from.top+from.height/2)-(arrow.top+arrow.height/2))>1||Math.abs((to.top+to.height/2)-(arrow.top+arrow.height/2))>1)issues.push("Transfer items misaligned");
       }
-      for(const el of document.querySelectorAll("dialog[open] .cd-choice-option,dialog[open] .cd-transfer,dialog[open] .cd-detail-summary,dialog[open] .cd-global-total,dialog[open] .cd-form-actions,dialog[open] .cd-account,dialog[open] .cd-detail-top,dialog[open] .cd-contribution-breakdown,dialog[open] .cd-contribution-person,dialog[open] .cd-settlement-result,dialog[open] .cd-settlement-values > div,dialog[open] .cd-settlement-summary,dialog[open] .cd-settlement-result-head,dialog[open] .cd-settlement-status,dialog[open] .cd-method-option,dialog[open] .cd-global-payment,dialog[open] .cd-global-line,dialog[open] .cd-global-options,dialog[open] .cd-global-deposit-line,dialog[open] .cd-global-breakdown-status")) {
+      for(const el of document.querySelectorAll("dialog[open] .cd-choice-option,dialog[open] .cd-transfer,dialog[open] .cd-detail-summary,dialog[open] .cd-global-total,dialog[open] .cd-form-actions,dialog[open] .cd-account,dialog[open] .cd-detail-top,dialog[open] .cd-contribution-breakdown,dialog[open] .cd-contribution-person,dialog[open] .cd-settlement-result,dialog[open] .cd-settlement-values > div,dialog[open] .cd-settlement-summary,dialog[open] .cd-settlement-result-head,dialog[open] .cd-settlement-status,dialog[open] .cd-method-option,dialog[open] .cd-global-payment,dialog[open] .cd-global-line,dialog[open] .cd-global-controls,dialog[open] .cd-global-result,dialog[open] .cd-global-top,dialog[open] .cd-global-switch,dialog[open] .cd-global-deposit-line,dialog[open] .cd-global-breakdown-status")) {
         if(el.scrollWidth>el.clientWidth+1) issues.push("Overflow: "+(el.className || el.parentElement?.className)+" ("+el.scrollWidth+" > "+el.clientWidth+")");
       }
       for(const target of document.querySelectorAll("dialog[open] .cd-contribution-person .cd-route-party:last-child > span:last-child")){
         const r=document.createRange();r.selectNodeContents(target);
         if(r.getClientRects().length!==1||r.getBoundingClientRect().width>target.getBoundingClientRect().width+1) issues.push("Joint destination wraps: "+target.textContent);
+      }
+      for(const row of document.querySelectorAll("dialog[open] .cd-global-payment")){
+        const route=row.querySelector(".cd-global-route-row .cd-route"),field=row.querySelector(".cd-global-row-amount");
+        if(route&&field){const a=rect(route),b=rect(field);if(Math.abs((a.top+a.height/2)-(b.top+b.height/2))>5) issues.push("Global route and amount misaligned");}
       }
       for(const el of document.querySelectorAll("dialog[open] .cd-settlement-values > div,dialog[open] .cd-settlement-summary,dialog[open] .cd-settlement-result-head")) {
         if(el.scrollHeight>el.clientHeight+1) issues.push("Vertical overflow: "+(el.className || el.parentElement?.className)+" ("+el.scrollHeight+" > "+el.clientHeight+")");
@@ -552,6 +556,7 @@ try {
   await page.setViewportSize({width:390,height:844});
   await globalMethod(jointCard()).click();
   await checkModal("global-adjusted",true);
+  assert.equal(await dialog().locator(".cd-global-total-label[data-visible=true]").count(),0);
   await page.emulateMedia({colorScheme:"dark"});
   await screenshot("global-adjusted-dark");
   await page.emulateMedia({colorScheme:"light"});
@@ -559,6 +564,7 @@ try {
   assert.match(await globalCell(jointCard(),"second").innerText(),/90,00/);
   assert.match(await globalCell(jointCard(),"first").innerText(),/50,00/);
   await checkModal("global-adjusted-split",true);
+  assert.equal(await dialog().locator(".cd-global-total-label[data-visible=true]").count(),1);
   await globalAmount("Conjunta","Alex",true).fill("20,00");
   assert.equal(await globalAmount("Conjunta","Alex",true).inputValue(),"20,00");
   assert.match(await globalCell(jointCard(),"first").innerText(),/Alex no ingresa/);
