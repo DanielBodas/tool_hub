@@ -69,15 +69,16 @@ function AccountMark({ account, names, small = false }: { account: Account; name
 type AccountOption = { account: Account; label?: string };
 const allAccountOptions: AccountOption[] = accounts.map(account => ({ account }));
 
-// One segmented, keyboard-accessible control for every account selection.
+// Equal, keyboard-accessible cards for every account selection.
 function AccountChoice({ label, names, value, options = allAccountOptions, disabled, onChange }: { label: string; names: Names; value: Account | ""; options?: AccountOption[]; disabled?: boolean; onChange: (value: Account) => void }) {
   return <fieldset className="cd-choice" disabled={disabled}>
     <legend>{label}</legend>
     <div className="cd-choice-row" data-options={options.length}>
       {options.map(({ account, label: optionLabel }) => <label key={account} className="cd-choice-option" data-selected={value === account} title={optionLabel ?? accountName(names, account)}>
         <input type="radio" name={label} value={account} checked={value === account} onChange={() => onChange(account)} required/>
-        <AccountMark account={account} names={names} small/>
+        <AccountMark account={account} names={names}/>
         <span className="cd-choice-name">{optionLabel ?? accountName(names, account)}</span>
+        <span className="cd-choice-check" aria-hidden="true"><Check size={12} strokeWidth={3}/></span>
       </label>)}
     </div>
   </fieldset>;
@@ -358,12 +359,13 @@ export function CoupleBalanceModule() {
       {modal.type === "entry" && <form className="cd-form" onSubmit={event => submitEntry(event, modal.draft)}>
         {(linked?.kind === "expense" || modal.draft.max !== undefined && modal.draft.kind === "transfer") && <div className="cd-pay-context">
           {linked?.kind === "expense" && <strong>{linked.concept}</strong>}
-          {modal.draft.from && modal.draft.to && <AccountRoute from={modal.draft.from} to={modal.draft.to} names={names}/>}
+          {personalRepayment ? <div className="cd-context-debt"><span>Deuda</span><AccountRoute from={personalRepayment.to} to={personalRepayment.from} names={names}/></div> : modal.draft.from && modal.draft.to && <AccountRoute from={modal.draft.from} to={modal.draft.to} names={names}/>}
         </div>}
         {personalRepayment && <div className="cd-destination">
           <AccountChoice label="Destino del pago" names={names} value={modal.draft.to} options={[{ account: personalRepayment.from }, { account: "joint", label: "Conjunta, por acuerdo" }]} disabled={busy} onChange={to => patchDraft(to === "joint" ? { to, creditedTo: personalRepayment.from as "first" | "second" } : { to: personalRepayment.from, creditedTo: undefined })}/>
-          {modal.draft.creditedTo && <p className="cd-hint">Se liquida la deuda con {name(modal.draft.creditedTo)} mediante un ingreso en la conjunta. No genera otra deuda.</p>}
+          <p className="cd-hint">Si elegís la conjunta, se liquida la deuda con {name(personalRepayment.from)} mediante un ingreso en la conjunta. No genera otra deuda.</p>
         </div>}
+        {modal.draft.kind === "transfer" && !modal.draft.expenseId && modal.draft.max === undefined && <p className="cd-hint">Registra solo una devolución o ingreso que ya se haya realizado.</p>}
         {!modal.draft.expenseId && <label>Concepto<input value={modal.draft.concept} required maxLength={120} placeholder={modal.draft.kind === "expense" ? "Ej. Supermercado" : "Devolución"} disabled={busy} onChange={event => patchDraft({ concept: event.target.value })}/></label>}
         <div className="cd-entry-fields">
           <label className="cd-entry-amount">Importe<span className="cd-amount-control">
@@ -376,8 +378,9 @@ export function CoupleBalanceModule() {
           <AccountChoice label={modal.draft.kind === "expense" ? "¿Quién pagó?" : "¿Desde qué cuenta?"} names={names} value={modal.draft.from} disabled={busy} onChange={from => patchDraft({ from, ...(from === modal.draft.to ? { to: "" } : {}) })}/>
           <AccountChoice label={modal.draft.kind === "expense" ? "¿A quién correspondía?" : "¿Quién recibió el dinero?"} names={names} value={modal.draft.to} disabled={busy} onChange={to => patchDraft({ to, ...(to === modal.draft.from ? { from: "" } : {}) })}/>
         </div>}
-        {modal.draft.kind === "expense" && modal.draft.from && modal.draft.to && <div className="cd-note">{name(modal.draft.to)} debe a {name(modal.draft.from)}{parseCents(modal.draft.amount) ? " " + money(parseCents(modal.draft.amount)!) : " el importe completo"}.</div>}
-        {modal.draft.kind === "transfer" && !modal.draft.creditedTo && !modal.draft.expenseId && modal.draft.max === undefined && <div className="cd-note">{modal.draft.from && modal.draft.to ? <>{name(modal.draft.from)} devuelve {parseCents(modal.draft.amount) ? money(parseCents(modal.draft.amount)!) : "el importe"} a {name(modal.draft.to)}. Se ajustan los saldos de las cuentas indicadas.</> : "Registra una devolución o ingreso que ya se haya realizado."}</div>}
+        {/* The field labels and highlighted cards explain the direction visually.
+            Announce the result to assistive technology without changing the dialog's size. */}
+        {!modal.draft.expenseId && modal.draft.max === undefined && <span className="cd-sr-only" role="status">{modal.draft.from && modal.draft.to ? modal.draft.kind === "expense" ? name(modal.draft.to) + " debe a " + name(modal.draft.from) : name(modal.draft.from) + " devuelve dinero a " + name(modal.draft.to) : ""}</span>}
         {modalFeedback}
         <div className="cd-form-actions"><button type="submit" className="cd-primary" disabled={busy || stale}>{busy ? "Guardando…" : modal.draft.kind === "transfer" ? "Guardar pago" : "Guardar gasto"}</button></div>
       </form>}

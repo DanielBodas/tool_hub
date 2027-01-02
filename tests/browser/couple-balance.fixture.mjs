@@ -95,6 +95,26 @@ try {
     await layout();
     await screenshot(name);
   };
+  // Account selection must not change the modal dimensions or the save
+  // button's position in the scrollable form. A mobile browser may scroll a
+  // radio into view, so measure the button relative to the scroll content.
+  const entryGeometry = () => page.evaluate(() => {
+    const modal=document.querySelector("dialog[open]");
+    const body=modal.querySelector(".cd-sheet-body");
+    const form=modal.querySelector("form");
+    const submit=modal.querySelector("button[type=submit]");
+    const r=modal.getBoundingClientRect(),b=body.getBoundingClientRect(),f=form.getBoundingClientRect(),s=submit.getBoundingClientRect();
+    return [r.x,r.y,r.width,r.height,body.scrollHeight,f.height,s.y-b.y+body.scrollTop,s.height];
+  });
+  const stable = async(before,label) => {
+    const after=await entryGeometry();
+    assert.ok(after.every((value,i)=>Math.abs(value-before[i])<1.1),label+" moved the entry form: "+JSON.stringify({before,after}));
+    await layout();
+  };
+  const waitForCentered = () => page.waitForFunction(()=>{
+    const r=document.querySelector("dialog[open]").getBoundingClientRect();
+    return Math.abs(r.x+r.width/2-innerWidth/2)<3&&Math.abs(r.y+r.height/2-innerHeight/2)<3&&r.top>=10&&r.bottom<=innerHeight-10;
+  });
   // The dialog must stay centered, inset from the viewport edges, and
   // scroll internally even in a short landscape or compact phone viewport.
   await button("Nuevo gasto").click();
@@ -121,13 +141,39 @@ try {
   assert.equal(await amount.inputValue(),"1234,50");
   const fieldAfter=await amount.boundingBox();
   assert.ok(Math.abs(fieldAfter.width-fieldBefore.width)<1);
-  const optionBefore=await accountGroup("¿Quién pagó?").locator(".cd-choice-option").first().boundingBox();
-  await selectValue("¿Quién pagó?","first");
-  await selectValue("¿A quién correspondía?","joint");
-  await selectValue("¿Quién pagó?","joint");
-  assert.equal(await accountGroup("¿A quién correspondía?").locator("input:checked").count(),0);
-  const optionAfter=await accountGroup("¿Quién pagó?").locator(".cd-choice-option").first().boundingBox();
-  assert.ok(Math.abs(optionBefore.width-optionAfter.width)<1&&Math.abs(optionBefore.height-optionAfter.height)<1);
+  assert.equal(await dialog().locator(".cd-note").count(),0);
+  // Try first selection, completing the pair, changing the choice, and a
+  // conflicting selection which resets the opposite group, in each viewport.
+  for(const size of screens) {
+    await page.setViewportSize(size);
+    await waitForCentered();
+    const before=await entryGeometry();
+    await selectValue("¿Quién pagó?","first");
+    await stable(before,"First payer");
+    await selectValue("¿A quién correspondía?","joint");
+    await stable(before,"Completing account pair");
+    await selectValue("¿Quién pagó?","second");
+    await stable(before,"Changing payer");
+    await selectValue("¿Quién pagó?","joint");
+    assert.equal(await accountGroup("¿A quién correspondía?").locator("input:checked").count(),0);
+    await stable(before,"Clearing a conflicting destination");
+    await selectValue("¿A quién correspondía?","second");
+    await stable(before,"Selecting a new destination");
+    assert.equal(await dialog().locator(".cd-choice-option[data-selected=true]").count(),2);
+  }
+  await page.setViewportSize({width:390,height:844});
+  await waitForCentered();
+  await dialog().getByLabel("Concepto").fill("Compra compartida");
+  await chooseAccount("¿Quién pagó?","Alex");
+  await chooseAccount("¿A quién correspondía?","Conjunta");
+  await page.waitForFunction(()=>{
+    const selected=[...document.querySelectorAll("dialog[open] .cd-choice-option[data-selected=true]")];
+    return selected.length===2&&selected.every(el=>getComputedStyle(el.querySelector(".cd-choice-check")).opacity==="1");
+  });
+  await screenshot("selection");
+  await page.emulateMedia({colorScheme:"dark"});
+  await screenshot("selection-dark");
+  await page.emulateMedia({colorScheme:"light"});
   await button("Cerrar").click();
   // PayPong uses the exact shared primary and surface tokens, not a bespoke palette.
   for(const scheme of ["light","dark"]) {
@@ -251,7 +297,9 @@ try {
   await button("Nuevo gasto").waitFor();
   await addExpense("Compra personal adelantada","30,00","Alex","Sam");
   await button("Liquidar Compra personal adelantada").click();
+  const personalGeometry=await entryGeometry();
   await selectValue("Destino del pago","joint");
+  await stable(personalGeometry,"Changing to joint repayment");
   await dialog().getByLabel("Importe (€)").fill("12,00");
   await dialog().getByText(/mediante un ingreso en la conjunta/).waitFor();
   await checkModal("joint-payment",true);
@@ -274,8 +322,11 @@ try {
   await button("Registrar devolución").click();
   await dialog().getByLabel("Concepto").fill("Reintegro de compra");
   await dialog().getByLabel("Importe (€)").fill("22,00");
+  const repaymentGeometry=await entryGeometry();
   await chooseAccount("¿Desde qué cuenta?","Sam");
+  await stable(repaymentGeometry,"Standalone repayment payer");
   await chooseAccount("¿Quién recibió el dinero?","Conjunta");
+  await stable(repaymentGeometry,"Standalone repayment destination");
   await checkModal("repayment",true);
   await button("Guardar pago").click();
   await dialog().waitFor({state:"hidden"});
@@ -295,8 +346,12 @@ try {
   await page.setViewportSize({width:320,height:568});
   await button("Nuevo gasto").click();
   await dialog().getByLabel("Importe (€)").fill("1000000,00");
+  await waitForCentered();
+  const longNamesGeometry=await entryGeometry();
   await chooseAccount("¿Quién pagó?","Alejandro de la Fuente");
+  await stable(longNamesGeometry,"Long payer");
   await chooseAccount("¿A quién correspondía?","Samantha Fernández");
+  await stable(longNamesGeometry,"Long destination");
   await dialog().getByLabel("Concepto").fill("Compra de importe elevado con nombres largos");
   await layout();
   await button("Guardar gasto").click();
