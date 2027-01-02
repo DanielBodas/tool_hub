@@ -45,7 +45,12 @@ try {
   const accountGroup = label => dialog().getByRole("group",{name:label,exact:true});
   const chooseAccount = (label,name) => accountGroup(label).getByRole("radio",{name,exact:true}).check();
   const selectValue = (label,value) => accountGroup(label).locator('input[type=radio][value="'+value+'"]').check();
-  const screenshot = async name => { if(process.env.COUPLE_FORM_SCREENSHOT)await page.screenshot({path:process.env.COUPLE_FORM_SCREENSHOT.replace("-form.png","-"+name+".png")}); };
+  const screenshot = async name => {
+    if(!process.env.COUPLE_FORM_SCREENSHOT)return;
+    // Do not capture intermediate colors while switching themes or choices.
+    await page.waitForFunction(()=>[...document.querySelectorAll("dialog[open] .cd-choice-option")].every(el=>el.getAnimations({subtree:true}).every(a=>a.playState!=="running")));
+    await page.screenshot({path:process.env.COUPLE_FORM_SCREENSHOT.replace("-form.png","-"+name+".png"),animations:"disabled"});
+  };
   const screens = [{width:320,height:568},{width:390,height:844},{width:844,height:390},{width:1440,height:900}];
   await page.goto(origin);
   await button("Nuevo gasto").waitFor();
@@ -172,6 +177,13 @@ try {
   });
   await screenshot("selection");
   await page.emulateMedia({colorScheme:"dark"});
+  await page.waitForFunction(()=>{
+    const selected=document.querySelector("dialog[open] .cd-choice-option[data-selected=true]");
+    const unselected=document.querySelector("dialog[open] .cd-choice-option[data-selected=false]");
+    const save=document.querySelector("dialog[open] button[type=submit]");
+    const field=document.querySelector("dialog[open] .cd-form > label input");
+    return getComputedStyle(selected).backgroundColor===getComputedStyle(save).backgroundColor&&getComputedStyle(unselected).backgroundColor===getComputedStyle(field).backgroundColor;
+  });
   await screenshot("selection-dark");
   await page.emulateMedia({colorScheme:"light"});
   await button("Cerrar").click();
