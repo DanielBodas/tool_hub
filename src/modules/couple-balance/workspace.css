@@ -443,4 +443,10 @@ body:has(.cd-workspace) { height:100dvh;min-height:0;overflow:hidden; }
   .cd-global-allocation-row,.cd-global-allocation-row > strong { font-size:11px; }
   .cd-global-breakdown-status strong { font-size:12px; }
 }
+@media (max-width:339px) {
+  /* Preserve the full participant names on the smallest phones without
+     shrinking their text or narrowing the editable amount. */
+  .cd-global-payment { padding-inline:4px; }
+  .cd-global-route-row .cd-route,.cd-global-route-row .cd-route-party { gap:2px; }
+}
 @media (prefers-reduced-motion:reduce) { .cd-global-switch-track,.cd-global-switch-track > span { transition:none; } }
