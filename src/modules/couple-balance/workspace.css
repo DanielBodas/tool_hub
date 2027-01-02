@@ -14,7 +14,7 @@ body:has(.cd-workspace) { height:100dvh;min-height:0;overflow:hidden; }
   --cd-account-first:var(--cd-soft); --cd-account-first-text:var(--primary);
   --cd-account-second:var(--muted); --cd-account-second-text:var(--muted-foreground);
   --cd-account-joint:#e6f4f1; --cd-account-joint-text:#0f766e;
-  color:var(--cd-text);font-family:var(--font-geist-sans,system-ui),-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:14px;
+  color-scheme:light dark;color:var(--cd-text);font-family:var(--font-geist-sans,system-ui),-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:14px;
 }
 @media (prefers-color-scheme:dark) {
   .cd-workspace,.cd-config {
