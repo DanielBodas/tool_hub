@@ -8,6 +8,7 @@ const unitPattern = /\.test\.(?:[cm]?js|[cm]?ts)$/;
 const browserChecks = {
   shell: "scripts/check-route-motion.mjs",
   "space-3d": "scripts/check-space3d.mjs",
+  "couple-balance": "tests/browser/couple-balance.fixture.mjs",
   "job-offer-evaluator": "tests/browser/job-opportunities.fixture.mjs",
 };
 

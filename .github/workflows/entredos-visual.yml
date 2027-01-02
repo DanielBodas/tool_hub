@@ -1,0 +1,42 @@
+name: EntreDos visual
+on:
+  push:
+    branches-ignore: [main]
+    paths:
+      - 'src/modules/couple-balance/CoupleBalanceModule.tsx'
+      - 'src/modules/couple-balance/workspace.css'
+      - 'tests/browser/couple-balance.fixture.mjs'
+      - '.github/workflows/entredos-visual.yml'
+permissions:
+  contents: read
+concurrency:
+  group: entredos-visual-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  visual-scoped:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Install Chromium headless
+        run: npx playwright install --with-deps --only-shell chromium
+      - name: EntreDos browser regression and screenshots
+        env:
+          COUPLE_SCREENSHOT: /tmp/entredos-mobile.png
+          COUPLE_FORM_SCREENSHOT: /tmp/entredos-form.png
+          COUPLE_DESKTOP_SCREENSHOT: /tmp/entredos-desktop.png
+          COUPLE_DARK_SCREENSHOT: /tmp/entredos-dark.png
+          COUPLE_HISTORY_SCREENSHOT: /tmp/entredos-history.png
+        run: npm run test:browser -- --scope couple-balance
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: entredos-visual
+          path: /tmp/entredos-*.png
+          retention-days: 3
+          if-no-files-found: warn
