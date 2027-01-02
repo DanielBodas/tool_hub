@@ -65,6 +65,17 @@ try {
   // Verify geometry in every modal, not only the entry form. Validate routes
   // have a bounded gap on both sides of their arrow, and segments align.
   const layout = async () => {
+    // Mobile viewport resize events and the sheet's visualViewport listener
+    // are asynchronous. Inspect the final layout, not the previous height.
+    await page.waitForFunction(()=>{
+      const sheet=document.querySelector("dialog[open]");
+      const vv=window.visualViewport;
+      if(!sheet||!vv||vv.scale>1.05)return true;
+      return Math.abs(vv.height-innerHeight)<2 &&
+        Math.abs(parseFloat(sheet.style.getPropertyValue("--cd-dialog-height"))-(vv.height-24))<1 &&
+        Math.abs(parseFloat(sheet.style.getPropertyValue("--cd-dialog-center"))-(vv.offsetTop+vv.height/2))<1;
+    });
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     await fits();
     const issues = await page.evaluate(()=>{
       const issues=[];
@@ -110,7 +121,7 @@ try {
       if(global){
         if(global.querySelector("select"))issues.push("Global payment method unexpectedly uses a dropdown");
         const body=global.querySelector(".cd-sheet-body");
-        if(innerHeight>=568&&innerWidth<=430&&(rect(global).height>500||body.scrollHeight>body.clientHeight+1))issues.push("Global modal not compact enough for one glance");
+        if(innerHeight>=568&&innerWidth<=430&&(rect(global).height>500||body.scrollHeight>body.clientHeight+1))issues.push("Global modal not compact enough for one glance: "+innerWidth+"x"+innerHeight+", dialog="+rect(global).height+", body="+body.scrollHeight+"/"+body.clientHeight+", limit="+global.style.getPropertyValue("--cd-dialog-height"));
       }
       for(const row of document.querySelectorAll("dialog[open] .cd-global-plan-area[data-count='2'] .cd-global-payment")){
         const method=row.querySelector(".cd-global-method-buttons"),field=row.querySelector(".cd-global-row-amount");
