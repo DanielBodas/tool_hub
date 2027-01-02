@@ -42,6 +42,11 @@ try {
   });
   const button = name => page.getByRole("button",{name,exact:true});
   const dialog = () => page.getByRole("dialog");
+  const accountGroup = label => dialog().getByRole("group",{name:label,exact:true});
+  const chooseAccount = (label,name) => accountGroup(label).getByRole("radio",{name,exact:true}).check();
+  const selectValue = (label,value) => accountGroup(label).locator('input[type=radio][value="'+value+'"]').check();
+  const screenshot = async name => { if(process.env.COUPLE_FORM_SCREENSHOT)await page.screenshot({path:process.env.COUPLE_FORM_SCREENSHOT.replace("-form.png","-"+name+".png")}); };
+  const screens = [{width:320,height:568},{width:390,height:844},{width:844,height:390},{width:1440,height:900}];
   await page.goto(origin);
   await button("Nuevo gasto").waitFor();
   await button("Ver balance de cuentas").click();
@@ -52,6 +57,37 @@ try {
   await dialog().waitFor({state:"hidden"});
   const geometry = async()=>page.evaluate(()=>({w:document.documentElement.scrollWidth,vw:innerWidth,h:document.documentElement.scrollHeight,vh:innerHeight,dialogs:[...document.querySelectorAll("dialog[open],dialog[open] .cd-sheet-body")].map(d=>({w:d.clientWidth,s:d.scrollWidth}))}));
   const fits = async()=>{const g=await geometry();assert.ok(g.w<=g.vw+1&&g.h<=g.vh+1&&g.dialogs.every(d=>d.s<=d.w+1),JSON.stringify(g));};
+  // Verify geometry in every modal, not only the entry form. Validate routes
+  // have a bounded gap on both sides of their arrow, and segments align.
+  const layout = async () => {
+    await fits();
+    const issues = await page.evaluate(()=>{
+      const issues=[];
+      const rect=e=>e.getBoundingClientRect();
+      for(const row of document.querySelectorAll("dialog[open] .cd-choice-row")) {
+        const options=[...row.querySelectorAll(".cd-choice-option")].map(rect);
+        if(options.some(r=>Math.abs(r.top-options[0].top)>1||Math.abs(r.width-options[0].width)>1||Math.abs(r.height-options[0].height)>1||r.height<43)) issues.push("Unequal account options");
+        const avatars=[...row.querySelectorAll(".cd-avatar")].map(rect);
+        if(row.dataset.options==="3"&&avatars.some(r=>Math.abs(r.top-avatars[0].top)>1))issues.push("Misaligned avatars");
+      }
+      for(const route of document.querySelectorAll("dialog[open] .cd-route")) {
+        const [from,arrow,to]=[...route.children].map(rect);
+        if(arrow.left-from.right>9||to.left-arrow.right>9||arrow.left<from.right-1||to.left<arrow.right-1)issues.push("Transfer route has excessive gap or overlap");
+        if(Math.abs((from.top+from.height/2)-(arrow.top+arrow.height/2))>1||Math.abs((to.top+to.height/2)-(arrow.top+arrow.height/2))>1)issues.push("Transfer items misaligned");
+      }
+      for(const el of document.querySelectorAll("dialog[open] .cd-choice-option,dialog[open] .cd-transfer,dialog[open] .cd-detail-summary,dialog[open] .cd-global-total,dialog[open] .cd-form-actions,dialog[open] .cd-account,dialog[open] .cd-detail-top")) {
+        if(el.scrollWidth>el.clientWidth+1) issues.push("Overflow: "+el.className);
+      }
+      return issues;
+    });
+    assert.deepEqual(issues,[]);
+  };
+  const checkModal = async(name,allSizes=false) => {
+    if(allSizes)for(const size of screens){await page.setViewportSize(size);await layout();}
+    await page.setViewportSize({width:390,height:844});
+    await layout();
+    await screenshot(name);
+  };
   // The dialog must stay centered, inset from the viewport edges, and
   // scroll internally even in a short landscape or compact phone viewport.
   await button("Nuevo gasto").click();
@@ -61,7 +97,7 @@ try {
       const r=document.querySelector("dialog[open]").getBoundingClientRect();
       return Math.abs(r.x+r.width/2-innerWidth/2)<3 && Math.abs(r.y+r.height/2-innerHeight/2)<3 && r.top>=10 && r.bottom<=innerHeight-10 && r.left>=10 && r.right<=innerWidth-10;
     });
-    await fits();
+    await layout();
     await button("Guardar gasto").scrollIntoViewIfNeeded();
     assert.ok(await button("Guardar gasto").isVisible());
   }
@@ -78,10 +114,13 @@ try {
   assert.equal(await amount.inputValue(),"1234,50");
   const fieldAfter=await amount.boundingBox();
   assert.ok(Math.abs(fieldAfter.width-fieldBefore.width)<1);
-  await dialog().getByLabel("¿Quién pagó?").selectOption("first");
-  await dialog().getByLabel("¿A quién correspondía?").selectOption("joint");
-  await dialog().getByLabel("¿Quién pagó?").selectOption("joint");
-  assert.equal(await dialog().getByLabel("¿A quién correspondía?").inputValue(),"");
+  const optionBefore=await accountGroup("¿Quién pagó?").locator(".cd-choice-option").first().boundingBox();
+  await selectValue("¿Quién pagó?","first");
+  await selectValue("¿A quién correspondía?","joint");
+  await selectValue("¿Quién pagó?","joint");
+  assert.equal(await accountGroup("¿A quién correspondía?").locator("input:checked").count(),0);
+  const optionAfter=await accountGroup("¿Quién pagó?").locator(".cd-choice-option").first().boundingBox();
+  assert.ok(Math.abs(optionBefore.width-optionAfter.width)<1&&Math.abs(optionBefore.height-optionAfter.height)<1);
   await button("Cerrar").click();
   // PayPong uses the exact shared primary and surface tokens, not a bespoke palette.
   for(const scheme of ["light","dark"]) {
@@ -97,9 +136,9 @@ try {
     await button("Nuevo gasto").click();
     await dialog().getByLabel("Concepto").fill(concept);
     await dialog().getByLabel("Importe (€)").fill(amount);
-    await dialog().getByLabel("¿Quién pagó?").selectOption({label:from});
-    await dialog().getByLabel("¿A quién correspondía?").selectOption({label:to});
-    await fits();
+    await chooseAccount("¿Quién pagó?",from);
+    await chooseAccount("¿A quién correspondía?",to);
+    await layout();
     if(process.env.COUPLE_FORM_SCREENSHOT)await page.screenshot({path:process.env.COUPLE_FORM_SCREENSHOT});
     await button("Guardar gasto").click();
     await dialog().waitFor({state:"hidden"});
@@ -111,6 +150,7 @@ try {
   const target=snapshot.movements[1].id;
   await button("Liquidar Farmacia").click();
   assert.equal(await dialog().getByLabel("Importe (€)").inputValue(),"20,00");
+  await checkModal("individual",true);
   await dialog().getByLabel("Importe (€)").fill("21,00");
   await button("Guardar pago").click();
   await dialog().getByRole("alert").waitFor();
@@ -146,11 +186,14 @@ try {
   await button("Historial").click();
   await button("Ver Farmacia").click();
   await dialog().getByRole("button",{name:/Pago individual/}).first().waitFor();
+  await checkModal("detail",true);
   assert.equal(await dialog().getByRole("button",{name:/Pago individual/}).count(),2);
   await button("Cerrar").click();
   await page.getByRole("button",{name:/^Pendientes/}).click();
   await button("Liquidación global").click();
+  await checkModal("global",true);
   await button("Registrar pago").click();
+  await checkModal("global-payment",true);
   assert.equal(await dialog().getByLabel("Importe (€)").inputValue(),"60,00");
   await dialog().getByLabel("Importe (€)").fill("25,00");
   await button("Guardar pago").click();
@@ -161,6 +204,7 @@ try {
   assert.equal(await dialog().getByLabel("Importe (€)").inputValue(),"35,00");
   await button("Guardar pago").click();
   await dialog().getByText("Todo compensado").waitFor();
+  await checkModal("global-zero");
   await button("Cerrar").click();
   await page.getByText("Sin gastos pendientes").waitFor();
   await page.reload();
@@ -168,6 +212,10 @@ try {
   assert.equal(snapshot.movements.length,6);
   await button("Historial").click();
   await button("Ver Supermercado").waitFor();
+  assert.ok(await page.locator(".cd-row-detail").count()>0);
+  assert.equal(await page.locator(".cd-row-pay").count(),0);
+  const detailWidth=await page.locator(".cd-row-detail").first().boundingBox();
+  assert.ok(detailWidth.width<=28);
   for(const size of [{width:320,height:568},{width:390,height:844},{width:1440,height:900}]) {await page.setViewportSize(size);await fits();}
   await page.setViewportSize({width:390,height:844});
   if(process.env.COUPLE_HISTORY_SCREENSHOT)await page.screenshot({path:process.env.COUPLE_HISTORY_SCREENSHOT});
@@ -175,7 +223,15 @@ try {
   await button("Ver Farmacia").click();
   assert.equal(await dialog().getByRole("button",{name:"Eliminar",exact:true}).isEnabled(),false);
   await dialog().getByRole("button",{name:/Pago individual/}).first().click();
+  await checkModal("payment-detail",true);
+  await button("Editar").click();
+  await checkModal("edit-payment",true);
+  await button("Guardar pago").click();
+  await dialog().waitFor({state:"hidden"});
+  await button("Ver Farmacia").click();
+  await dialog().getByRole("button",{name:/Pago individual/}).first().click();
   await button("Eliminar").click();
+  await checkModal("delete",true);
   await button("Eliminar").click();
   await dialog().waitFor({state:"hidden"});
   assert.equal(snapshot.movements.length,5);
@@ -188,11 +244,10 @@ try {
   await button("Nuevo gasto").waitFor();
   await addExpense("Compra personal adelantada","30,00","Alex","Sam");
   await button("Liquidar Compra personal adelantada").click();
-  await dialog().getByLabel("Destino del pago").selectOption("joint");
+  await selectValue("Destino del pago","joint");
   await dialog().getByLabel("Importe (€)").fill("12,00");
-  await dialog().getByText(/como su aportación a la conjunta/).waitFor();
-  await fits();
-  if(process.env.COUPLE_FORM_SCREENSHOT)await page.screenshot({path:process.env.COUPLE_FORM_SCREENSHOT.replace("-form.png","-joint-payment.png")});
+  await dialog().getByText(/mediante un ingreso en la conjunta/).waitFor();
+  await checkModal("joint-payment",true);
   await button("Guardar pago").click();
   await dialog().waitFor({state:"hidden"});
   assert.equal(snapshot.movements.at(-1).to,"joint");
@@ -208,10 +263,9 @@ try {
   await button("Registrar devolución").click();
   await dialog().getByLabel("Concepto").fill("Reintegro de compra");
   await dialog().getByLabel("Importe (€)").fill("22,00");
-  await dialog().getByLabel("¿Desde qué cuenta?").selectOption({label:"Sam"});
-  await dialog().getByLabel("¿Quién recibió el dinero?").selectOption({label:"Conjunta"});
-  await fits();
-  if(process.env.COUPLE_FORM_SCREENSHOT)await page.screenshot({path:process.env.COUPLE_FORM_SCREENSHOT.replace("-form.png","-repayment.png")});
+  await chooseAccount("¿Desde qué cuenta?","Sam");
+  await chooseAccount("¿Quién recibió el dinero?","Conjunta");
+  await checkModal("repayment",true);
   await button("Guardar pago").click();
   await dialog().waitFor({state:"hidden"});
   assert.deepEqual(balances(snapshot.movements),{first:0,second:0,joint:0});
@@ -230,9 +284,43 @@ try {
   await page.setViewportSize({width:320,height:568});
   await button("Nuevo gasto").click();
   await dialog().getByLabel("Importe (€)").fill("1000000,00");
-  await dialog().getByLabel("¿Quién pagó?").selectOption({label:"Alejandro de la Fuente"});
-  await dialog().getByLabel("¿A quién correspondía?").selectOption({label:"Samantha Fernández"});
-  await fits();
+  await chooseAccount("¿Quién pagó?","Alejandro de la Fuente");
+  await chooseAccount("¿A quién correspondía?","Samantha Fernández");
+  await dialog().getByLabel("Concepto").fill("Compra de importe elevado con nombres largos");
+  await layout();
+  await button("Guardar gasto").click();
+  await dialog().waitFor({state:"hidden"});
+  await button("Ver balance de cuentas").click();
+  await checkModal("balance-long",true);
+  await button("Configurar nombres").click();
+  await checkModal("names",true);
+  await button("Cerrar").click();
+  await button("Liquidación global").click();
+  await checkModal("global-long",true);
+  await button("Cerrar").click();
+  await button("Liquidar Compra de importe elevado con nombres largos").click();
+  await checkModal("individual-long",true);
+  await button("Cerrar").click();
+  await button("Ver Compra de importe elevado con nombres largos").click();
+  await checkModal("detail-long",true);
+  await button("Editar").click();
+  await checkModal("edit-expense",true);
+  await button("Cerrar").click();
+  // Reciprocal expenses can still be closed without a transfer.
+  snapshot={...empty(),names:{first:"Alex",second:"Sam"},revision:randomUUID()};
+  await page.reload();
+  await button("Nuevo gasto").waitFor();
+  await addExpense("Compensación A","10,00","Alex","Sam");
+  await addExpense("Compensación B","10,00","Sam","Alex");
+  await button("Liquidación global").click();
+  await dialog().getByText("Sin transferencias necesarias").waitFor();
+  await checkModal("offset",true);
+  await button("Compensar pendientes").click();
+  await dialog().getByText("Todo compensado").waitFor();
+  await button("Cerrar").click();
+  await button("Historial").click();
+  await button("Ver Compensación de gastos").click();
+  await checkModal("offset-detail",true);
   await button("Cerrar").click();
   // Restore short names for the dense synthetic fixture.
   await page.setViewportSize({width:390,height:844});
@@ -292,7 +380,7 @@ try {
   await button("Ver balance de cuentas").click();
   await dialog().getByRole("heading",{name:"Balance de cuentas"}).waitFor();
   await dialog().getByText("Conjunta",{exact:true}).waitFor();
-  await fits();
+  await checkModal("balance",true);
   await button("Cerrar").click();
   await page.goto(origin+"/individual");
   await page.getByText("Un espacio para los dos").waitFor();
